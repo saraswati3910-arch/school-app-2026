@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Express, Request, Response } from "express";
 import axios from "axios";
 import { ENV } from "./env";
@@ -6,6 +6,61 @@ import { getUserByEmail, upsertUser, getOrBootstrapSchoolWorkspaceAccess } from 
 import { getSessionCookieOptions } from "./cookies";
 import { sdk } from "./sdk";
 import { COOKIE_NAME, ONE_YEAR_MS } from "../../shared/const.js";
+
+const GOOGLE_STATE_TTL_MS = 10 * 60 * 1000;
+
+function createGoogleOAuthState(): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      issuedAt: Date.now(),
+      nonce: randomBytes(32).toString("hex"),
+    }),
+  ).toString("base64url");
+
+  const signature = createHmac("sha256", ENV.googleClientSecret)
+    .update(payload)
+    .digest("base64url");
+
+  return `${payload}.${signature}`;
+}
+
+function verifyGoogleOAuthState(state: string): boolean {
+  try {
+    const parts = state.split(".");
+    if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+
+    const [payload, suppliedSignature] = parts;
+    const expectedSignature = createHmac("sha256", ENV.googleClientSecret)
+      .update(payload)
+      .digest();
+
+    const actualSignature = Buffer.from(suppliedSignature, "base64url");
+    if (
+      actualSignature.length !== expectedSignature.length ||
+      !timingSafeEqual(actualSignature, expectedSignature)
+    ) {
+      return false;
+    }
+
+    const decoded = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8"),
+    ) as { issuedAt?: unknown; nonce?: unknown };
+
+    if (
+      typeof decoded.issuedAt !== "number" ||
+      !Number.isFinite(decoded.issuedAt) ||
+      typeof decoded.nonce !== "string" ||
+      !/^[a-f0-9]{64}$/.test(decoded.nonce)
+    ) {
+      return false;
+    }
+
+    const age = Date.now() - decoded.issuedAt;
+    return age >= -60_000 && age <= GOOGLE_STATE_TTL_MS;
+  } catch {
+    return false;
+  }
+}
 
 function readCookie(req: Request, name: string): string | undefined {
   const header = req.headers.cookie;
@@ -39,12 +94,12 @@ export function registerGoogleAuthRoutes(app: Express) {
       return res.status(500).send("Google OAuth is not configured");
     }
 
-    const state = randomBytes(24).toString("hex");
+    const state = createGoogleOAuthState();
     res.cookie("google_oauth_state", state, {
       httpOnly: true,
       secure: true,
-      sameSite: "none",
-      maxAge: 10 * 60 * 1000,
+      sameSite: "lax",
+      maxAge: GOOGLE_STATE_TTL_MS,
       path: "/",
     });
 
@@ -67,19 +122,26 @@ export function registerGoogleAuthRoutes(app: Express) {
       const code = String(req.query.code || "");
       const state = String(req.query.state || "");
       const savedState = readCookie(req, "google_oauth_state");
+      const signedStateIsValid = state ? verifyGoogleOAuthState(state) : false;
+      const cookieMismatch = Boolean(savedState && savedState !== state);
 
       res.clearCookie("google_oauth_state", {
         httpOnly: true,
         secure: true,
-        sameSite: "none",
+        sameSite: "lax",
         path: "/",
       });
 
-      if (!code || !state || !savedState || state !== savedState) {
+      // The signed state protects the OAuth callback even when a mobile browser
+      // does not return the short-lived cookie. When the cookie is present, it
+      // must also match, preserving the stronger browser-session check.
+      if (!code || !state || !signedStateIsValid || cookieMismatch) {
         console.warn("[Google OAuth] State verification failed", {
           hasCode: Boolean(code),
           hasState: Boolean(state),
           hasStateCookie: Boolean(savedState),
+          signedStateIsValid,
+          cookieMismatch,
         });
         return res.status(400).send("Google login verification failed");
       }
