@@ -1,0 +1,18 @@
+export const ENV = {
+  appId: process.env.VITE_APP_ID ?? "",
+  cookieSecret: process.env.JWT_SECRET ?? "",
+  databaseUrl: process.env.DATABASE_URL ?? "",
+  oAuthServerUrl: process.env.OAUTH_SERVER_URL ?? "",
+  ownerOpenId: process.env.OWNER_OPEN_ID ?? "",
+  sharedGuestUsername: process.env.SHARED_GUARDIAN_USERNAME ?? "",
+  sharedGuestPassword: process.env.SHARED_GUARDIAN_PASSWORD ?? "",
+  teacherUsername: process.env.SCHOOL_TEACHER_USERNAME ?? "",
+  teacherPassword: process.env.SCHOOL_TEACHER_PASSWORD ?? "",
+  guardianUsername: process.env.SCHOOL_GUARDIAN_USERNAME ?? "",
+  guardianPassword: process.env.SCHOOL_GUARDIAN_PASSWORD ?? "",
+  adminUsername: process.env.SCHOOL_ADMIN_USERNAME ?? "",
+  adminPassword: process.env.SCHOOL_ADMIN_PASSWORD ?? "",
+  isProduction: process.env.NODE_ENV === "production",
+  forgeApiUrl: process.env.BUILT_IN_FORGE_API_URL ?? "",
+  forgeApiKey: process.env.BUILT_IN_FORGE_API_KEY ?? "",
+};

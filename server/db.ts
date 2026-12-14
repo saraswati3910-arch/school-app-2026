@@ -1,0 +1,640 @@
+import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/mysql2";
+import {
+  InsertUser,
+  attendanceCloudRecords,
+  schoolCloudStates,
+  schoolHomework,
+  schoolHomeworkAttachments,
+  schoolLoginActivities,
+  schoolGuardianRequests,
+  schoolAdminMessages,
+  schoolNoticeAttachments,
+  schoolNoticeDevices,
+  schoolNotices,
+  schoolWorkspaceMembers,
+  schoolWorkspaceStates,
+  schoolWorkspaces,
+  users,
+} from "../drizzle/schema";
+import type {
+  AttendanceCloudRecord,
+  SchoolCloudState,
+  SchoolHomework,
+  SchoolHomeworkAttachment,
+  SchoolLoginActivity,
+  SchoolGuardianRequest,
+  SchoolAdminMessage,
+  SchoolNotice,
+  SchoolNoticeAttachment,
+  SchoolNoticeDevice,
+  SchoolWorkspace,
+  SchoolWorkspaceMember,
+  SchoolWorkspaceState,
+} from "../drizzle/schema";
+import { ENV } from "./_core/env";
+
+let _db: ReturnType<typeof drizzle> | null = null;
+
+export const SCHOOL_WORKSPACE_SLUG = "shree-saraswati-secondary-school";
+export const SCHOOL_WORKSPACE_NAME = "Shree Saraswati Secondary School";
+export const INITIAL_ADMIN_EMAIL = "saraswati3910@gmail.com";
+export type SchoolWorkspaceRole = "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian";
+
+const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
+// Lazily create the drizzle instance so local tooling can run without a DB.
+export async function getDb() {
+  if (!_db && process.env.DATABASE_URL) {
+    try {
+      _db = drizzle(process.env.DATABASE_URL);
+    } catch (error) {
+      console.warn("[Database] Failed to connect:", error);
+      _db = null;
+    }
+  }
+  return _db;
+}
+
+export async function upsertUser(user: InsertUser): Promise<void> {
+  if (!user.openId) {
+    throw new Error("User openId is required for upsert");
+  }
+
+  const db = await getDb();
+  if (!db) {
+    console.warn("[Database] Cannot upsert user: database not available");
+    return;
+  }
+
+  try {
+    const values: InsertUser = {
+      openId: user.openId,
+    };
+    const updateSet: Record<string, unknown> = {};
+
+    const textFields = ["name", "email", "loginMethod"] as const;
+    type TextField = (typeof textFields)[number];
+
+    const assignNullable = (field: TextField) => {
+      const value = user[field];
+      if (value === undefined) return;
+      const normalized = value ?? null;
+      values[field] = normalized;
+      updateSet[field] = normalized;
+    };
+
+    textFields.forEach(assignNullable);
+
+    if (user.lastSignedIn !== undefined) {
+      values.lastSignedIn = user.lastSignedIn;
+      updateSet.lastSignedIn = user.lastSignedIn;
+    }
+    if (user.role !== undefined) {
+      values.role = user.role;
+      updateSet.role = user.role;
+    } else if (user.openId === ENV.ownerOpenId) {
+      values.role = "admin";
+      updateSet.role = "admin";
+    }
+
+    if (!values.lastSignedIn) {
+      values.lastSignedIn = new Date();
+    }
+
+    if (Object.keys(updateSet).length === 0) {
+      updateSet.lastSignedIn = new Date();
+    }
+
+    await db.insert(users).values(values).onDuplicateKeyUpdate({
+      set: updateSet,
+    });
+  } catch (error) {
+    console.error("[Database] Failed to upsert user:", error);
+    throw error;
+  }
+}
+
+export async function getUserByOpenId(openId: string) {
+  const db = await getDb();
+  if (!db) {
+    console.warn("[Database] Cannot get user: database not available");
+    return undefined;
+  }
+
+  const result = await db.select().from(users).where(eq(users.openId, openId)).limit(1);
+
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export type CloudAttendanceInput = {
+  recordId: string;
+  classNumber: number;
+  attendanceDate: string;
+  marksJson: string;
+  proxyAssignmentsJson: string;
+};
+
+export async function listCloudAttendance(ownerOpenId: string): Promise<AttendanceCloudRecord[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(attendanceCloudRecords).where(eq(attendanceCloudRecords.ownerOpenId, ownerOpenId));
+}
+
+export async function upsertCloudAttendance(ownerOpenId: string, input: CloudAttendanceInput) {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+
+  const values = {
+    ownerOpenId,
+    recordId: input.recordId,
+    classNumber: input.classNumber,
+    attendanceDate: input.attendanceDate,
+    marksJson: input.marksJson,
+    proxyAssignmentsJson: input.proxyAssignmentsJson,
+  };
+
+  await db.insert(attendanceCloudRecords).values(values).onDuplicateKeyUpdate({
+    set: {
+      recordId: values.recordId,
+      marksJson: values.marksJson,
+      proxyAssignmentsJson: values.proxyAssignmentsJson,
+      updatedAt: new Date(),
+    },
+  });
+}
+
+export async function getCloudSchoolState(ownerOpenId: string): Promise<SchoolCloudState | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(schoolCloudStates).where(eq(schoolCloudStates.ownerOpenId, ownerOpenId)).limit(1);
+  return result[0];
+}
+
+export async function upsertCloudSchoolState(
+  ownerOpenId: string,
+  input: { stateJson: string; stateUpdatedAt: Date },
+): Promise<SchoolCloudState> {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+
+  const existing = await getCloudSchoolState(ownerOpenId);
+  if (existing && existing.stateUpdatedAt.getTime() > input.stateUpdatedAt.getTime()) return existing;
+
+  if (existing) {
+    await db
+      .update(schoolCloudStates)
+      .set({ stateJson: input.stateJson, stateUpdatedAt: input.stateUpdatedAt, updatedAt: new Date() })
+      .where(eq(schoolCloudStates.ownerOpenId, ownerOpenId));
+  } else {
+    await db.insert(schoolCloudStates).values({
+      ownerOpenId,
+      stateJson: input.stateJson,
+      stateUpdatedAt: input.stateUpdatedAt,
+    });
+  }
+
+  const stored = await getCloudSchoolState(ownerOpenId);
+  if (!stored) throw new Error("Cloud school state could not be saved");
+  return stored;
+}
+
+export async function listSchoolWorkspacesForEmail(email: string): Promise<Array<{ workspace: SchoolWorkspace; member: SchoolWorkspaceMember }>> {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db
+    .select({ workspace: schoolWorkspaces, member: schoolWorkspaceMembers })
+    .from(schoolWorkspaceMembers)
+    .innerJoin(schoolWorkspaces, eq(schoolWorkspaceMembers.workspaceId, schoolWorkspaces.id))
+    .where(eq(schoolWorkspaceMembers.email, normalizeEmail(email)));
+  return rows;
+}
+
+export async function getSchoolWorkspaceAccessByKey(email: string | null | undefined, workspaceKey: string | null | undefined) {
+  if (!email || !workspaceKey) return undefined;
+  const workspace = await getSchoolWorkspaceBySlug(workspaceKey);
+  if (!workspace) return undefined;
+  const member = await getSchoolWorkspaceMember(workspace.id, email);
+  return member ? { workspace, member } : undefined;
+}
+
+export async function createSchoolWorkspaceWithAdmin(input: { workspaceKey: string; schoolName: string; address?: string; logoUrl?: string; adminEmail: string }) {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  const workspaceKey = input.workspaceKey.trim().toLowerCase();
+  const existing = await getSchoolWorkspaceBySlug(workspaceKey);
+  if (existing) throw new Error("That workspace key is already in use.");
+  const result = await db.insert(schoolWorkspaces).values({ workspaceKey, schoolName: input.schoolName.trim(), address: input.address?.trim() || null, logoUrl: input.logoUrl?.trim() || null });
+  const workspaceId = Number(result[0].insertId);
+  await db.insert(schoolWorkspaceMembers).values({ workspaceId, email: normalizeEmail(input.adminEmail), role: "admin" });
+  const workspace = await getSchoolWorkspaceBySlug(workspaceKey);
+  if (!workspace) throw new Error("School workspace could not be created");
+  return workspace;
+}
+
+export async function updateSchoolWorkspaceIdentity(workspaceId: number, input: { schoolName: string; address?: string; logoUrl?: string }) {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  await db.update(schoolWorkspaces).set({ schoolName: input.schoolName.trim(), address: input.address?.trim() || null, logoUrl: input.logoUrl?.trim() || null, updatedAt: new Date() }).where(eq(schoolWorkspaces.id, workspaceId));
+  const rows = await db.select().from(schoolWorkspaces).where(eq(schoolWorkspaces.id, workspaceId)).limit(1);
+  if (!rows[0]) throw new Error("School workspace could not be updated");
+  return rows[0];
+}
+
+export async function getSchoolWorkspaceBySlug(slug = SCHOOL_WORKSPACE_SLUG): Promise<SchoolWorkspace | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const records = await db.select().from(schoolWorkspaces).where(eq(schoolWorkspaces.workspaceKey, slug)).limit(1);
+  return records[0];
+}
+
+async function createSchoolWorkspace(): Promise<SchoolWorkspace> {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  const existing = await getSchoolWorkspaceBySlug();
+  if (existing) return existing;
+  await db.insert(schoolWorkspaces).values({ workspaceKey: SCHOOL_WORKSPACE_SLUG, schoolName: SCHOOL_WORKSPACE_NAME });
+  const workspace = await getSchoolWorkspaceBySlug();
+  if (!workspace) throw new Error("School workspace could not be created");
+  return workspace;
+}
+
+export async function getSchoolWorkspaceMember(
+  workspaceId: number,
+  email: string,
+): Promise<SchoolWorkspaceMember | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const records = await db
+    .select()
+    .from(schoolWorkspaceMembers)
+    .where(and(eq(schoolWorkspaceMembers.workspaceId, workspaceId), eq(schoolWorkspaceMembers.email, normalizeEmail(email))))
+    .limit(1);
+  return records[0];
+}
+
+/**
+ * The confirmed school Gmail creates the workspace and becomes its sole initial
+ * administrator. Every other address must be invited by that administrator.
+ */
+export async function getOrBootstrapSchoolWorkspaceAccess(email: string | null | undefined) {
+  if (!email) return undefined;
+  const normalizedEmail = normalizeEmail(email);
+  let workspace = await getSchoolWorkspaceBySlug();
+  if (!workspace && normalizedEmail === INITIAL_ADMIN_EMAIL) workspace = await createSchoolWorkspace();
+  if (!workspace) return undefined;
+
+  let member = await getSchoolWorkspaceMember(workspace.id, normalizedEmail);
+  if (!member && normalizedEmail === INITIAL_ADMIN_EMAIL) {
+    const db = await getDb();
+    if (!db) return undefined;
+    await db
+      .insert(schoolWorkspaceMembers)
+      .values({ workspaceId: workspace.id, email: normalizedEmail, role: "admin" })
+      .onDuplicateKeyUpdate({ set: { role: "admin", updatedAt: new Date() } });
+    member = await getSchoolWorkspaceMember(workspace.id, normalizedEmail);
+  }
+  return member ? { workspace, member } : undefined;
+}
+
+export async function listSchoolWorkspaceMembers(workspaceId: number): Promise<SchoolWorkspaceMember[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(schoolWorkspaceMembers).where(eq(schoolWorkspaceMembers.workspaceId, workspaceId));
+}
+
+export async function recordSchoolLoginActivity(input: {
+  workspaceId: number;
+  email: string;
+  role: SchoolWorkspaceRole;
+  displayName?: string;
+  loginMethod?: string;
+}): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  const email = normalizeEmail(input.email);
+  const recent = await db.select({ createdAt: schoolLoginActivities.createdAt })
+    .from(schoolLoginActivities)
+    .where(and(eq(schoolLoginActivities.workspaceId, input.workspaceId), eq(schoolLoginActivities.email, email)))
+    .orderBy(desc(schoolLoginActivities.createdAt))
+    .limit(1);
+  if (recent[0] && Date.now() - recent[0].createdAt.getTime() < 2 * 60 * 1000) return;
+  await db.insert(schoolLoginActivities).values({
+    workspaceId: input.workspaceId,
+    email,
+    role: input.role,
+    displayName: input.displayName?.trim() || null,
+    loginMethod: input.loginMethod?.trim() || null,
+  });
+}
+
+export async function listSchoolLoginActivities(workspaceId: number, limit = 100): Promise<SchoolLoginActivity[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(schoolLoginActivities)
+    .where(eq(schoolLoginActivities.workspaceId, workspaceId))
+    .orderBy(desc(schoolLoginActivities.createdAt))
+    .limit(Math.min(Math.max(limit, 1), 250));
+}
+
+export async function upsertSchoolWorkspaceMember(input: {
+  workspaceId: number;
+  email: string;
+  role: SchoolWorkspaceRole;
+  teacherId?: string;
+  studentId?: string;
+}): Promise<SchoolWorkspaceMember> {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  const email = normalizeEmail(input.email);
+  await db
+    .insert(schoolWorkspaceMembers)
+    .values({ workspaceId: input.workspaceId, email, role: input.role, teacherId: input.teacherId ?? null, studentId: input.studentId ?? null })
+    .onDuplicateKeyUpdate({ set: { role: input.role, teacherId: input.teacherId ?? null, studentId: input.studentId ?? null, updatedAt: new Date() } });
+  const member = await getSchoolWorkspaceMember(input.workspaceId, email);
+  if (!member) throw new Error("School member could not be saved");
+  return member;
+}
+
+export async function removeSchoolWorkspaceMember(workspaceId: number, email: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  await db
+    .delete(schoolWorkspaceMembers)
+    .where(and(eq(schoolWorkspaceMembers.workspaceId, workspaceId), eq(schoolWorkspaceMembers.email, normalizeEmail(email))));
+}
+
+export async function getSchoolWorkspaceState(workspaceId: number): Promise<SchoolWorkspaceState | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const records = await db.select().from(schoolWorkspaceStates).where(eq(schoolWorkspaceStates.workspaceId, workspaceId)).limit(1);
+  return records[0];
+}
+
+export async function upsertSchoolWorkspaceState(
+  workspaceId: number,
+  input: { stateJson: string; stateUpdatedAt: Date },
+): Promise<SchoolWorkspaceState> {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  const existing = await getSchoolWorkspaceState(workspaceId);
+  if (existing) {
+    await db
+      .update(schoolWorkspaceStates)
+      .set({ stateJson: input.stateJson, stateUpdatedAt: input.stateUpdatedAt, updatedAt: new Date() })
+      .where(eq(schoolWorkspaceStates.workspaceId, workspaceId));
+  } else {
+    await db.insert(schoolWorkspaceStates).values({ workspaceId, stateJson: input.stateJson, stateUpdatedAt: input.stateUpdatedAt });
+  }
+  const stored = await getSchoolWorkspaceState(workspaceId);
+  if (!stored) throw new Error("School workspace state could not be saved");
+  return stored;
+}
+
+export async function listSchoolGuardianRequests(workspaceId: number): Promise<SchoolGuardianRequest[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(schoolGuardianRequests).where(eq(schoolGuardianRequests.workspaceId, workspaceId)).orderBy(desc(schoolGuardianRequests.createdAt)).limit(100);
+}
+
+export async function createSchoolGuardianRequest(input: {
+  workspaceId: number;
+  email: string;
+  requestedStudentName: string;
+  requestedClassNumber: number;
+}): Promise<SchoolGuardianRequest> {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  const email = normalizeEmail(input.email);
+  const existing = await db.select().from(schoolGuardianRequests).where(and(eq(schoolGuardianRequests.workspaceId, input.workspaceId), eq(schoolGuardianRequests.email, email), eq(schoolGuardianRequests.status, "pending"))).limit(1);
+  if (existing[0]) return existing[0];
+  const result = await db.insert(schoolGuardianRequests).values({ workspaceId: input.workspaceId, email, requestedStudentName: input.requestedStudentName.trim(), requestedClassNumber: input.requestedClassNumber, status: "pending" });
+  const rows = await db.select().from(schoolGuardianRequests).where(eq(schoolGuardianRequests.id, Number(result[0].insertId))).limit(1);
+  if (!rows[0]) throw new Error("Guardian request could not be saved");
+  return rows[0];
+}
+
+export async function updateSchoolGuardianRequest(input: { workspaceId: number; id: number; status: "approved" | "rejected"; studentId?: string }): Promise<SchoolGuardianRequest> {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  await db.update(schoolGuardianRequests).set({ status: input.status, studentId: input.studentId ?? null, updatedAt: new Date() }).where(and(eq(schoolGuardianRequests.id, input.id), eq(schoolGuardianRequests.workspaceId, input.workspaceId)));
+  const rows = await db.select().from(schoolGuardianRequests).where(and(eq(schoolGuardianRequests.id, input.id), eq(schoolGuardianRequests.workspaceId, input.workspaceId))).limit(1);
+  if (!rows[0]) throw new Error("Guardian request could not be updated");
+  return rows[0];
+}
+
+export type SchoolNoticeWithAttachment = SchoolNotice & { attachment: SchoolNoticeAttachment | null };
+
+export type NoticeAudience = "all" | "teachers" | "guardians";
+
+export async function listSchoolNotices(workspaceId: number, recipientRole: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian"): Promise<SchoolNoticeWithAttachment[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const audienceFilter = recipientRole === "admin" ? undefined : recipientRole === "guardian"
+    ? inArray(schoolNotices.audience, ["all", "guardians"])
+    : inArray(schoolNotices.audience, ["all", "teachers"]);
+  const rows = await db
+    .select({ notice: schoolNotices, attachment: schoolNoticeAttachments })
+    .from(schoolNotices)
+    .leftJoin(
+      schoolNoticeAttachments,
+      and(
+        eq(schoolNoticeAttachments.noticeId, schoolNotices.id),
+        eq(schoolNoticeAttachments.workspaceId, schoolNotices.workspaceId),
+      ),
+    )
+    .where(audienceFilter ? and(eq(schoolNotices.workspaceId, workspaceId), audienceFilter) : eq(schoolNotices.workspaceId, workspaceId))
+    .orderBy(desc(schoolNotices.createdAt))
+    .limit(100);
+  return rows.map(({ notice, attachment }) => ({ ...notice, attachment }));
+}
+
+export async function createSchoolNotice(input: {
+  workspaceId: number;
+  title: string;
+  body: string;
+  authorEmail: string;
+  audience: NoticeAudience;
+}): Promise<SchoolNotice> {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  const values = {
+    workspaceId: input.workspaceId,
+    title: input.title.trim(),
+    body: input.body.trim(),
+    authorEmail: normalizeEmail(input.authorEmail),
+    audience: input.audience,
+  };
+  const result = await db.insert(schoolNotices).values(values);
+  const records = await db.select().from(schoolNotices).where(eq(schoolNotices.id, Number(result[0].insertId))).limit(1);
+  if (!records[0]) throw new Error("School notice could not be saved");
+  return records[0];
+}
+
+export type SchoolHomeworkWithAttachment = SchoolHomework & { attachment: SchoolHomeworkAttachment | null };
+
+export async function listSchoolHomework(workspaceId: number, classNumber?: number): Promise<SchoolHomeworkWithAttachment[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const filters = classNumber === undefined
+    ? eq(schoolHomework.workspaceId, workspaceId)
+    : and(eq(schoolHomework.workspaceId, workspaceId), eq(schoolHomework.classNumber, classNumber));
+  const rows = await db
+    .select({ homework: schoolHomework, attachment: schoolHomeworkAttachments })
+    .from(schoolHomework)
+    .leftJoin(schoolHomeworkAttachments, and(eq(schoolHomeworkAttachments.homeworkId, schoolHomework.id), eq(schoolHomeworkAttachments.workspaceId, schoolHomework.workspaceId)))
+    .where(filters)
+    .orderBy(desc(schoolHomework.homeworkDate), desc(schoolHomework.createdAt))
+    .limit(200);
+  return rows.map(({ homework, attachment }) => ({ ...homework, attachment }));
+}
+
+export async function createSchoolHomework(input: {
+  workspaceId: number;
+  classNumber: number;
+  subject: string;
+  homeworkDate: string;
+  dueDate?: string | null;
+  details: string;
+  authorEmail: string;
+}): Promise<SchoolHomework> {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  const values = { ...input, subject: input.subject.trim(), homeworkDate: input.homeworkDate.trim(), dueDate: input.dueDate?.trim() || null, details: input.details.trim(), authorEmail: normalizeEmail(input.authorEmail) };
+  const result = await db.insert(schoolHomework).values(values);
+  const records = await db.select().from(schoolHomework).where(eq(schoolHomework.id, Number(result[0].insertId))).limit(1);
+  if (!records[0]) throw new Error("Homework could not be saved");
+  return records[0];
+}
+
+export async function createSchoolHomeworkAttachment(input: {
+  workspaceId: number;
+  homeworkId: number;
+  storageKey: string;
+  fileName: string;
+  mimeType: string;
+  byteSize: number;
+}): Promise<SchoolHomeworkAttachment> {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  await db.insert(schoolHomeworkAttachments).values(input);
+  const records = await db.select().from(schoolHomeworkAttachments).where(and(eq(schoolHomeworkAttachments.workspaceId, input.workspaceId), eq(schoolHomeworkAttachments.homeworkId, input.homeworkId))).limit(1);
+  if (!records[0]) throw new Error("Homework photo could not be saved");
+  return records[0];
+}
+
+export async function getSchoolHomeworkAttachment(workspaceId: number, attachmentId: number): Promise<SchoolHomeworkAttachment | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const records = await db.select().from(schoolHomeworkAttachments).where(and(eq(schoolHomeworkAttachments.workspaceId, workspaceId), eq(schoolHomeworkAttachments.id, attachmentId))).limit(1);
+  return records[0];
+}
+
+export async function deleteSchoolNotice(workspaceId: number, noticeId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  await db.delete(schoolNotices).where(and(eq(schoolNotices.workspaceId, workspaceId), eq(schoolNotices.id, noticeId)));
+}
+
+export async function createSchoolNoticeAttachment(input: {
+  workspaceId: number;
+  noticeId: number;
+  storageKey: string;
+  fileName: string;
+  mimeType: string;
+  byteSize: number;
+}): Promise<SchoolNoticeAttachment> {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  await db.insert(schoolNoticeAttachments).values(input);
+  const records = await db
+    .select()
+    .from(schoolNoticeAttachments)
+    .where(and(eq(schoolNoticeAttachments.workspaceId, input.workspaceId), eq(schoolNoticeAttachments.noticeId, input.noticeId)))
+    .limit(1);
+  if (!records[0]) throw new Error("Notice attachment could not be saved");
+  return records[0];
+}
+
+export async function getSchoolNoticeAttachment(workspaceId: number, attachmentId: number): Promise<SchoolNoticeAttachment | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const records = await db
+    .select()
+    .from(schoolNoticeAttachments)
+    .where(and(eq(schoolNoticeAttachments.workspaceId, workspaceId), eq(schoolNoticeAttachments.id, attachmentId)))
+    .limit(1);
+  return records[0];
+}
+
+export async function upsertSchoolNoticeDevice(input: {
+  workspaceId: number;
+  email: string;
+  expoPushToken: string;
+  platform: string;
+}): Promise<SchoolNoticeDevice> {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  const values = {
+    workspaceId: input.workspaceId,
+    email: normalizeEmail(input.email),
+    expoPushToken: input.expoPushToken,
+    platform: input.platform,
+  };
+  await db.insert(schoolNoticeDevices).values(values).onDuplicateKeyUpdate({
+    set: { email: values.email, platform: values.platform, updatedAt: new Date() },
+  });
+  const records = await db
+    .select()
+    .from(schoolNoticeDevices)
+    .where(and(eq(schoolNoticeDevices.workspaceId, values.workspaceId), eq(schoolNoticeDevices.expoPushToken, values.expoPushToken)))
+    .limit(1);
+  if (!records[0]) throw new Error("Notice device could not be registered");
+  return records[0];
+}
+
+export async function listSchoolNoticeDevices(workspaceId: number): Promise<SchoolNoticeDevice[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(schoolNoticeDevices).where(eq(schoolNoticeDevices.workspaceId, workspaceId));
+}
+
+export async function listSchoolNoticeDevicesForAudience(workspaceId: number, audience: NoticeAudience): Promise<SchoolNoticeDevice[]> {
+  const devices = await listSchoolNoticeDevices(workspaceId);
+  if (audience === "all") return devices;
+  const members = await listSchoolWorkspaceMembers(workspaceId);
+  const memberRoles = new Map(members.map((member) => [normalizeEmail(member.email), member.role]));
+  return devices.filter((device) => {
+    const role = memberRoles.get(normalizeEmail(device.email));
+    if (audience === "guardians") return role === "guardian" || normalizeEmail(device.email) === "guardian@school.local";
+    return role === "admin" || role === "viewer" || role === "attendance_teacher" || role === "class_teacher" || role === "attendance_class_teacher";
+  });
+}
+
+export async function createSchoolAdminMessage(input: { workspaceId: number; senderEmail: string; recipientEmail?: string; body: string }): Promise<SchoolAdminMessage> {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  const result = await db.insert(schoolAdminMessages).values({ workspaceId: input.workspaceId, senderEmail: normalizeEmail(input.senderEmail), recipientEmail: input.recipientEmail ? normalizeEmail(input.recipientEmail) : null, body: input.body.trim(), status: "unread" });
+  const rows = await db.select().from(schoolAdminMessages).where(eq(schoolAdminMessages.id, Number(result[0].insertId))).limit(1);
+  if (!rows[0]) throw new Error("Message could not be saved");
+  return rows[0];
+}
+
+export async function listSchoolAdminMessages(workspaceId: number): Promise<SchoolAdminMessage[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(schoolAdminMessages).where(and(eq(schoolAdminMessages.workspaceId, workspaceId), isNull(schoolAdminMessages.recipientEmail))).orderBy(desc(schoolAdminMessages.createdAt)).limit(200);
+}
+
+export async function listSchoolMessagesForTeacher(workspaceId: number, email: string): Promise<SchoolAdminMessage[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(schoolAdminMessages).where(and(eq(schoolAdminMessages.workspaceId, workspaceId), eq(schoolAdminMessages.recipientEmail, normalizeEmail(email)))).orderBy(desc(schoolAdminMessages.createdAt)).limit(200);
+}
+
+export async function markSchoolAdminMessageRead(workspaceId: number, id: number, recipientEmail?: string): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Cloud database is not available");
+  const recipientFilter = recipientEmail ? eq(schoolAdminMessages.recipientEmail, normalizeEmail(recipientEmail)) : isNull(schoolAdminMessages.recipientEmail);
+  await db.update(schoolAdminMessages).set({ status: "read", updatedAt: new Date() }).where(and(eq(schoolAdminMessages.workspaceId, workspaceId), eq(schoolAdminMessages.id, id), recipientFilter));
+}
