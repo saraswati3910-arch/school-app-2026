@@ -47,11 +47,12 @@ const normalizeEmail = (email: string) => email.trim().toLowerCase();
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
-  _db = drizzle(process.env.DATABASE_URL, {
-  connection: {
-    ssl: { rejectUnauthorized: true },
-  },
-});
+  _db = drizzle({
+    connection: {
+      uri: process.env.DATABASE_URL,
+      ssl: { rejectUnauthorized: true },
+    },
+  });
     } catch (error) {
       console.warn("[Database] Failed to connect:", error);
       _db = null;
