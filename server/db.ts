@@ -638,3 +638,20 @@ export async function markSchoolAdminMessageRead(workspaceId: number, id: number
   const recipientFilter = recipientEmail ? eq(schoolAdminMessages.recipientEmail, normalizeEmail(recipientEmail)) : isNull(schoolAdminMessages.recipientEmail);
   await db.update(schoolAdminMessages).set({ status: "read", updatedAt: new Date() }).where(and(eq(schoolAdminMessages.workspaceId, workspaceId), eq(schoolAdminMessages.id, id), recipientFilter));
 }
+
+export async function getUserByEmail(email: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+
+  const result = await db
+    .select()
+    .from(users)
+    .where(eq(users.email, normalizeEmail(email)))
+    .limit(2);
+
+  if (result.length > 1) {
+    throw new Error("Multiple user records found for this email");
+  }
+
+  return result[0];
+}
