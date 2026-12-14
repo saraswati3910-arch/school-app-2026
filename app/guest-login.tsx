@@ -1,7 +1,7 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, schoolStyles } from "@/components/school-ui";
@@ -126,6 +126,19 @@ export default function GuestLoginScreen() {
             <View style={styles.rememberCopy}><Text style={styles.rememberTitle}>Remember Me</Text><Text style={styles.rememberText}>Keep these credentials securely on this device for the next login.</Text></View>
           </Pressable>
           <AppButton disabled={login.isPending} icon="login" label={login.isPending ? "Signing in…" : `Sign in as ${loginRole}`} onPress={() => void submit()} />
+          {Platform.OS === "web" ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Continue with Google"
+              onPress={() => {
+                if (typeof window !== "undefined") window.location.assign("/api/auth/google");
+              }}
+              style={({ pressed }) => [styles.googleLoginButton, pressed && styles.pressed]}
+            >
+              <MaterialIcons color="#1F2937" name="account-circle" size={21} />
+              <Text style={styles.googleLoginText}>Continue with Google</Text>
+            </Pressable>
+          ) : null}
         </View>
         <View style={styles.permissionCard}>
           <Text style={styles.permissionTitle}>{loginRole === "admin" ? "Admin access" : loginRole === "teacher" ? "Teacher access" : "Guardian access"}</Text>
@@ -147,6 +160,8 @@ const styles = StyleSheet.create({
   title: { color: "#FFFFFF", fontSize: 25, fontWeight: "800", lineHeight: 31, marginTop: 7 },
   subtitle: { color: "#D9E7FF", fontSize: 14, lineHeight: 20 },
   formCard: { gap: 15 },
+  googleLoginButton: { alignItems: "center", backgroundColor: "#FFFFFF", borderColor: "#C4D8F7", borderRadius: 12, borderWidth: 1, flexDirection: "row", gap: 9, justifyContent: "center", minHeight: 48, paddingHorizontal: 14 },
+  googleLoginText: { color: "#1F2937", fontSize: 14, fontWeight: "800" },
   formTitle: { color: "#102A43", fontSize: 17, fontWeight: "800" },
   roleRow: { flexDirection: "row", gap: 7, flexWrap: "wrap" },
   roleButton: { alignItems: "center", borderColor: "#C4D8F7", borderRadius: 10, borderWidth: 1, flexDirection: "row", gap: 5, paddingHorizontal: 10, paddingVertical: 9 },
