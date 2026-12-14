@@ -25,6 +25,12 @@ function isSecureRequest(req: Request) {
  * This allows cookies set by 3000-xxx to be read by 8081-xxx
  */
 function getParentDomain(hostname: string): string | undefined {
+  // Render service subdomains use onrender.com, a public suffix. Browsers reject
+  // Domain=.onrender.com cookies, so session cookies must remain host-only there.
+  if (hostname === "onrender.com" || hostname.endsWith(".onrender.com")) {
+    return undefined;
+  }
+
   // Don't set domain for localhost or IP addresses
   if (LOCAL_HOSTS.has(hostname) || isIpAddress(hostname)) {
     return undefined;
