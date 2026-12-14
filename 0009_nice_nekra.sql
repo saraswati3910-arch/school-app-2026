@@ -1,0 +1,2 @@
+ALTER TABLE `school_workspace_members` MODIFY COLUMN `role` enum('admin','viewer','attendance_teacher','guardian') NOT NULL;--> statement-breakpoint
+ALTER TABLE `school_workspace_members` ADD `student_id` varchar(96);

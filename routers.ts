@@ -1,0 +1,1209 @@
+import { COOKIE_NAME } from "../shared/const.js";
+import { TRPCError } from "@trpc/server";
+import { z } from "zod";
+import * as db from "./db";
+import { EMPTY_SCHOOL_STATE, mergeSchoolStates, parseSchoolState } from "../lib/school-data";
+import { getRoutineEntry } from "../lib/class-routine";
+import { getSessionCookieOptions } from "./_core/cookies";
+import { systemRouter } from "./_core/systemRouter";
+import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
+import { storageGetSignedUrl, storagePut } from "./storage";
+import { isSharedGuestCredential, SHARED_GUEST_EMAIL, SHARED_GUEST_NAME, SHARED_GUEST_OPEN_ID, SHARED_GUEST_SESSION_MS } from "./_core/shared-guest";
+import { adminOpenIdForEmail, authenticateSchoolRole, ROLE_IDENTITIES, ROLE_SESSION_MS, roleForOpenId, teacherOpenIdForEmail } from "./_core/role-auth";
+import { sdk } from "./_core/sdk";
+
+const attendanceStatus = z.enum(["present", "absent", "late"]);
+const proxyAssignment = z.object({
+  id: z.string().min(1).max(96),
+  date: z.string().min(1).max(16),
+  classNumber: z.number().int().min(-2).max(10),
+  period: z.string().min(1).max(16),
+  absentTeacherId: z.string().min(1).max(96),
+  coverTeacherId: z.string().min(1).max(96),
+  coverTeacherName: z.string().trim().max(255).optional(),
+  routineTerm: z.string().min(1).max(64).optional(),
+  routineDay: z.enum(["All days", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]).optional(),
+  notes: z.string().max(1000).optional(),
+  createdAt: z.string().min(1).max(64),
+  updatedAt: z.string().min(1).max(64).optional(),
+});
+
+const cloudAttendanceInput = z.object({
+  recordId: z.string().min(1).max(96),
+  classNumber: z.number().int().min(-2).max(10),
+  attendanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  marks: z.record(z.string().min(1).max(96), attendanceStatus),
+  proxyAssignments: z.array(proxyAssignment).max(16),
+});
+
+const schoolClass = z.number().int().min(-2).max(10);
+const timestampText = z.string().datetime({ offset: true });
+async function recordLoginActivity(input: { workspaceId: number; email: string; role: db.SchoolWorkspaceRole; displayName: string; loginMethod: string }) {
+  if (typeof db.recordSchoolLoginActivity !== "function") return;
+  try {
+    const result = db.recordSchoolLoginActivity(input);
+    if (result && typeof result.catch === "function") await result.catch((error) => console.warn("[Login activity] Could not record sign-in:", error));
+  } catch (error) {
+    console.warn("[Login activity] Could not record sign-in:", error);
+  }
+}
+const guardianRequestInput = z.object({
+  email: z.string().email().max(320),
+  requestedStudentName: z.string().trim().max(255).default(""),
+  requestedClassNumber: schoolClass.default(-2),
+});
+const guardianReviewInput = z.object({
+  id: z.number().int().positive(),
+  status: z.enum(["approved", "rejected"]),
+  studentId: z.string().min(1).max(96).optional(),
+});
+const routineDay = z.enum(["All days", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]);
+const noticeAttachment = z.object({
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "application/pdf"]),
+  byteSize: z.number().int().min(1).max(2_500_000),
+  base64: z.string().min(4).max(3_500_000),
+});
+const homeworkAttachment = z.object({
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+  byteSize: z.number().int().min(1).max(2_500_000),
+  base64: z.string().min(4).max(3_500_000),
+});
+const schoolHomeworkCreate = z.object({
+  classNumber: schoolClass,
+  subject: z.string().trim().min(1).max(160),
+  homeworkDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  details: z.string().trim().min(1).max(5000),
+  attachment: homeworkAttachment.optional(),
+});
+const student = z.object({
+  id: z.string().min(1).max(96),
+  fullName: z.string().min(1).max(255),
+  classNumber: schoolClass,
+  dateOfBirth: z.string().max(16),
+  parentNames: z.string().max(500),
+  guardianName: z.string().max(255),
+  guardianPhone: z.string().max(64),
+  address: z.string().max(1000).optional(),
+  notes: z.string().max(1000).optional(),
+  isActive: z.boolean().optional(),
+  createdAt: timestampText,
+  updatedAt: timestampText,
+});
+const teacher = z.object({
+  id: z.string().min(1).max(96),
+  fullName: z.string().min(1).max(255),
+  subject: z.string().max(255),
+  homeClass: schoolClass.optional(),
+  loginEmail: z.string().email().max(320).optional(),
+  accessRole: z.enum(["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"]).optional(),
+  isAvailable: z.boolean(),
+  notes: z.string().max(1000).optional(),
+  createdAt: timestampText,
+  updatedAt: timestampText,
+});
+const routineEntry = z.object({
+  id: z.string().min(1).max(96),
+  classNumber: schoolClass,
+  term: z.string().min(1).max(64),
+  day: routineDay,
+  period: z.string().min(1).max(16),
+  subject: z.string().min(1).max(255),
+  teacherIds: z.array(z.string().min(1).max(96)).max(16),
+  createdAt: timestampText,
+  updatedAt: timestampText,
+});
+const syncedProxyAssignment = proxyAssignment.extend({ updatedAt: timestampText.optional() });
+const attendanceRecord = z.object({
+  id: z.string().min(1).max(96),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  classNumber: schoolClass,
+  marks: z.record(z.string().min(1).max(96), attendanceStatus),
+  proxyAssignments: z.array(syncedProxyAssignment).max(16).optional(),
+  updatedAt: timestampText,
+});
+const examSubject = z.object({
+  id: z.string().min(1).max(96),
+  classNumber: schoolClass,
+  name: z.string().min(1).max(255),
+  fullMarks: z.number().positive().max(1000),
+  passMarks: z.number().min(0).max(1000),
+  createdAt: timestampText,
+  updatedAt: timestampText,
+});
+const marksPermission = z.object({
+  id: z.string().min(1).max(96),
+  teacherId: z.string().min(1).max(96),
+  classNumber: schoolClass,
+  subjectId: z.string().min(1).max(96),
+  term: z.enum(["First Term", "Second Term", "Yearly"]),
+  createdAt: timestampText,
+  updatedAt: timestampText,
+});
+const examRecord = z.object({
+  id: z.string().min(1).max(96),
+  studentId: z.string().min(1).max(96),
+  classNumber: schoolClass,
+  term: z.enum(["First Term", "Second Term", "Yearly"]),
+  marks: z.record(z.string().min(1).max(96), z.number().min(0).max(1000)),
+  internalMarks: z.record(z.string().min(1).max(96), z.number().min(0).max(1000)).optional(),
+  externalMarks: z.record(z.string().min(1).max(96), z.number().min(0).max(1000)).optional(),
+  finalMarks: z.record(z.string().min(1).max(96), z.number().min(0).max(1000)).optional(),
+  participationMarks: z.record(z.string().min(1).max(96), z.number().min(0).max(1000)).optional(),
+  projectMarks: z.record(z.string().min(1).max(96), z.number().min(0).max(1000)).optional(),
+  practicalMarks: z.record(z.string().min(1).max(96), z.number().min(0).max(1000)).optional(),
+  updatedAt: timestampText,
+});
+const continuousAssessment = z.object({
+  id: z.string().min(1).max(96),
+  studentId: z.string().min(1).max(96),
+  classNumber: schoolClass,
+  framework: z.enum(["grades-1-3", "grades-4-5"]),
+  term: z.enum(["First Term", "Second Term", "Yearly"]).optional(),
+  lesson: z.string().max(500).optional(),
+  area: z.string().min(1).max(255),
+  indicator: z.string().min(1).max(1000),
+  rating: z.number().int().min(1).max(4),
+  phase: z.enum(["regular", "after_support"]),
+  assessedDate: z.string().min(1).max(32),
+  evidence: z.string().max(2000).optional(),
+  nextStep: z.string().max(2000).optional(),
+  createdAt: timestampText,
+  updatedAt: timestampText,
+});
+const assessmentPermission = z.object({
+  id: z.string().min(1).max(96),
+  teacherId: z.string().min(1).max(96),
+  classNumber: schoolClass,
+  subject: z.string().min(1).max(255),
+  term: z.enum(["First Term", "Second Term", "Yearly"]),
+  createdAt: timestampText,
+  updatedAt: timestampText,
+});
+const schoolAssessmentSave = z.object({
+  studentId: z.string().min(1).max(96),
+  classNumber: schoolClass,
+  framework: z.enum(["grades-1-3", "grades-4-5"]),
+  term: z.enum(["First Term", "Second Term", "Yearly"]).optional(),
+  lesson: z.string().max(500).optional(),
+  area: z.string().min(1).max(255),
+  indicator: z.string().min(1).max(1000),
+  rating: z.number().int().min(1).max(4),
+  phase: z.enum(["regular", "after_support"]),
+  assessedDate: z.string().min(1).max(32),
+  evidence: z.string().max(2000).optional(),
+  nextStep: z.string().max(2000).optional(),
+});
+const promotionRecord = z.object({
+  id: z.string().min(1).max(96),
+  fromYear: z.string().min(1).max(64),
+  toYear: z.string().min(1).max(64),
+  promotedStudentIds: z.array(z.string().min(1).max(96)).max(2000),
+  retainedStudentIds: z.array(z.string().min(1).max(96)).max(2000),
+  graduatingStudentIds: z.array(z.string().min(1).max(96)).max(2000),
+  createdAt: timestampText,
+  updatedAt: timestampText,
+});
+const activityEntry = z.object({
+  id: z.string().min(1).max(96),
+  category: z.enum(["student", "attendance", "academic-year", "backup", "notice", "proxy", "routine", "teacher", "homework"]),
+  message: z.string().min(1).max(1000),
+  actorEmail: z.string().email().max(320).optional(),
+  createdAt: timestampText,
+  updatedAt: timestampText,
+});
+const syncTombstone = z.object({
+  entityType: z.enum(["student", "teacher", "attendance", "proxy", "routine", "exam-subject", "exam-record"]),
+  recordId: z.string().min(1).max(96),
+  deletedAt: timestampText,
+});
+const schoolIdentity = z.object({
+  name: z.string().trim().min(1).max(255), address: z.string().trim().min(1).max(1000), logoUrl: z.string().url().max(2000).optional(),
+  academicYear: z.string().max(64).optional(), examinationDate: z.string().max(32).optional(), principalName: z.string().max(255).optional(), classTeacherName: z.string().max(255).optional(), principalSignatureUrl: z.string().url().max(2000).optional(), classTeacherSignatureUrl: z.string().url().max(2000).optional(),
+});
+const schoolState = z.object({
+  schoolIdentity: schoolIdentity.optional(),
+  students: z.array(student).max(2000),
+  teachers: z.array(teacher).max(300),
+  attendanceRecords: z.array(attendanceRecord).max(6000),
+  proxyAssignments: z.array(syncedProxyAssignment).max(5000),
+  routineEntries: z.array(routineEntry).max(5000),
+  examSubjects: z.array(examSubject).max(500).default([]),
+  examRecords: z.array(examRecord).max(10000).default([]),
+  continuousAssessments: z.array(continuousAssessment).max(50000).default([]),
+  marksPermissions: z.array(marksPermission).max(500).default([]),
+  assessmentPermissions: z.array(assessmentPermission).max(2000).default([]),
+  academicYear: z.string().max(64).optional(),
+  promotionHistory: z.array(promotionRecord).max(100).optional(),
+  activityEntries: z.array(activityEntry).max(500).optional(),
+  studentImportVersion: z.string().max(64).optional(),
+  routineImportVersion: z.string().max(64).optional(),
+  examSubjectImportVersion: z.string().max(64).optional(),
+  syncTombstones: z.array(syncTombstone).max(10000).optional(),
+});
+const schoolMarksSave = z.object({
+  classNumber: schoolClass,
+  term: z.enum(["First Term", "Second Term", "Yearly"]),
+  subjectId: z.string().min(1).max(96),
+  component: z.enum(["internal", "participation", "project", "practical", "external", "final"]).default("external"),
+  marksByStudent: z.record(z.string().min(1).max(96), z.number().min(0).max(1000).nullable()),
+});
+const schoolAttendanceSave = z.object({
+  classNumber: schoolClass,
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  term: z.string().min(1).max(64),
+  day: routineDay,
+  marks: z.record(z.string().min(1).max(96), attendanceStatus),
+  absenceReasons: z.record(z.string().min(1).max(96), z.string().trim().max(500)).optional(),
+});
+const studentDetailsPatch = z.object({
+  fullName: z.string().trim().min(1).max(255).optional(),
+  dateOfBirth: z.string().max(16).optional(),
+  parentNames: z.string().max(500).optional(),
+  guardianName: z.string().max(255).optional(),
+  guardianPhone: z.string().max(64).optional(),
+  address: z.string().max(1000).optional(),
+  notes: z.string().max(1000).optional(),
+});
+
+type WorkspaceAccess = NonNullable<Awaited<ReturnType<typeof db.getOrBootstrapSchoolWorkspaceAccess>>>;
+
+function sharedGuestWorkspaceAccess(workspace: Awaited<ReturnType<typeof db.getSchoolWorkspaceBySlug>>): WorkspaceAccess | undefined {
+  if (!workspace) return undefined;
+  const now = new Date();
+  return {
+    workspace,
+    member: {
+      id: 0,
+      workspaceId: workspace.id,
+      email: SHARED_GUEST_EMAIL,
+      role: "guardian",
+      teacherId: null,
+      studentId: null,
+      createdAt: now,
+      updatedAt: now,
+    },
+  } as WorkspaceAccess;
+}
+
+function roleWorkspaceAccess(workspace: Awaited<ReturnType<typeof db.getSchoolWorkspaceBySlug>>, role: "teacher" | "guardian" | "admin", teacherId?: string, teacherAccessRole?: "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher", teacherEmail?: string, accountEmail?: string): WorkspaceAccess | undefined {
+  if (!workspace) return undefined;
+  const now = new Date();
+  const identity = ROLE_IDENTITIES[role];
+  return {
+    workspace,
+    member: {
+      id: role === "admin" ? -5 : role === "teacher" ? -4 : -3,
+      workspaceId: workspace.id,
+      email: role === "teacher" ? teacherEmail ?? identity.email : role === "admin" ? accountEmail ?? identity.email : identity.email,
+      role: role === "admin" ? "admin" : role === "guardian" ? "guardian" : teacherAccessRole ?? "viewer",
+      teacherId: teacherId ?? null,
+      studentId: null,
+      createdAt: now,
+      updatedAt: now,
+    },
+  } as WorkspaceAccess;
+}
+
+async function requireWorkspaceAccess(ctx: { req: { header: (name: string) => string | undefined }; user: { email: string | null; openId: string } }) {
+  const request = ctx.req as { header?: (name: string) => string | undefined; headers?: Record<string, string | string[] | undefined> };
+  const headerValue = typeof request.header === "function" ? request.header("x-school-workspace") : request.headers?.["x-school-workspace"];
+  const selectedKey = Array.isArray(headerValue) ? headerValue[0] : headerValue;
+  const schoolRole = roleForOpenId(ctx.user.openId);
+  if (schoolRole) {
+    if (selectedKey && selectedKey !== db.SCHOOL_WORKSPACE_SLUG) throw new TRPCError({ code: "FORBIDDEN", message: "This school login is limited to the primary school workspace." });
+    const workspace = await db.getSchoolWorkspaceBySlug();
+    if (!workspace) throw new TRPCError({ code: "FORBIDDEN", message: "The school workspace is not ready yet." });
+    const workspaceState = workspace ? readableWorkspaceState(await db.getSchoolWorkspaceState(workspace.id)) : EMPTY_SCHOOL_STATE;
+    const teacherEmail = schoolRole === "teacher" ? ctx.user.email?.trim().toLowerCase() : undefined;
+    const assignedMember = teacherEmail ? await db.getSchoolWorkspaceMember(workspace.id, teacherEmail) : undefined;
+    const linkedTeacher = schoolRole === "teacher"
+      ? assignedMember?.teacherId
+        ? workspaceState.teachers.find((teacher) => teacher.id === assignedMember.teacherId)
+        : workspaceState.teachers.find((teacher) => teacher.loginEmail?.trim().toLowerCase() === (teacherEmail ?? ROLE_IDENTITIES.teacher.email))
+      : undefined;
+    const assignedTeacherRole = assignedMember?.role === "attendance_teacher" || assignedMember?.role === "class_teacher" || assignedMember?.role === "attendance_class_teacher" || assignedMember?.role === "viewer"
+      ? assignedMember.role
+      : linkedTeacher?.accessRole;
+    const roleAccess = roleWorkspaceAccess(workspace, schoolRole, linkedTeacher?.id, assignedTeacherRole, teacherEmail, ctx.user.email ?? undefined);
+    if (!roleAccess) throw new TRPCError({ code: "FORBIDDEN", message: "The school workspace is not ready yet." });
+    return roleAccess;
+  }
+  if (ctx.user.openId === SHARED_GUEST_OPEN_ID) {
+    if (selectedKey && selectedKey !== db.SCHOOL_WORKSPACE_SLUG) {
+      throw new TRPCError({ code: "FORBIDDEN", message: "The shared guardian account is limited to the primary school workspace." });
+    }
+    const guestAccess = sharedGuestWorkspaceAccess(await db.getSchoolWorkspaceBySlug());
+    if (!guestAccess) throw new TRPCError({ code: "FORBIDDEN", message: "The school workspace is not ready yet." });
+    return guestAccess;
+  }
+  const access = selectedKey
+    ? await db.getSchoolWorkspaceAccessByKey(ctx.user.email, selectedKey)
+    : await db.getOrBootstrapSchoolWorkspaceAccess(ctx.user.email);
+  if (!access) {
+    throw new TRPCError({ code: "FORBIDDEN", message: selectedKey ? "This Gmail has not been invited to the selected school workspace." : "This Gmail has not been added to the school workspace. Ask the administrator to add it in teacher details." });
+  }
+  return access;
+}
+
+function requireAdministrator(access: WorkspaceAccess) {
+  if (access.member.role !== "admin") {
+    throw new TRPCError({ code: "FORBIDDEN", message: "Only the school administrator can manage staff access or edit the school register." });
+  }
+}
+
+function readableWorkspaceState(record: { stateJson: string } | undefined) {
+  return record ? parseSchoolState(schoolState.parse(parseJson(record.stateJson, {}))) : EMPTY_SCHOOL_STATE;
+}
+
+function homeworkClassScope(access: WorkspaceAccess, state: ReturnType<typeof parseSchoolState>): Set<number> | undefined {
+  if (access.member.role === "admin" || access.member.role === "viewer" || !access.member.studentId && !access.member.teacherId) return undefined;
+  if (access.member.role === "guardian") {
+    const student = state.students.find((item) => item.id === access.member.studentId);
+    return student ? new Set([student.classNumber]) : undefined;
+  }
+  const teacher = state.teachers.find((item) => item.id === access.member.teacherId);
+  if (!teacher) return undefined;
+  const classes = new Set<number>();
+  if (teacher.homeClass) classes.add(teacher.homeClass);
+  state.routineEntries.filter((entry) => entry.teacherIds.includes(teacher.id)).forEach((entry) => classes.add(entry.classNumber));
+  return classes;
+}
+
+async function listClassHomeworkDevices(workspaceId: number, classNumber: number, state: ReturnType<typeof parseSchoolState>) {
+  const members = await db.listSchoolWorkspaceMembers(workspaceId);
+  const membersByEmail = new Map(members.map((member) => [member.email.trim().toLowerCase(), member]));
+  const studentsById = new Map(state.students.map((student) => [student.id, student]));
+  const teachersById = new Map(state.teachers.map((teacher) => [teacher.id, teacher]));
+  const classTeacherIds = new Set(state.routineEntries.filter((entry) => entry.classNumber === classNumber).flatMap((entry) => entry.teacherIds));
+  const devices = await db.listSchoolNoticeDevices(workspaceId);
+  return devices.filter((device) => {
+    const member = membersByEmail.get(device.email.trim().toLowerCase());
+    if (!member) return false;
+    if (member.role === "admin" || member.role === "viewer") return true;
+    if (member.role === "guardian") return Boolean(member.studentId && studentsById.get(member.studentId)?.classNumber === classNumber);
+    const teacher = member.teacherId ? teachersById.get(member.teacherId) : undefined;
+    return Boolean(teacher && (teacher.homeClass === classNumber || classTeacherIds.has(teacher.id)));
+  });
+}
+
+function guardianStateProjection(state: ReturnType<typeof parseSchoolState>, studentId: string) {
+  const student = state.students.find((item) => item.id === studentId);
+  if (!student) return { ...EMPTY_SCHOOL_STATE, schoolIdentity: state.schoolIdentity };
+  const classTeachers = new Set(state.routineEntries.filter((entry) => entry.classNumber === student.classNumber).flatMap((entry) => entry.teacherIds));
+  return {
+    ...state,
+    students: [student],
+    teachers: state.teachers.filter((teacher) => classTeachers.has(teacher.id)),
+    attendanceRecords: state.attendanceRecords
+      .filter((record) => record.classNumber === student.classNumber)
+      .map((record) => ({ ...record, marks: record.marks[studentId] ? { [studentId]: record.marks[studentId] } : {}, absenceReasons: record.absenceReasons?.[studentId] ? { [studentId]: record.absenceReasons[studentId] } : undefined })),
+    routineEntries: state.routineEntries.filter((entry) => entry.classNumber === student.classNumber),
+    proxyAssignments: state.proxyAssignments.filter((assignment) => assignment.classNumber === student.classNumber),
+    examSubjects: [],
+    examRecords: [],
+    marksPermissions: [],
+    assessmentPermissions: [],
+    activityEntries: [],
+  };
+}
+
+function sharedGuestStateProjection(state: ReturnType<typeof parseSchoolState>) {
+  return {
+    ...state,
+    students: state.students.map((student) => ({
+      ...student,
+      dateOfBirth: "",
+      parentNames: "",
+      guardianName: "",
+      guardianPhone: "",
+      address: undefined,
+      notes: undefined,
+    })),
+    teachers: state.teachers.map((teacher) => ({
+      ...teacher,
+      loginEmail: undefined,
+      accessRole: undefined,
+      notes: undefined,
+    })),
+    examSubjects: [],
+    examRecords: [],
+    marksPermissions: [],
+    assessmentPermissions: [],
+    activityEntries: [],
+  };
+}
+
+function assertFirstPeriodAttendanceAccess(
+  access: WorkspaceAccess,
+  state: ReturnType<typeof parseSchoolState>,
+  classNumber: number,
+  term: string,
+  day: z.infer<typeof routineDay>,
+) {
+  if (access.member.role === "admin") return;
+  if (access.member.role !== "attendance_teacher" && access.member.role !== "attendance_class_teacher" || !access.member.teacherId) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "This account has view-only access." });
+  }
+  const firstPeriod = getRoutineEntry(
+    state.routineEntries,
+    classNumber as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10,
+    "1",
+    term,
+    day,
+  );
+  if (!firstPeriod?.teacherIds.includes(access.member.teacherId)) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "This teacher may record attendance only for a class assigned to them in the first period routine.",
+    });
+  }
+}
+
+function parseJson<T>(value: string, fallback: T): T {
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+
+type ExpoPushMessage = {
+  to: string;
+  title: string;
+  body: string;
+  sound: "default";
+  priority: "high";
+  channelId: string;
+  data: { screen: string; noticeId?: number; messageId?: number; homeworkId?: number; attendanceDate?: string; classNumber?: number };
+};
+
+async function deliverSchoolNoticePush(workspaceId: number, notice: { id: number; title: string; body: string }, audience: db.NoticeAudience) {
+  const devices = await db.listSchoolNoticeDevicesForAudience(workspaceId, audience);
+  const messages: ExpoPushMessage[] = devices.map((device) => ({
+    to: device.expoPushToken,
+    title: notice.title,
+    body: notice.body.slice(0, 500),
+    sound: "default",
+    priority: "high",
+    channelId: "school-alerts",
+    data: { screen: "/notifications", noticeId: notice.id },
+  }));
+  for (let index = 0; index < messages.length; index += 100) {
+    try {
+      const response = await fetch("https://exp.host/--/api/v2/push/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(messages.slice(index, index + 100)),
+      });
+      if (!response.ok) console.warn("[Notices] Expo push delivery request failed", response.status);
+    } catch (error) {
+      console.warn("[Notices] Expo push delivery request failed", error);
+    }
+  }
+}
+
+async function deliverAdminMessagePush(workspaceId: number, message: { id: number; body: string }, recipientEmail?: string) {
+  const members = await db.listSchoolWorkspaceMembers(workspaceId);
+  const recipientEmails = recipientEmail
+    ? new Set([recipientEmail.toLowerCase()])
+    : new Set(members.filter((member) => member.role === "admin").map((member) => member.email.toLowerCase()));
+  const devices = (await db.listSchoolNoticeDevices(workspaceId)).filter((device) => recipientEmails.has(device.email.toLowerCase()));
+  const messages: ExpoPushMessage[] = devices.map((device) => ({
+    to: device.expoPushToken,
+    title: recipientEmail ? "New message from school admin" : "New message for school admin",
+    body: message.body.slice(0, 500),
+    sound: "default",
+    priority: "high",
+    channelId: "school-alerts",
+    data: { screen: "/notifications", messageId: message.id },
+  }));
+  for (let index = 0; index < messages.length; index += 100) {
+    try {
+      const response = await fetch("https://exp.host/--/api/v2/push/send", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(messages.slice(index, index + 100)) });
+      if (!response.ok) console.warn("[Messages] Expo push delivery request failed", response.status);
+    } catch (error) {
+      console.warn("[Messages] Expo push delivery request failed", error);
+    }
+  }
+}
+
+async function deliverHomeworkPush(workspaceId: number, homework: { id: number; classNumber: number; subject: string; details: string }, state: ReturnType<typeof parseSchoolState>) {
+  const devices = await listClassHomeworkDevices(workspaceId, homework.classNumber, state);
+  const messages: ExpoPushMessage[] = devices.map((device) => ({
+    to: device.expoPushToken,
+    title: `New homework · Class ${homework.classNumber}`,
+    body: `${homework.subject}: ${homework.details}`.slice(0, 500),
+    sound: "default",
+    priority: "high",
+    channelId: "school-alerts",
+    data: { screen: "/notifications", homeworkId: homework.id },
+  }));
+  for (let index = 0; index < messages.length; index += 100) {
+    try {
+      const response = await fetch("https://exp.host/--/api/v2/push/send", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(messages.slice(index, index + 100)) });
+      if (!response.ok) console.warn("[Homework] Expo push delivery request failed", response.status);
+    } catch (error) {
+      console.warn("[Homework] Expo push delivery request failed", error);
+    }
+  }
+}
+async function deliverAttendanceSavedPush(workspaceId: number, input: { classNumber: number; date: string; present: number; absent: number }, teacherName: string, teacherEmail: string) {
+  const members = await db.listSchoolWorkspaceMembers(workspaceId);
+  const adminEmails = new Set(members.filter((member) => member.role === "admin").map((member) => member.email.toLowerCase()));
+  const devices = (await db.listSchoolNoticeDevices(workspaceId)).filter((device) => adminEmails.has(device.email.toLowerCase()));
+  const messages: ExpoPushMessage[] = devices.map((device) => ({
+    to: device.expoPushToken,
+    title: "Attendance saved",
+    body: `${teacherName} (${teacherEmail}) saved Class ${input.classNumber} attendance for ${input.date}: ${input.present} present, ${input.absent} absent.`,
+    sound: "default", priority: "high", channelId: "school-alerts",
+    data: { screen: "/notifications", attendanceDate: input.date, classNumber: input.classNumber },
+  }));
+  for (let index = 0; index < messages.length; index += 100) {
+    try {
+      const response = await fetch("https://exp.host/--/api/v2/push/send", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(messages.slice(index, index + 100)) });
+      if (!response.ok) console.warn("[Attendance] Expo push delivery request failed", response.status);
+    } catch (error) { console.warn("[Attendance] Expo push delivery failed", error); }
+  }
+}
+
+export const appRouter = router({
+  // if you need to use socket.io, read and register route in server/_core/index.ts, all api should start with '/api/' so that the gateway can route correctly
+  system: systemRouter,
+    guestAuth: router({
+      login: publicProcedure
+      .input(z.object({ username: z.string().trim().min(1).max(96), password: z.string().min(1).max(200), adminEmail: z.string().email().max(320).optional() }))
+      .mutation(async ({ ctx, input }) => {
+        const schoolRole = authenticateSchoolRole(input.username, input.password);
+        if (schoolRole) {
+          const identity = ROLE_IDENTITIES[schoolRole];
+          const accountEmail = schoolRole === "admin" ? input.adminEmail?.trim().toLowerCase() || db.INITIAL_ADMIN_EMAIL : identity.email;
+          const openId = schoolRole === "admin" ? adminOpenIdForEmail(accountEmail) : identity.openId;
+          const sessionToken = await sdk.createSessionToken(openId, { expiresInMs: ROLE_SESSION_MS, name: identity.name });
+          ctx.res.cookie(COOKIE_NAME, sessionToken, getSessionCookieOptions(ctx.req));
+          const workspace = await db.getSchoolWorkspaceBySlug();
+          if (workspace && schoolRole !== "teacher") await recordLoginActivity({ workspaceId: workspace.id, email: accountEmail, role: schoolRole === "admin" ? "admin" : "guardian", displayName: identity.name, loginMethod: identity.loginMethod });
+          return {
+            sessionToken,
+            user: {
+              id: schoolRole === "admin" ? -5 : schoolRole === "teacher" ? -4 : -3,
+              openId,
+              name: identity.name,
+              email: accountEmail,
+              loginMethod: identity.loginMethod,
+              lastSignedIn: new Date(),
+            },
+          };
+        }
+        if (!isSharedGuestCredential(input.username, input.password)) {
+          throw new TRPCError({ code: "UNAUTHORIZED", message: "The shared guardian username or password is incorrect." });
+        }
+        const sessionToken = await sdk.createSessionToken(SHARED_GUEST_OPEN_ID, { expiresInMs: SHARED_GUEST_SESSION_MS, name: SHARED_GUEST_NAME });
+        ctx.res.cookie(COOKIE_NAME, sessionToken, getSessionCookieOptions(ctx.req));
+        const workspace = await db.getSchoolWorkspaceBySlug();
+        if (workspace) await recordLoginActivity({ workspaceId: workspace.id, email: SHARED_GUEST_EMAIL, role: "guardian", displayName: SHARED_GUEST_NAME, loginMethod: "shared-guardian" });
+        return {
+          sessionToken,
+          user: {
+            id: -2,
+            openId: SHARED_GUEST_OPEN_ID,
+            name: SHARED_GUEST_NAME,
+            email: SHARED_GUEST_EMAIL,
+            loginMethod: "shared-guardian",
+            lastSignedIn: new Date(),
+          },
+        };
+      }),
+    bindTeacher: protectedProcedure
+      .input(z.object({ email: z.string().email().max(320) }))
+      .mutation(async ({ ctx, input }) => {
+        if (roleForOpenId(ctx.user.openId) !== "teacher") {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Only the shared Teacher login can bind a teacher profile." });
+        }
+        const email = input.email.trim().toLowerCase();
+        const workspace = await db.getSchoolWorkspaceBySlug();
+        if (!workspace) throw new TRPCError({ code: "FORBIDDEN", message: "The school workspace is not ready yet." });
+        const member = await db.getSchoolWorkspaceMember(workspace.id, email);
+        const state = readableWorkspaceState(await db.getSchoolWorkspaceState(workspace.id));
+        const teacher = member?.teacherId ? state.teachers.find((item) => item.id === member.teacherId) : undefined;
+        if (!member || !teacher || member.role === "guardian" || member.role === "admin") {
+          throw new TRPCError({ code: "FORBIDDEN", message: "This Gmail has not been assigned to a teacher profile by the administrator." });
+        }
+        const identity = { openId: teacherOpenIdForEmail(email), email, name: teacher.fullName, loginMethod: "school-teacher" };
+        const sessionToken = await sdk.createSessionToken(identity.openId, { expiresInMs: ROLE_SESSION_MS, name: identity.name });
+        ctx.res.cookie(COOKIE_NAME, sessionToken, getSessionCookieOptions(ctx.req));
+        await recordLoginActivity({ workspaceId: workspace.id, email, role: member.role, displayName: identity.name, loginMethod: identity.loginMethod });
+        return { sessionToken, user: { id: -4, ...identity, lastSignedIn: new Date() } };
+      }),
+  }),
+  auth: router({
+    me: publicProcedure.query((opts) => opts.ctx.user),
+    logout: publicProcedure.mutation(({ ctx }) => {
+      const cookieOptions = getSessionCookieOptions(ctx.req);
+      ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
+      return {
+        success: true,
+      } as const;
+    }),
+  }),
+  attendance: router({
+    list: protectedProcedure.query(async ({ ctx }) => {
+      const records = await db.listCloudAttendance(ctx.user.openId);
+      return {
+        records: records.map((record) => ({
+          id: record.recordId,
+          classNumber: record.classNumber,
+          date: record.attendanceDate,
+          marks: parseJson<Record<string, z.infer<typeof attendanceStatus>>>(record.marksJson, {}),
+          proxyAssignments: parseJson<z.infer<typeof proxyAssignment>[]>(record.proxyAssignmentsJson, []),
+          updatedAt: new Date(record.updatedAt).toISOString(),
+        })),
+      };
+    }),
+    upsert: protectedProcedure.input(cloudAttendanceInput).mutation(async ({ ctx, input }) => {
+      await db.upsertCloudAttendance(ctx.user.openId, {
+        recordId: input.recordId,
+        classNumber: input.classNumber,
+        attendanceDate: input.attendanceDate,
+        marksJson: JSON.stringify(input.marks),
+        proxyAssignmentsJson: JSON.stringify(input.proxyAssignments),
+      });
+      return { success: true } as const;
+    }),
+  }),
+  schoolSync: router({
+    get: protectedProcedure.query(async ({ ctx }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      const record = await db.getSchoolWorkspaceState(access.workspace.id);
+      if (!record && access.member.role === "admin") {
+        const legacy = await db.getCloudSchoolState(ctx.user.openId);
+        if (legacy) {
+          return {
+            state: schoolState.parse(parseSchoolState(parseJson(legacy.stateJson, {}))),
+            stateUpdatedAt: new Date(legacy.stateUpdatedAt).toISOString(),
+          };
+        }
+      }
+      if (record) {
+        const parsed = parseSchoolState(parseJson(record.stateJson, {}));
+        const visibleState = ctx.user.openId === SHARED_GUEST_OPEN_ID || roleForOpenId(ctx.user.openId) === "guardian"
+          ? sharedGuestStateProjection(parsed)
+          : access.member.role === "guardian" && access.member.studentId
+            ? guardianStateProjection(parsed, access.member.studentId)
+            : parsed;
+        return { state: schoolState.parse(visibleState), stateUpdatedAt: new Date(record.stateUpdatedAt).toISOString() };
+      }
+      return { state: null, stateUpdatedAt: null };
+    }),
+    upsert: protectedProcedure
+      .input(z.object({ state: schoolState, stateUpdatedAt: timestampText }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        const incomingState = parseSchoolState(input.state);
+        let mergedState: ReturnType<typeof parseSchoolState>;
+
+        if (access.member.role === "admin") {
+          mergedState = mergeSchoolStates(incomingState, existingState);
+        } else {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Only administrators may synchronize the full school register. Attendance teachers must use the attendance register." });
+        }
+
+        const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, {
+          stateJson: JSON.stringify(mergedState),
+          stateUpdatedAt: new Date(Math.max(Date.now(), Date.parse(input.stateUpdatedAt))),
+        });
+        return {
+          state: schoolState.parse(parseJson(stored.stateJson, {})),
+          stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString(),
+        };
+      }),
+  }),
+  schoolAttendance: router({
+    absentContacts: protectedProcedure
+      .input(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))
+      .query(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        if (access.member.role === "guardian" || ctx.user.openId === SHARED_GUEST_OPEN_ID) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Guardian accounts cannot access guardian phone contacts." });
+        }
+        const state = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        const absentIds = new Set(state.attendanceRecords.filter((record) => record.date === input.date).flatMap((record) => Object.entries(record.marks).filter(([, status]) => status === "absent").map(([studentId]) => studentId)));
+        return state.students.filter((student) => absentIds.has(student.id)).map((student) => ({ studentId: student.id, guardianPhone: student.guardianPhone }));
+      }),
+    save: protectedProcedure.input(schoolAttendanceSave).mutation(async ({ ctx, input }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+      assertFirstPeriodAttendanceAccess(access, existingState, input.classNumber, input.term, input.day);
+      const current = existingState.attendanceRecords.find(
+        (record) => record.classNumber === input.classNumber && record.date === input.date,
+      );
+      const record = {
+        id: current?.id ?? `attendance-${input.classNumber}-${input.date}`,
+        classNumber: input.classNumber,
+        date: input.date,
+        marks: input.marks,
+        absenceReasons: Object.fromEntries(Object.entries(input.absenceReasons ?? {}).filter(([studentId, reason]) => input.marks[studentId] === "absent" && reason.trim()).map(([studentId, reason]) => [studentId, reason.trim()])),
+        proxyAssignments: current?.proxyAssignments,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextState = {
+        ...existingState,
+        attendanceRecords: current
+          ? existingState.attendanceRecords.map((item) => (item.id === current.id ? record : item))
+          : [...existingState.attendanceRecords, record],
+      };
+      const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, {
+        stateJson: JSON.stringify(nextState),
+        stateUpdatedAt: new Date(),
+      });
+      if (access.member.role === "attendance_class_teacher" || access.member.role === "class_teacher") {
+        const present = Object.values(input.marks).filter((status) => status === "present").length;
+        const absent = Object.values(input.marks).filter((status) => status === "absent").length;
+        const teacher = existingState.teachers.find((item) => item.id === access.member.teacherId);
+        void deliverAttendanceSavedPush(access.workspace.id, { classNumber: input.classNumber, date: input.date, present, absent }, teacher?.fullName ?? access.member.email, access.member.email);
+      }
+      return {
+        record,
+        state: schoolState.parse(parseJson(stored.stateJson, {})),
+        stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString(),
+      };
+    }),
+  }),
+  schoolStudents: router({
+    updateDetails: protectedProcedure
+      .input(z.object({ studentId: z.string().min(1).max(96), patch: studentDetailsPatch }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        const student = existingState.students.find((item) => item.id === input.studentId);
+        if (!student) throw new TRPCError({ code: "NOT_FOUND", message: "The student was not found in this school." });
+        if (access.member.role !== "admin") {
+          const teacher = existingState.teachers.find((item) => item.id === access.member.teacherId);
+          if (access.member.role !== "class_teacher" && access.member.role !== "attendance_class_teacher" || !teacher?.homeClass || teacher.homeClass !== student.classNumber) {
+            throw new TRPCError({ code: "FORBIDDEN", message: "You may update student details only for your assigned home class." });
+          }
+        }
+        const nextStudent = { ...student, ...input.patch, updatedAt: new Date().toISOString() };
+        const nextState = { ...existingState, students: existingState.students.map((item) => item.id === student.id ? nextStudent : item) };
+        const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        return { state: schoolState.parse(parseJson(stored.stateJson, {})), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
+      }),
+    bulkUpdateDetails: protectedProcedure
+      .input(z.object({ studentIds: z.array(z.string().min(1).max(96)).min(1).max(2000), patch: studentDetailsPatch }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        const selectedIds = new Set(input.studentIds);
+        const selectedStudents = existingState.students.filter((student) => selectedIds.has(student.id));
+        if (selectedStudents.length !== selectedIds.size) throw new TRPCError({ code: "NOT_FOUND", message: "One or more selected students were not found in this school." });
+        if (access.member.role !== "admin") {
+          const teacher = existingState.teachers.find((item) => item.id === access.member.teacherId);
+          if (access.member.role !== "class_teacher" && access.member.role !== "attendance_class_teacher" || !teacher?.homeClass || selectedStudents.some((student) => student.classNumber !== teacher.homeClass)) {
+            throw new TRPCError({ code: "FORBIDDEN", message: "You may update student details only for your assigned home class." });
+          }
+        }
+        const timestamp = new Date().toISOString();
+        const nextState = { ...existingState, students: existingState.students.map((student) => selectedIds.has(student.id) ? { ...student, ...input.patch, updatedAt: timestamp } : student) };
+        const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        return { state: schoolState.parse(parseJson(stored.stateJson, {})), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
+      }),
+  }),
+  schoolMarks: router({
+    save: protectedProcedure.input(schoolMarksSave).mutation(async ({ ctx, input }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+      const subject = existingState.examSubjects.find((item) => item.id === input.subjectId && item.classNumber === input.classNumber);
+      if (!subject) throw new TRPCError({ code: "NOT_FOUND", message: "The selected class subject was not found." });
+      if (access.member.role !== "admin") {
+        const teacher = existingState.teachers.find((item) => item.id === access.member.teacherId);
+        const allowed = Boolean(teacher && existingState.marksPermissions?.some((permission) => permission.teacherId === teacher.id && permission.classNumber === input.classNumber && permission.subjectId === input.subjectId && permission.term === input.term));
+        if (!allowed) throw new TRPCError({ code: "FORBIDDEN", message: "You are not assigned to enter marks for this class, subject, and examination term." });
+      }
+      Object.values(input.marksByStudent).forEach((mark) => {
+        if (mark !== null && mark > subject.fullMarks) throw new TRPCError({ code: "BAD_REQUEST", message: `Marks cannot exceed ${subject.fullMarks} for ${subject.name}.` });
+      });
+      const classStudentIds = new Set(existingState.students.filter((student) => student.classNumber === input.classNumber).map((student) => student.id));
+      const classNumber = input.classNumber as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+      const nextRecords = existingState.examRecords.map((record) => {
+        if (record.classNumber !== input.classNumber || record.term !== input.term || !classStudentIds.has(record.studentId) || !(record.studentId in input.marksByStudent)) return record;
+        const mark = input.marksByStudent[record.studentId];
+        const field = input.component === "internal" ? "internalMarks" : input.component === "participation" ? "participationMarks" : input.component === "project" ? "projectMarks" : input.component === "practical" ? "practicalMarks" : input.component === "final" ? "finalMarks" : "externalMarks";
+        const nextComponent = { ...(record[field] ?? {}) };
+        if (mark === null) delete nextComponent[input.subjectId]; else nextComponent[input.subjectId] = mark;
+        const nextRecord = { ...record, [field]: nextComponent, ...(input.component === "external" ? { marks: { ...record.marks, ...(mark === null ? {} : { [input.subjectId]: mark }) } } : {}), updatedAt: new Date().toISOString() };
+        if (["participation", "project", "practical"].includes(input.component)) {
+          const parts = [nextRecord.participationMarks?.[input.subjectId], nextRecord.projectMarks?.[input.subjectId], nextRecord.practicalMarks?.[input.subjectId]];
+          if (parts.every((value) => Number.isFinite(value))) nextRecord.internalMarks = { ...(nextRecord.internalMarks ?? {}), [input.subjectId]: parts.reduce<number>((a, b) => a + (b ?? 0), 0) };
+        }
+        return nextRecord;
+      });
+      const existingIds = new Set(nextRecords.filter((record) => record.classNumber === input.classNumber && record.term === input.term).map((record) => record.studentId));
+      Object.entries(input.marksByStudent).forEach(([studentId, mark]) => {
+        if (!classStudentIds.has(studentId) || existingIds.has(studentId) || mark === null) return;
+        nextRecords.push({ id: `exam-record-${crypto.randomUUID()}`, studentId, classNumber, term: input.term, marks: { [input.subjectId]: mark }, updatedAt: new Date().toISOString() });
+      });
+      const nextState = { ...existingState, examRecords: nextRecords };
+      const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+      return { state: schoolState.parse(parseJson(stored.stateJson, {})), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
+    }),
+  }),
+  schoolAssessment: router({
+    save: protectedProcedure.input(schoolAssessmentSave).mutation(async ({ ctx, input }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+      if (access.member.role === "guardian" || ctx.user.openId === SHARED_GUEST_OPEN_ID) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Guardian accounts cannot save continuous assessment." });
+      }
+      if (access.member.role !== "admin") {
+        const allowed = Boolean(access.member.teacherId && existingState.assessmentPermissions?.some((permission) => permission.teacherId === access.member.teacherId && permission.classNumber === input.classNumber && permission.subject === input.area && permission.term === (input.term ?? "Yearly")));
+        if (!allowed) throw new TRPCError({ code: "FORBIDDEN", message: "You are not assigned to enter assessment for this class, subject, and examination term." });
+      }
+      const timestamp = new Date().toISOString();
+      const existing = existingState.continuousAssessments?.find((record) => record.studentId === input.studentId && record.area === input.area && record.indicator === input.indicator && record.phase === input.phase && record.assessedDate === input.assessedDate && (record.term ?? "Yearly") === (input.term ?? "Yearly"));
+      const record = { ...input, id: existing?.id ?? `assessment-${crypto.randomUUID()}`, createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp };
+      const nextState = { ...existingState, continuousAssessments: existing ? (existingState.continuousAssessments ?? []).map((item) => item.id === existing.id ? record : item) : [...(existingState.continuousAssessments ?? []), record] };
+      const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+      return { record, state: schoolState.parse(parseJson(stored.stateJson, {})), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
+    }),
+  }),
+  schoolNotices: router({
+    list: protectedProcedure.query(async ({ ctx }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      return db.listSchoolNotices(access.workspace.id, access.member.role);
+    }),
+    create: protectedProcedure
+      .input(z.object({ title: z.string().trim().min(2).max(180), body: z.string().trim().min(2).max(3000), audience: z.enum(["all", "teachers", "guardians"]).default("all"), attachment: noticeAttachment.optional() }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        if (access.member.role === "guardian") {
+          throw new TRPCError({ code: "FORBIDDEN", message: "The shared guardian account has read-only access." });
+        }
+        let uploadedAttachment: { key: string; fileName: string; mimeType: string; byteSize: number } | undefined;
+        if (input.attachment) {
+          const bytes = Buffer.from(input.attachment.base64, "base64");
+          if (!bytes.length || bytes.length > 2_500_000 || Math.abs(bytes.length - input.attachment.byteSize) > 2) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "The photo or PDF attachment is invalid or exceeds 2.5 MB." });
+          }
+          const safeFileName = input.attachment.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
+          const stored = await storagePut(
+            `school-notices/${access.workspace.id}/${crypto.randomUUID()}-${safeFileName}`,
+            bytes,
+            input.attachment.mimeType,
+          );
+          uploadedAttachment = { key: stored.key, fileName: input.attachment.fileName, mimeType: input.attachment.mimeType, byteSize: bytes.length };
+        }
+        const notice = await db.createSchoolNotice({
+          workspaceId: access.workspace.id,
+          title: input.title,
+          body: input.body,
+          authorEmail: access.member.email,
+          audience: input.audience,
+        });
+        const attachment = uploadedAttachment ? await db.createSchoolNoticeAttachment({
+          workspaceId: access.workspace.id,
+          noticeId: notice.id,
+          storageKey: uploadedAttachment.key,
+          fileName: uploadedAttachment.fileName,
+          mimeType: uploadedAttachment.mimeType,
+          byteSize: uploadedAttachment.byteSize,
+        }) : null;
+        void deliverSchoolNoticePush(access.workspace.id, notice, input.audience);
+        return { ...notice, attachment };
+      }),
+    delete: protectedProcedure
+      .input(z.object({ id: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        await db.deleteSchoolNotice(access.workspace.id, input.id);
+        return { success: true } as const;
+      }),
+    attachmentUrl: protectedProcedure
+      .input(z.object({ id: z.number().int().positive() }))
+      .query(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        const attachment = await db.getSchoolNoticeAttachment(access.workspace.id, input.id);
+        if (!attachment) throw new TRPCError({ code: "NOT_FOUND", message: "Notice attachment was not found." });
+        return {
+          fileName: attachment.fileName,
+          mimeType: attachment.mimeType,
+          byteSize: attachment.byteSize,
+          url: await storageGetSignedUrl(attachment.storageKey),
+        };
+      }),
+    registerDevice: protectedProcedure
+      .input(z.object({ expoPushToken: z.string().regex(/^(ExponentPushToken|ExpoPushToken)\[[^\]]+\]$/).max(255), platform: z.enum(["ios", "android"]) }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        return db.upsertSchoolNoticeDevice({
+          workspaceId: access.workspace.id,
+          email: access.member.email,
+          expoPushToken: input.expoPushToken,
+          platform: input.platform,
+        });
+      }),
+    testPush: protectedProcedure.mutation(async ({ ctx }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      requireAdministrator(access);
+      const devices = (await db.listSchoolNoticeDevices(access.workspace.id)).filter(
+        (device) => device.email.toLowerCase() === access.member.email.toLowerCase(),
+      );
+      if (!devices.length) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "This device is not registered for push notifications. Reopen the installed Android app and allow notifications first." });
+      }
+      const messages: ExpoPushMessage[] = devices.map((device) => ({
+        to: device.expoPushToken,
+        title: "School push test",
+        body: "Push notifications are working on this Android device.",
+        sound: "default",
+        priority: "high",
+        channelId: "school-alerts",
+        data: { screen: "/notifications" },
+      }));
+      const response = await fetch("https://exp.host/--/api/v2/push/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(messages),
+      });
+      const payload = await response.json().catch(() => null) as { data?: Array<{ status?: string; message?: string }> } | null;
+      if (!response.ok) {
+        throw new TRPCError({ code: "BAD_GATEWAY", message: `Expo push service rejected the test notification (${response.status}).` });
+      }
+      const tickets = payload?.data ?? [];
+      const errors = tickets.filter((ticket) => ticket.status !== "ok");
+      if (errors.length) {
+        throw new TRPCError({ code: "BAD_GATEWAY", message: errors[0]?.message ?? "Expo could not deliver the test notification to this device." });
+      }
+      return { devices: devices.length, tickets: tickets.length } as const;
+    }),
+  }),
+  schoolMessages: router({
+    listForAdmin: protectedProcedure.query(async ({ ctx }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      requireAdministrator(access);
+      return db.listSchoolAdminMessages(access.workspace.id);
+    }),
+    listForMe: protectedProcedure.query(async ({ ctx }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      if (access.member.role === "admin" || access.member.role === "guardian") return [];
+      return db.listSchoolMessagesForTeacher(access.workspace.id, access.member.email);
+    }),
+    sendToAdmin: protectedProcedure
+      .input(z.object({ body: z.string().trim().min(2).max(3000) }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        if (access.member.role !== "viewer" && access.member.role !== "attendance_teacher" && access.member.role !== "class_teacher" && access.member.role !== "attendance_class_teacher") {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Only assigned teachers or viewers can message the school administrator." });
+        }
+        const message = await db.createSchoolAdminMessage({ workspaceId: access.workspace.id, senderEmail: access.member.email, body: input.body });
+        void deliverAdminMessagePush(access.workspace.id, message);
+        return message;
+      }),
+    sendToTeacher: protectedProcedure
+      .input(z.object({ recipientEmail: z.string().email().max(320), body: z.string().trim().min(2).max(3000) }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        const recipient = await db.getSchoolWorkspaceMember(access.workspace.id, input.recipientEmail);
+        if (!recipient || recipient.role === "admin" || recipient.role === "guardian" || !recipient.teacherId) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Select an assigned teacher Gmail from Staff Management." });
+        }
+        const message = await db.createSchoolAdminMessage({ workspaceId: access.workspace.id, senderEmail: access.member.email, recipientEmail: recipient.email, body: input.body });
+        void deliverAdminMessagePush(access.workspace.id, message, recipient.email);
+        return message;
+      }),
+    markRead: protectedProcedure
+      .input(z.object({ id: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        if (access.member.role !== "admin" && access.member.role !== "viewer" && access.member.role !== "attendance_teacher" && access.member.role !== "class_teacher" && access.member.role !== "attendance_class_teacher") {
+          throw new TRPCError({ code: "FORBIDDEN", message: "You do not have access to this message." });
+        }
+        await db.markSchoolAdminMessageRead(access.workspace.id, input.id, access.member.role === "admin" ? undefined : access.member.email);
+        return { success: true } as const;
+      }),
+  }),
+  schoolHomework: router({
+    list: protectedProcedure
+      .input(z.object({ classNumber: schoolClass.optional() }).optional())
+      .query(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        const state = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        const scopedClasses = homeworkClassScope(access, state);
+        const requestedClass = input?.classNumber;
+        if (requestedClass !== undefined && scopedClasses && !scopedClasses.has(requestedClass)) return [];
+        const homework = await db.listSchoolHomework(access.workspace.id, requestedClass);
+        return scopedClasses ? homework.filter((item) => scopedClasses.has(item.classNumber)) : homework;
+      }),
+    create: protectedProcedure
+      .input(schoolHomeworkCreate)
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        if (access.member.role === "guardian") {
+          throw new TRPCError({ code: "FORBIDDEN", message: "The shared guardian account has read-only access." });
+        }
+        let uploadedAttachment: { key: string; fileName: string; mimeType: string; byteSize: number } | undefined;
+        if (input.attachment) {
+          const bytes = Buffer.from(input.attachment.base64, "base64");
+          if (!bytes.length || bytes.length > 2_500_000 || Math.abs(bytes.length - input.attachment.byteSize) > 2) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "The homework photo is invalid or exceeds 2.5 MB." });
+          }
+          const safeFileName = input.attachment.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
+          const stored = await storagePut(`school-homework/${access.workspace.id}/${crypto.randomUUID()}-${safeFileName}`, bytes, input.attachment.mimeType);
+          uploadedAttachment = { key: stored.key, fileName: input.attachment.fileName, mimeType: input.attachment.mimeType, byteSize: bytes.length };
+        }
+        const homework = await db.createSchoolHomework({
+          workspaceId: access.workspace.id,
+          classNumber: input.classNumber,
+          subject: input.subject,
+          homeworkDate: input.homeworkDate,
+          dueDate: input.dueDate,
+          details: input.details,
+          authorEmail: ctx.user.email ?? "unknown@school.local",
+        });
+        let attachment = null;
+        if (uploadedAttachment) {
+          attachment = await db.createSchoolHomeworkAttachment({ workspaceId: access.workspace.id, homeworkId: homework.id, storageKey: uploadedAttachment.key, fileName: uploadedAttachment.fileName, mimeType: uploadedAttachment.mimeType, byteSize: uploadedAttachment.byteSize });
+        }
+        await deliverHomeworkPush(access.workspace.id, homework, existingState);
+        return { ...homework, attachment };
+      }),
+    attachmentUrl: protectedProcedure
+      .input(z.object({ id: z.number().int().positive() }))
+      .query(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        const attachment = await db.getSchoolHomeworkAttachment(access.workspace.id, input.id);
+        if (!attachment) throw new TRPCError({ code: "NOT_FOUND", message: "Homework photo was not found." });
+        return { fileName: attachment.fileName, mimeType: attachment.mimeType, byteSize: attachment.byteSize, url: await storageGetSignedUrl(attachment.storageKey) };
+      }),
+  }),
+  schoolWorkspaces: router({
+    list: protectedProcedure.query(async ({ ctx }) => {
+      if (!ctx.user.email) return [];
+      if (ctx.user.openId === SHARED_GUEST_OPEN_ID) return [];
+      return db.listSchoolWorkspacesForEmail(ctx.user.email);
+    }),
+    create: protectedProcedure
+      .input(z.object({ workspaceKey: z.string().trim().min(3).max(96).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/), schoolName: z.string().trim().min(2).max(255), address: z.string().trim().max(1000).optional(), logoUrl: z.string().url().max(2000).optional(), adminEmail: z.string().email().max(320) }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        const workspace = await db.createSchoolWorkspaceWithAdmin(input);
+        if (ctx.user.email?.trim().toLowerCase() !== input.adminEmail.trim().toLowerCase()) {
+          await db.upsertSchoolWorkspaceMember({ workspaceId: workspace.id, email: ctx.user.email ?? "", role: "admin" });
+        }
+        return workspace;
+      }),
+    updateIdentity: protectedProcedure
+      .input(z.object({ schoolName: z.string().trim().min(2).max(255), address: z.string().trim().max(1000).optional(), logoUrl: z.string().url().max(2000).optional() }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        return db.updateSchoolWorkspaceIdentity(access.workspace.id, input);
+      }),
+  }),
+  schoolAccess: router({
+    me: protectedProcedure.query(async ({ ctx }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      await recordLoginActivity({ workspaceId: access.workspace.id, email: ctx.user.email ?? access.member.email, role: access.member.role, displayName: ctx.user.name ?? "School account", loginMethod: ctx.user.loginMethod ?? "Gmail / OAuth" });
+      return {
+        workspaceKey: access.workspace.workspaceKey,
+        workspaceName: access.workspace.schoolName,
+        workspaceAddress: access.workspace.address,
+        workspaceLogoUrl: access.workspace.logoUrl,
+        role: access.member.role,
+        teacherId: access.member.teacherId,
+        studentId: access.member.studentId,
+        email: access.member.email,
+        sharedGuest: ctx.user.openId === SHARED_GUEST_OPEN_ID,
+      };
+    }),
+    members: protectedProcedure.query(async ({ ctx }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      requireAdministrator(access);
+      return db.listSchoolWorkspaceMembers(access.workspace.id);
+    }),
+    loginActivity: protectedProcedure
+      .input(z.object({ limit: z.number().int().min(1).max(250).default(100) }).optional())
+      .query(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        return db.listSchoolLoginActivities(access.workspace.id, input?.limit ?? 100);
+      }),
+    assignTeacher: protectedProcedure
+      .input(z.object({ email: z.string().email().max(320), role: z.enum(["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"]), teacherId: z.string().min(1).max(96).optional() }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        if ((input.role === "attendance_teacher" || input.role === "class_teacher" || input.role === "attendance_class_teacher") && !input.teacherId) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Choose the linked teacher for this access." });
+        }
+        if (input.email.trim().toLowerCase() === db.INITIAL_ADMIN_EMAIL) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "The initial administrator role cannot be changed." });
+        }
+        return db.upsertSchoolWorkspaceMember({
+          workspaceId: access.workspace.id,
+          email: input.email,
+          role: input.role,
+          teacherId: input.role === "attendance_teacher" || input.role === "class_teacher" || input.role === "attendance_class_teacher" ? input.teacherId : undefined,
+        });
+      }),
+    removeTeacher: protectedProcedure
+      .input(z.object({ email: z.string().email().max(320) }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        if (input.email.trim().toLowerCase() === db.INITIAL_ADMIN_EMAIL) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "The initial administrator cannot be removed." });
+        }
+        await db.removeSchoolWorkspaceMember(access.workspace.id, input.email);
+        return { success: true } as const;
+      }),
+    guardianRequests: protectedProcedure.query(async ({ ctx }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      requireAdministrator(access);
+      return db.listSchoolGuardianRequests(access.workspace.id);
+    }),
+    requestGuardianAccess: protectedProcedure
+      .input(guardianRequestInput)
+      .mutation(async ({ ctx, input }) => {
+        const normalized = ctx.user.email?.trim().toLowerCase();
+        if (!normalized || normalized !== input.email.trim().toLowerCase()) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Use the Gmail account currently signed in on this device." });
+        }
+        const existingAccess = await db.getOrBootstrapSchoolWorkspaceAccess(normalized);
+        if (existingAccess) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "This Gmail already has access to the school workspace." });
+        }
+        const workspace = await db.getSchoolWorkspaceBySlug();
+        if (!workspace) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "The school workspace is not ready yet." });
+        return db.createSchoolGuardianRequest({ workspaceId: workspace.id, email: normalized, requestedStudentName: input.requestedStudentName, requestedClassNumber: input.requestedClassNumber });
+      }),
+    reviewGuardianRequest: protectedProcedure
+      .input(guardianReviewInput)
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        if (input.status === "approved" && !input.studentId) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Select the exact student before approving guardian access." });
+        }
+        if (input.status === "approved") {
+          const state = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+          const studentRecord = state.students.find((student) => student.id === input.studentId);
+          if (!studentRecord) throw new TRPCError({ code: "BAD_REQUEST", message: "The selected student was not found in this school register." });
+          const requests = await db.listSchoolGuardianRequests(access.workspace.id);
+          const request = requests.find((item) => item.id === input.id);
+          if (!request) throw new TRPCError({ code: "NOT_FOUND", message: "Guardian request not found." });
+          await db.upsertSchoolWorkspaceMember({ workspaceId: access.workspace.id, email: request.email, role: "guardian", studentId: studentRecord.id });
+        }
+        return db.updateSchoolGuardianRequest({ workspaceId: access.workspace.id, id: input.id, status: input.status, studentId: input.status === "approved" ? input.studentId : undefined });
+      }),
+  }),
+});
+
+export type AppRouter = typeof appRouter;

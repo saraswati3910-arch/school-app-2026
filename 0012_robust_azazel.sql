@@ -1,0 +1,1 @@
+ALTER TABLE `school_workspace_members` MODIFY COLUMN `role` enum('admin','viewer','attendance_teacher','class_teacher','guardian') NOT NULL;

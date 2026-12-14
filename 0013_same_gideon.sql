@@ -1,0 +1,1 @@
+ALTER TABLE `school_admin_messages` ADD `recipient_email` varchar(320);
