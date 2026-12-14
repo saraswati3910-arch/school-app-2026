@@ -1,0 +1,115 @@
+# Project TODO
+
+- [x] Create local data models for students, attendance, teachers, and proxy-class assignments.
+- [x] Persist school records locally on the device.
+- [x] Build class 1–10 student roster with guardian, guardian phone, and parent names.
+- [x] Build student add, edit, and delete flows.
+- [x] Build daily attendance recording and correction flow.
+- [x] Build teacher add, edit, availability, and delete flows.
+- [x] Build proxy-class assignment using available teachers.
+- [x] Build a daily dashboard with attendance and proxy summaries.
+- [x] Apply a school-specific mobile visual design and app branding.
+- [x] Validate core flows with automated tests and type checking.
+- [x] Add locally stored date of birth to student records and the student add/edit form.
+- [x] Update displayed school name and address to Shree Saraswati Secondary School, Kanakai-2, Jamunabari, Jhapa.
+- [x] Import the provided Excel student details into the app, organized by class.
+- [x] Retain the provided student address in the local register and student edit form.
+- [x] Use Bikram Sambat (B.S.) dates for dashboard, attendance, proxy-class scheduling, and student date-of-birth fields, aligned with Hamro Patro.
+- [x] Import the supplied class routine into the app for Classes 1–10.
+- [x] Use the class routine to restrict proxy cover choices to teachers free in the selected day and period.
+- [x] Restart the development server and confirm the school app preview is responsive.
+- [x] Test routine-based proxy teacher assignment eligibility and conflict prevention.
+- [x] Add a daily B.S. date proxy assignment summary view for all cover teachers and classes.
+- [x] Restart the development server after the latest preview interruption and verify it responds.
+- [x] Restart the development server after the current preview interruption and verify it responds.
+- [x] Add a secure school attendance cloud database with authenticated multi-device synchronization.
+- [x] Show related proxy teacher coverage in daily attendance records and reports.
+- [x] Export daily attendance reports as Excel workbooks.
+- [x] Export daily attendance reports as PDF files.
+- [x] Restart the development server after the latest preview interruption and verify it responds.
+- [x] Restart the development server after the newest preview interruption and verify it responds.
+- [x] Restart the development server after this preview interruption and verify it responds.
+- [x] Restart the development server and verify the preview before feature checks.
+- [x] Verify routine-based proxy teacher eligibility after server recovery.
+- [x] Verify cloud attendance synchronization and daily Excel/PDF report output.
+- [x] Restart the development server after the latest preview interruption and verify it responds.
+- [x] Restart the development server after the current preview interruption and verify it responds.
+- [x] Support editable class routines for different terms and weekdays.
+- [x] Show teachers scheduled from the selected class routine in attendance and proxy workflows.
+- [x] Make proxy teacher assignment automatically use the selected term/day routine.
+- [x] Add prominent daily attendance export actions at the bottom of the Attendance screen.
+- [x] Export class routines as PDF and Excel files.
+- [x] Export daily proxy schedules as PDF and Excel files.
+- [x] Diagnose and fix the mobile app preview loading failure.
+- [x] Synchronize student, teacher, timetable, proxy, and attendance updates across signed-in devices.
+- [x] Implement same-staff-login cloud synchronization for all shared school records.
+- [x] Restart the development server after the newest preview interruption and verify it responds.
+- [x] Restart the development server after the latest preview interruption and verify it responds.
+- [x] Diagnose and resolve the Google sign-in failure for shared school synchronization.
+- [x] Fix the rejected `exp://` mobile OAuth redirect URI for Google sign-in.
+- [x] Add a front-page dashboard for regular student attendance across Classes 1–10.
+- [x] Add editable exam subjects and full marks for First Term, Second Term, and Yearly exams.
+- [x] Add class-wise term mark entry with automatic percentage, grade, total, and result calculations.
+- [x] Add a tap-through individual student marks ledger with term-wise results.
+- [x] Align Class 1–10 editable exam subjects with Nepal CDC curriculum guidance.
+- [x] Add a direct Excel download for each student’s term-wise marks ledger.
+- [x] Make school-added subjects and custom full/pass marks clearer in the exam setup.
+- [x] Improve access to the editable Class Routine screen from the main school workflows.
+- [x] Add a downloadable term-wise PDF report card for each student.
+- [x] Replace individual marks entry with a subject-wise class student marks-entry grid.
+- [x] Automatically calculate subject grades, overall GPA, and result status from saved marks.
+- [x] Add the supplied school-building photograph as a softly blurred app background with readable content overlays.
+- [x] Integrate the uploaded official school logo into the app’s front-page school identity.
+- [x] Transcribe and verify the supplied class routine, then align proxy eligibility with it.
+- [x] Make manual class-routine overrides clearly accessible and confirm proxy uses those edits.
+- [x] Add a shared school workspace for separate staff Gmail logins with administrator-managed roles.
+- [x] Add an administrator-managed Gmail field and role selection to teacher details.
+- [x] Restrict attendance-teacher accounts to attendance for their first-period routine class, while viewers remain read-only.
+- [x] Add a class-wise Excel marks ledger download for each selected class and examination term.
+- [x] Add the school logo and polished formatting to the class-wise marks ledger Excel workbook.
+- [x] Make the school-building background photo more visible while retaining readable content.
+- [x] Add an administrator notice board with shared announcement delivery and real-time in-app alerts for invited users.
+- [x] Deliver both live in-app alerts and background push notifications for administrator school notices.
+- [x] Add a class-wise Excel download containing complete student details.
+- [x] Add one consolidated Excel workbook containing classwise student details for Classes 1–10.
+- [x] Fix the missing consolidated Class 1–10 student-details Excel option and verify its sharing flow.
+- [x] Add safe school-register backup and restore with confirmation and validation.
+- [x] Complete the administrator notice board with shared in-app and push notifications.
+- [x] Add monthly attendance analytics and follow-up reporting.
+- [x] Add academic-year management and student promotion without losing historical records.
+- [x] Add activity history for important staff changes and duplicate-student warnings.
+- [x] Add parent-ready attendance and academic reports for sharing or printing.
+- [x] Improve Nepali/B.S. labels, date guidance, and staff help text across the app.
+- [x] Validate the expanded feature set with regression tests and code-quality checks.
+- [x] Run an end-to-end validation of all major school app functions and report verified results.
+- [x] Allow every invited school user to publish notices while keeping administrator-only deletion.
+- [x] Add secure photo and PDF attachments to shared school notices with viewing and download support.
+- [x] Add a date-wise saved proxy-assignment summary with Excel download.
+- [x] Add a date-wise saved proxy-assignment history PDF download for sharing and printing.
+- [ ] Complete final verification of sign-in, staff permissions, cross-device synchronization, and major school workflows.
+- [x] Diagnose and fix the browser sign-in flow stalling before invited staff reach the school workspace.
+- [x] Fix the Manus OAuth “Authorize params not found” login URL error shown for the administrator account.
+- [x] Make saraswati3910@gmail.com automatically receive protected Admin access after login and resolve the unassigned-school sync error.
+- [x] Preserve the current project state without rollback while repairing live workspace schema and Admin access.
+- [x] Persist each teacher's assigned Gmail and linked workspace role across save and sync.
+- [x] Make Attendance Teacher permission work for the linked first-period teacher and selected class/day.
+- [x] Show the currently signed-in Gmail safely in the school account/sync area.
+- [x] Add admin-only editable school name, address, and logo settings with persistence across devices.
+- [x] Propagate admin-edited school name and logo immediately across all application pages from one shared reactive identity source.
+- [x] Let Admin assign marks-entry access to a Gmail-linked teacher by class, subject, and examination term.
+- [x] Enforce the marks-entry permission in the subject-wise grid and synchronized save route.
+- [x] Show the currently signed-in Gmail in the school account/sync area.
+- [x] Add Admin-only editable school name, address, and logo settings with synchronized persistence and immediate cross-page updates.
+- [x] Add class-wise homework records for Classes 1–10 with regular posting and viewing.
+- [x] Add secure homework photo capture/selection, upload, and authorized viewing across devices.
+- [x] Show an absence-reason field only for students marked Absent, editable by the assigned class teacher or administrator and synchronized with attendance records.
+- [x] Let each school administrator create and edit the school name, address, logo, and onboarding details directly inside the app, with workspace isolation.
+- [x] Add Nursery and KG as supported classes across student, teacher, routine, attendance, exams, homework, and reports.
+- [x] Add guardian Gmail access requests with administrator approval, child linking, notifications, and read-only views for routine, homework, proxy information, and attendance status.
+- [x] Build an administrator-only multi-school workspace creation form and active-school selector with strict data isolation.
+- [x] Add an active-workspace staff management screen for administrators to invite members, assign roles, link teachers, and remove access safely.
+- [x] Integrate subject-wise class and examination-term marks permissions into the administrator staff management screen.
+- [x] Add bulk assignment of multiple classes, subjects, and examination terms to a teacher’s marks-entry permissions.
+- [x] Automatically create a pending guardian access notification after an unassigned Gmail login without requiring a student name, while keeping all school data hidden until Admin approval and child linking.
+- [x] Add proxy-teacher selection plus explicit manual override by choosing or entering a teacher name, while preserving routine-based assignment history.
+- [x] Improve student detail editing and safe Excel re-import/update so existing records can be corrected without accidental duplication.
