@@ -40,7 +40,13 @@ export function registerGoogleAuthRoutes(app: Express) {
     try {
       const code = String(req.query.code || "");
       const state = String(req.query.state || "");
-      const savedState = req.cookies?.google_oauth_state;
+      const savedState = req.headers.cookie
+  ?.split(";")
+  .map((item) => item.trim())
+  .find((item) => item.startsWith("google_oauth_state="))
+  ?.split("=")
+  .slice(1)
+  .join("=");
 
       res.clearCookie("google_oauth_state", { path: "/" });
 
