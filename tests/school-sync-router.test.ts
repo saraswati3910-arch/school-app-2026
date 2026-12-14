@@ -1,0 +1,213 @@
+import { describe, beforeEach, expect, it, vi } from "vitest";
+
+const dbMocks = vi.hoisted(() => ({
+  INITIAL_ADMIN_EMAIL: "saraswati3910@gmail.com",
+  getCloudSchoolState: vi.fn(),
+  getOrBootstrapSchoolWorkspaceAccess: vi.fn(),
+  getSchoolWorkspaceState: vi.fn(),
+  upsertSchoolWorkspaceMember: vi.fn(),
+  upsertSchoolWorkspaceState: vi.fn(),
+  removeSchoolWorkspaceMember: vi.fn(),
+  listSchoolWorkspaceMembers: vi.fn(),
+  recordSchoolLoginActivity: vi.fn(),
+  listSchoolNotices: vi.fn(),
+  createSchoolNotice: vi.fn(),
+  createSchoolNoticeAttachment: vi.fn(),
+  deleteSchoolNotice: vi.fn(),
+  getSchoolNoticeAttachment: vi.fn(),
+  upsertSchoolNoticeDevice: vi.fn(),
+  listSchoolNoticeDevices: vi.fn(),
+  listSchoolNoticeDevicesForAudience: vi.fn(),
+  createSchoolAdminMessage: vi.fn(),
+  listSchoolAdminMessages: vi.fn(),
+  markSchoolAdminMessageRead: vi.fn(),
+}));
+
+const storageMocks = vi.hoisted(() => ({ storagePut: vi.fn(), storageGetSignedUrl: vi.fn() }));
+
+vi.mock("../server/db", () => dbMocks);
+vi.mock("../server/storage", () => storageMocks);
+
+import { appRouter } from "../server/routers";
+import type { TrpcContext } from "../server/_core/context";
+
+const workspace = { id: 24, workspaceKey: "shree-saraswati-secondary-school", schoolName: "Shree Saraswati Secondary School", createdAt: new Date(), updatedAt: new Date() };
+const emptyState = { students: [], teachers: [], attendanceRecords: [], proxyAssignments: [], routineEntries: [], examSubjects: [], examRecords: [] };
+const stateUpdatedAt = new Date("2026-08-27T09:00:00.000Z");
+
+function access(role: "admin" | "viewer" | "attendance_teacher", teacherId?: string) {
+  return { workspace, member: { id: 1, workspaceId: workspace.id, email: "member@gmail.com", role, teacherId: teacherId ?? null, createdAt: new Date(), updatedAt: new Date() } };
+}
+
+function authenticatedContext(email = "member@gmail.com") {
+  return {
+    user: { id: 1, openId: "account-open-id", email, name: "School staff", loginMethod: "manus", role: "user", createdAt: new Date(), updatedAt: new Date(), lastSignedIn: new Date() },
+    req: { protocol: "https", headers: {} },
+    res: { clearCookie: vi.fn() },
+  } as unknown as TrpcContext;
+}
+
+describe("shared school workspace router", () => {
+  beforeEach(() => {
+    dbMocks.getCloudSchoolState.mockReset();
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockReset();
+    dbMocks.getSchoolWorkspaceState.mockReset();
+    dbMocks.upsertSchoolWorkspaceMember.mockReset();
+    dbMocks.upsertSchoolWorkspaceState.mockReset();
+    dbMocks.removeSchoolWorkspaceMember.mockReset();
+    dbMocks.listSchoolWorkspaceMembers.mockReset();
+    dbMocks.recordSchoolLoginActivity.mockReset();
+    dbMocks.listSchoolNotices.mockReset();
+    dbMocks.createSchoolNotice.mockReset();
+    dbMocks.createSchoolNoticeAttachment.mockReset();
+    dbMocks.deleteSchoolNotice.mockReset();
+    dbMocks.getSchoolNoticeAttachment.mockReset();
+    dbMocks.upsertSchoolNoticeDevice.mockReset();
+    dbMocks.listSchoolNoticeDevices.mockReset();
+    dbMocks.listSchoolNoticeDevicesForAudience.mockReset();
+    dbMocks.createSchoolAdminMessage.mockReset();
+    dbMocks.listSchoolAdminMessages.mockReset();
+    dbMocks.markSchoolAdminMessageRead.mockReset();
+    storageMocks.storagePut.mockReset();
+    storageMocks.storageGetSignedUrl.mockReset();
+    dbMocks.getSchoolWorkspaceState.mockResolvedValue(undefined);
+    dbMocks.getCloudSchoolState.mockResolvedValue(undefined);
+    dbMocks.upsertSchoolWorkspaceState.mockImplementation(async (_workspaceId, input) => ({ workspaceId: workspace.id, stateJson: input.stateJson, stateUpdatedAt: input.stateUpdatedAt, createdAt: new Date(), updatedAt: new Date() }));
+    dbMocks.listSchoolNoticeDevices.mockResolvedValue([]);
+    dbMocks.listSchoolNoticeDevicesForAudience.mockResolvedValue([]);
+  });
+
+  it("exposes administrator workspace access for the configured initial Gmail", async () => {
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("admin"));
+    const caller = appRouter.createCaller(authenticatedContext("saraswati3910@gmail.com"));
+
+    await expect(caller.schoolAccess.me()).resolves.toMatchObject({ role: "admin", workspaceName: "Shree Saraswati Secondary School" });
+    expect(dbMocks.getOrBootstrapSchoolWorkspaceAccess).toHaveBeenCalledWith("saraswati3910@gmail.com");
+  });
+
+  it("does not expose shared school records to an uninvited Gmail", async () => {
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(undefined);
+    const caller = appRouter.createCaller(authenticatedContext("not-invited@gmail.com"));
+
+    await expect(caller.schoolSync.get()).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(dbMocks.getSchoolWorkspaceState).not.toHaveBeenCalled();
+  });
+
+  it("allows a viewer to read but not upload the school register", async () => {
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("viewer"));
+    dbMocks.getSchoolWorkspaceState.mockResolvedValue({ stateJson: JSON.stringify(emptyState), stateUpdatedAt, workspaceId: workspace.id });
+    const caller = appRouter.createCaller(authenticatedContext());
+
+    await expect(caller.schoolSync.get()).resolves.toMatchObject({ state: emptyState });
+    await expect(caller.schoolSync.upsert({ state: emptyState, stateUpdatedAt: stateUpdatedAt.toISOString() })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(dbMocks.upsertSchoolWorkspaceState).not.toHaveBeenCalled();
+  });
+
+  it("lets only an administrator invite, change, and revoke school staff access", async () => {
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("admin"));
+    dbMocks.upsertSchoolWorkspaceMember.mockResolvedValue({ email: "teacher@gmail.com", role: "attendance_teacher", teacherId: "teacher-1" });
+    const caller = appRouter.createCaller(authenticatedContext("saraswati3910@gmail.com"));
+
+    await caller.schoolAccess.assignTeacher({ email: "teacher@gmail.com", role: "attendance_teacher", teacherId: "teacher-1" });
+    await caller.schoolAccess.removeTeacher({ email: "teacher@gmail.com" });
+    await expect(caller.schoolAccess.assignTeacher({ email: "saraswati3910@gmail.com", role: "viewer" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    expect(dbMocks.upsertSchoolWorkspaceMember).toHaveBeenCalledWith({ workspaceId: workspace.id, email: "teacher@gmail.com", role: "attendance_teacher", teacherId: "teacher-1" });
+    expect(dbMocks.removeSchoolWorkspaceMember).toHaveBeenCalledWith(workspace.id, "teacher@gmail.com");
+  });
+
+  it("allows every invited staff role to publish notices while keeping removal administrator-only", async () => {
+    const notice = { id: 9, workspaceId: workspace.id, title: "Staff meeting", body: "Meet after school.", authorEmail: "saraswati3910@gmail.com", createdAt: new Date(), updatedAt: new Date() };
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("admin"));
+    dbMocks.createSchoolNotice.mockResolvedValue(notice);
+    const adminCaller = appRouter.createCaller(authenticatedContext("saraswati3910@gmail.com"));
+
+    await expect(adminCaller.schoolNotices.create({ title: "Staff meeting", body: "Meet after school." })).resolves.toMatchObject({ id: 9, title: "Staff meeting" });
+    expect(dbMocks.createSchoolNotice).toHaveBeenCalledWith({ workspaceId: workspace.id, title: "Staff meeting", body: "Meet after school.", authorEmail: "member@gmail.com", audience: "all" });
+
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("viewer"));
+    dbMocks.listSchoolNotices.mockResolvedValue([notice]);
+    dbMocks.upsertSchoolNoticeDevice.mockResolvedValue({ id: 1, workspaceId: workspace.id, email: "member@gmail.com", expoPushToken: "ExponentPushToken[test-device]", platform: "android", createdAt: new Date(), updatedAt: new Date() });
+    const viewerCaller = appRouter.createCaller(authenticatedContext("viewer@gmail.com"));
+
+    await expect(viewerCaller.schoolNotices.list()).resolves.toEqual([notice]);
+    await expect(viewerCaller.schoolNotices.create({ title: "Class update", body: "Please submit attendance by 10 AM." })).resolves.toMatchObject({ id: 9, title: "Staff meeting" });
+    await expect(viewerCaller.schoolNotices.delete({ id: 9 })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(viewerCaller.schoolNotices.registerDevice({ expoPushToken: "ExponentPushToken[test-device]", platform: "android" })).resolves.toMatchObject({ platform: "android" });
+  });
+
+  it("sends an administrator test push only to that administrator's registered device", async () => {
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("admin"));
+    dbMocks.listSchoolNoticeDevices.mockResolvedValue([
+      { id: 1, workspaceId: workspace.id, email: "member@gmail.com", expoPushToken: "ExponentPushToken[android-device]", platform: "android" },
+      { id: 2, workspaceId: workspace.id, email: "teacher@gmail.com", expoPushToken: "ExponentPushToken[other-device]", platform: "android" },
+    ]);
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [{ status: "ok" }] }), { status: 200, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const caller = appRouter.createCaller(authenticatedContext("member@gmail.com"));
+
+    await expect(caller.schoolNotices.testPush()).resolves.toEqual({ devices: 1, tickets: 1 });
+    expect(fetchMock).toHaveBeenCalledWith("https://exp.host/--/api/v2/push/send", expect.objectContaining({ body: expect.stringContaining("android-device") }));
+    expect(fetchMock.mock.calls[0]?.[1]?.body).not.toContain("other-device");
+    vi.unstubAllGlobals();
+  });
+
+  it("rejects the test push when the current administrator has no registered device", async () => {
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("admin"));
+    dbMocks.listSchoolNoticeDevices.mockResolvedValue([]);
+    const caller = appRouter.createCaller(authenticatedContext("member@gmail.com"));
+
+    await expect(caller.schoolNotices.testPush()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("stores validated notice attachments and gives only invited users a signed download link", async () => {
+    const notice = { id: 12, workspaceId: workspace.id, title: "Circular", body: "See attachment.", authorEmail: "member@gmail.com", createdAt: new Date(), updatedAt: new Date() };
+    const attachment = { id: 4, workspaceId: workspace.id, noticeId: notice.id, storageKey: "school-notices/24/circular.pdf", fileName: "circular.pdf", mimeType: "application/pdf", byteSize: 4, createdAt: new Date(), updatedAt: new Date() };
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("viewer"));
+    dbMocks.createSchoolNotice.mockResolvedValue(notice);
+    dbMocks.createSchoolNoticeAttachment.mockResolvedValue(attachment);
+    dbMocks.getSchoolNoticeAttachment.mockResolvedValue(attachment);
+    storageMocks.storagePut.mockResolvedValue({ key: attachment.storageKey, url: "/manus-storage/hidden" });
+    storageMocks.storageGetSignedUrl.mockResolvedValue("https://signed.example/circular.pdf");
+    const caller = appRouter.createCaller(authenticatedContext("viewer@gmail.com"));
+
+    await expect(caller.schoolNotices.create({ title: "Circular", body: "See attachment.", attachment: { fileName: "circular.pdf", mimeType: "application/pdf", byteSize: 4, base64: "UEZERg==" } })).resolves.toMatchObject({ attachment: { id: 4, fileName: "circular.pdf" } });
+    await expect(caller.schoolNotices.attachmentUrl({ id: 4 })).resolves.toMatchObject({ url: "https://signed.example/circular.pdf", fileName: "circular.pdf" });
+    expect(dbMocks.createSchoolNoticeAttachment).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: workspace.id, noticeId: notice.id, mimeType: "application/pdf" }));
+  });
+
+  it("allows only the assigned Gmail-linked teacher to save the assigned subject marks", async () => {
+    const marksState = {
+      ...emptyState,
+      students: [{ id: "student-1", fullName: "Student One", classNumber: 4, dateOfBirth: "2075-01-01", parentNames: "Parent", guardianName: "Guardian", guardianPhone: "9800000000", createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() }],
+      teachers: [{ id: "teacher-1", fullName: "Teacher One", subject: "English", isAvailable: true, createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() }],
+      examSubjects: [{ id: "subject-1", classNumber: 4, name: "English", fullMarks: 100, passMarks: 35, createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() }],
+      marksPermissions: [{ id: "permission-1", teacherId: "teacher-1", classNumber: 4, subjectId: "subject-1", term: "First Term", createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() }],
+    };
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("attendance_teacher", "teacher-1"));
+    dbMocks.getSchoolWorkspaceState.mockResolvedValue({ stateJson: JSON.stringify(marksState), stateUpdatedAt, workspaceId: workspace.id });
+    const caller = appRouter.createCaller(authenticatedContext("teacher@gmail.com"));
+    await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 78 } })).resolves.toMatchObject({ state: { examRecords: [{ marks: { "subject-1": 78 } }] } });
+    await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 101 } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("viewer", "teacher-2"));
+    await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 80 } })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("authorizes attendance teachers only for their linked Period 1 teacher in the selected weekday override", async () => {
+    const routineState = {
+      ...emptyState,
+      routineEntries: [
+        { id: "term-1", classNumber: 4, term: "Term 1", day: "All days", period: "1", subject: "English", teacherIds: ["other-teacher"], createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() },
+        { id: "term-2-tuesday", classNumber: 4, term: "Term 2", day: "Tuesday", period: "1", subject: "Mathematics", teacherIds: ["teacher-1"], createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() },
+      ],
+    };
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("attendance_teacher", "teacher-1"));
+    dbMocks.getSchoolWorkspaceState.mockResolvedValue({ stateJson: JSON.stringify(routineState), stateUpdatedAt, workspaceId: workspace.id });
+    const caller = appRouter.createCaller(authenticatedContext("teacher@gmail.com"));
+    const marks = { "student-1": "present" as const };
+
+    await expect(caller.schoolAttendance.save({ classNumber: 4, date: "2083-05-10", term: "Term 2", day: "Tuesday", marks })).resolves.toMatchObject({ record: { classNumber: 4, date: "2083-05-10", marks } });
+    await expect(caller.schoolAttendance.save({ classNumber: 4, date: "2083-05-11", term: "Term 1", day: "All days", marks })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+});
