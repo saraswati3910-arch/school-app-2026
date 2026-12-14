@@ -7,6 +7,32 @@ import { getSessionCookieOptions } from "./cookies";
 import { sdk } from "./sdk";
 import { COOKIE_NAME, ONE_YEAR_MS } from "../../shared/const.js";
 
+function readCookie(req: Request, name: string): string | undefined {
+  const header = req.headers.cookie;
+  if (!header) return undefined;
+
+  for (const part of header.split(";")) {
+    const separator = part.indexOf("=");
+    if (separator < 0) continue;
+
+    const key = part.slice(0, separator).trim();
+    if (key !== name) continue;
+
+    let value = part.slice(separator + 1).trim();
+    if (value.startsWith('"') && value.endsWith('"')) {
+      value = value.slice(1, -1);
+    }
+
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  }
+
+  return undefined;
+}
+
 export function registerGoogleAuthRoutes(app: Express) {
   app.get("/api/auth/google", (_req: Request, res: Response) => {
     if (!ENV.googleClientId || !ENV.googleClientSecret) {
@@ -17,7 +43,7 @@ export function registerGoogleAuthRoutes(app: Express) {
     res.cookie("google_oauth_state", state, {
       httpOnly: true,
       secure: true,
-      sameSite: "lax",
+      sameSite: "none",
       maxAge: 10 * 60 * 1000,
       path: "/",
     });
@@ -40,17 +66,21 @@ export function registerGoogleAuthRoutes(app: Express) {
     try {
       const code = String(req.query.code || "");
       const state = String(req.query.state || "");
-      const savedState = req.headers.cookie
-  ?.split(";")
-  .map((item) => item.trim())
-  .find((item) => item.startsWith("google_oauth_state="))
-  ?.split("=")
-  .slice(1)
-  .join("=");
+      const savedState = readCookie(req, "google_oauth_state");
 
-      res.clearCookie("google_oauth_state", { path: "/" });
+      res.clearCookie("google_oauth_state", {
+        httpOnly: true,
+        secure: true,
+        sameSite: "none",
+        path: "/",
+      });
 
       if (!code || !state || !savedState || state !== savedState) {
+        console.warn("[Google OAuth] State verification failed", {
+          hasCode: Boolean(code),
+          hasState: Boolean(state),
+          hasStateCookie: Boolean(savedState),
+        });
         return res.status(400).send("Google login verification failed");
       }
 
