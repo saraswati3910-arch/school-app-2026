@@ -1,0 +1,51 @@
+import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
+import * as XLSX from "xlsx";
+
+import type { SchoolClass, Student } from "@/lib/school-data";
+
+export type StudentImportRow = Omit<Student, "id" | "createdAt" | "updatedAt">;
+
+function text(value: unknown) {
+  return String(value ?? "").trim();
+}
+
+function classNumber(value: unknown): SchoolClass | undefined {
+  const raw = text(value).toLowerCase();
+  if (raw === "nursery") return -2;
+  if (raw === "kg" || raw === "kindergarten") return -1;
+  const match = raw.match(/\d+/);
+  const number = match ? Number(match[0]) : Number(value);
+  return Number.isInteger(number) && number >= 1 && number <= 10 ? number as SchoolClass : undefined;
+}
+
+function dateText(value: unknown) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return `${value.getFullYear().toString().padStart(4, "0")}-${(value.getMonth() + 1).toString().padStart(2, "0")}-${value.getDate().toString().padStart(2, "0")}`;
+  }
+  return text(value);
+}
+
+export async function pickStudentWorkbook(defaultClass?: SchoolClass): Promise<StudentImportRow[] | null> {
+  const result = await DocumentPicker.getDocumentAsync({ type: ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel", "text/csv"], copyToCacheDirectory: true });
+  if (result.canceled || !result.assets[0]) return null;
+  const base64 = await FileSystem.readAsStringAsync(result.assets[0].uri, { encoding: FileSystem.EncodingType.Base64 });
+  const workbook = XLSX.read(base64, { type: "base64", cellDates: true });
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
+  return rows.flatMap((row) => {
+    const entries = Object.entries(row);
+    const normalized = Object.fromEntries(entries.map(([key, value]) => [key.trim().toLowerCase().replace(/[^a-z0-9]+/g, ""), value]));
+    const originalValue = (...fragments: string[]) => entries.find(([key]) => fragments.some((fragment) => key.includes(fragment)))?.[1];
+    const fullName = text(normalized.studentname ?? normalized.fullname ?? normalized.name);
+    const schoolClass = classNumber(normalized.class ?? normalized.classnumber ?? normalized.grade) ?? defaultClass;
+    if (!fullName || schoolClass === undefined) return [];
+    const fatherName = text(normalized.fathersname ?? normalized.fathername);
+    const motherName = text(normalized.mothersname ?? normalized.mothername);
+    return [{ fullName, classNumber: schoolClass, dateOfBirth: dateText(normalized.dateofbirth ?? normalized.dob ?? normalized.birthdate ?? originalValue("जन्म")), parentNames: text(normalized.parentnames ?? normalized.parents) || [fatherName, motherName].filter(Boolean).join(" / "), guardianName: text(normalized.guardianname ?? normalized.guardian) || fatherName, guardianPhone: text(normalized.guardianphone ?? normalized.phone ?? normalized.mobileno ?? normalized.mobile ?? normalized.phonenumber ?? originalValue("मोबाइल", "फोन")), address: text(normalized.address) || text(originalValue("ठेगाना")) || undefined, notes: text(normalized.notes) || undefined, isActive: true }];
+  });
+}
+
+export function studentImportKey(student: Pick<Student, "fullName" | "classNumber">) {
+  return `${student.classNumber}:${student.fullName.trim().toLowerCase().replace(/\s+/g, " ")}`;
+}

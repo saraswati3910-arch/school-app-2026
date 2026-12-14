@@ -1,0 +1,1032 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PropsWithChildren } from "react";
+import { AppState } from "react-native";
+
+import {
+  EMPTY_SCHOOL_STATE,
+  type ActivityEntry,
+  type AssessmentPermission,
+  type AttendanceRecord,
+  type AttendanceStatus,
+  type ContinuousAssessmentRecord,
+  type ExamRecord,
+  type ExamSubject,
+  type ExamTerm,
+  type MarksPermission,
+  type ProxyAssignment,
+  type RoutineDay,
+  type RoutineEntry,
+  type SchoolClass,
+  canTeacherEditMarks,
+  canTeacherEditAssessment,
+  type SchoolIdentity,
+  DEFAULT_SCHOOL_IDENTITY,
+  type SchoolState,
+  type Student,
+  type SyncEntityType,
+  type Teacher,
+  getSchoolStateFingerprint,
+  getTodayKey,
+  mergeCloudAttendanceRecords,
+  mergeSchoolStates,
+  parseSchoolState,
+} from "@/lib/school-data";
+import { promoteSchoolState } from "@/lib/school-operations";
+import { INITIAL_STUDENTS, STUDENT_IMPORT_VERSION } from "@/lib/imported-students";
+import { INITIAL_ROUTINE_TEACHERS, mergeVerifiedRoutineEntries, ROUTINE_IMPORT_VERSION } from "@/lib/class-routine";
+import { EXAM_SUBJECT_IMPORT_VERSION, mergeCurriculumSubjects } from "@/lib/exam-subjects";
+import { startOAuthLogin } from "@/constants/oauth";
+import { useAuth } from "@/hooks/use-auth";
+import { trpc } from "@/lib/trpc";
+import { registerForSchoolNoticePush, scheduleAttendanceReminder } from "@/lib/school-notice-push";
+import { getSchoolPushRegistrationKey } from "@/lib/push-registration";
+import { loadActiveWorkspaceKey, subscribeActiveWorkspace } from "@/lib/active-workspace";
+
+const STORAGE_KEY = "school-class-admin-v1";
+
+type SchoolNoticeItem = {
+  id: number;
+  workspaceId: number;
+  title: string;
+  body: string;
+  authorEmail: string;
+  audience: "all" | "teachers" | "guardians";
+  attachment: null | { id: number; fileName: string; mimeType: string; byteSize: number };
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+type StudentInput = Omit<Student, "id" | "createdAt" | "updatedAt">;
+type StudentBulkPatch = Partial<Pick<Student, "dateOfBirth" | "parentNames" | "guardianName" | "guardianPhone" | "address" | "notes">>;
+type TeacherInput = Omit<Teacher, "id" | "createdAt" | "updatedAt">;
+type ProxyAssignmentInput = Omit<ProxyAssignment, "id" | "createdAt" | "updatedAt">;
+type RoutineEntryInput = Omit<RoutineEntry, "id" | "createdAt" | "updatedAt">;
+type ExamSubjectInput = Omit<ExamSubject, "id" | "createdAt" | "updatedAt">;
+type ContinuousAssessmentInput = Omit<ContinuousAssessmentRecord, "id" | "createdAt" | "updatedAt">;
+
+type SchoolDataContextValue = {
+  state: SchoolState;
+  schoolIdentity: SchoolIdentity;
+  updateSchoolIdentity: (input: SchoolIdentity) => void;
+  isLoading: boolean;
+  addStudent: (input: StudentInput) => void;
+  updateStudent: (id: string, input: StudentInput) => void;
+  bulkUpdateStudents: (ids: string[], patch: StudentBulkPatch) => void;
+  deleteStudent: (id: string) => void;
+  addTeacher: (input: TeacherInput) => Teacher;
+  updateTeacher: (id: string, input: TeacherInput) => Teacher;
+  deleteTeacher: (id: string) => void;
+  saveAttendance: (classNumber: SchoolClass, date: string, marks: Record<string, AttendanceStatus>, routine?: { term: string; day: RoutineDay }, absenceReasons?: Record<string, string>) => Promise<AttendanceRecord>;
+  mergeCloudAttendance: (records: AttendanceRecord[]) => void;
+  saveRoutineEntry: (input: RoutineEntryInput) => void;
+  deleteRoutineEntry: (id: string) => void;
+  addProxyAssignment: (input: ProxyAssignmentInput) => void;
+  deleteProxyAssignment: (id: string) => void;
+  recordActivity: (entry: Pick<ActivityEntry, "category" | "message">) => void;
+  addExamSubject: (input: ExamSubjectInput) => void;
+  updateExamSubject: (id: string, input: ExamSubjectInput) => void;
+  deleteExamSubject: (id: string) => void;
+  saveExamMarks: (studentId: string, classNumber: SchoolClass, term: ExamTerm, marks: Record<string, number>, components?: Pick<ExamRecord, "internalMarks" | "externalMarks" | "finalMarks">) => ExamRecord;
+  saveSubjectMarks: (classNumber: SchoolClass, term: ExamTerm, subjectId: string, marksByStudent: Record<string, number | null>, component?: "internal" | "participation" | "project" | "practical" | "external" | "final") => Promise<void>;
+  saveContinuousAssessment: (input: ContinuousAssessmentInput) => Promise<ContinuousAssessmentRecord>;
+  assignMarksPermission: (input: Omit<MarksPermission, "id" | "createdAt" | "updatedAt">) => void;
+  assignMarksPermissionsBulk: (inputs: Array<Omit<MarksPermission, "id" | "createdAt" | "updatedAt">>) => number;
+  removeMarksPermission: (id: string) => void;
+  canEditMarks: (classNumber: SchoolClass, term: ExamTerm, subjectId: string) => boolean;
+  assignAssessmentPermissionsBulk: (inputs: Array<Omit<AssessmentPermission, "id" | "createdAt" | "updatedAt">>) => number;
+  removeAssessmentPermission: (id: string) => void;
+  canEditAssessment: (classNumber: SchoolClass, term: ExamTerm, subject: string) => boolean;
+  promoteStudents: (fromYear: string, toYear: string, retainedStudentIds?: string[]) => void;
+  replaceState: (next: SchoolState) => void;
+  assignTeacherAccess: (teacher: Teacher) => Promise<void>;
+  removeTeacherAccess: (email: string) => Promise<void>;
+  access: {
+    role: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian" | "local" | "unassigned";
+    teacherName?: string;
+    homeClass?: SchoolClass;
+    email?: string;
+    workspaceKey?: string;
+    pushStatus?: string | null;
+    registerPushNotifications: () => Promise<void>;
+    sharedGuest: boolean;
+    isAdministrator: boolean;
+    canManageSchool: boolean;
+    canRecordAttendance: (classNumber: SchoolClass, term: string, day: RoutineDay) => boolean;
+    canEditStudentDetails: (classNumber: SchoolClass) => boolean;
+    canEditMarks: (classNumber: SchoolClass, term: ExamTerm, subjectId: string) => boolean;
+    canEditAssessment: (classNumber: SchoolClass, term: ExamTerm, subject: string) => boolean;
+  };
+  notices: {
+    items: SchoolNoticeItem[];
+    unreadCount: number;
+    isUnread: (id: number) => boolean;
+    activeAlert: SchoolNoticeItem | undefined;
+    dismissActiveAlert: () => void;
+    markAllAsRead: () => void;
+  };
+  cloudSync: {
+    isAuthenticated: boolean;
+    isSyncing: boolean;
+    status: "local" | "syncing" | "synced" | "error" | "sign-in";
+    detail: string;
+    syncNow: () => Promise<void>;
+  };
+};
+
+const SchoolDataContext = createContext<SchoolDataContextValue | undefined>(undefined);
+
+const makeId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+const now = () => new Date().toISOString();
+
+function appendActivity(previous: SchoolState, entry: Omit<ActivityEntry, "id" | "createdAt" | "updatedAt">) {
+  const timestamp = now();
+  const activity: ActivityEntry = { ...entry, id: makeId("activity"), createdAt: timestamp, updatedAt: timestamp };
+  return [activity, ...(previous.activityEntries ?? [])].slice(0, 500);
+}
+
+function appendTombstones(
+  previous: SchoolState,
+  records: { entityType: SyncEntityType; recordId: string; deletedAt: string }[],
+) {
+  const tombstones = new Map(
+    (previous.syncTombstones ?? []).map((tombstone) => [
+      `${tombstone.entityType}:${tombstone.recordId}`,
+      tombstone,
+    ]),
+  );
+  records.forEach((record) => tombstones.set(`${record.entityType}:${record.recordId}`, record));
+  return [...tombstones.values()];
+}
+
+function sharedGuestDisplayState(state: SchoolState): SchoolState {
+  return {
+    ...state,
+    students: state.students.map((student) => ({
+      ...student,
+      dateOfBirth: "",
+      parentNames: "",
+      guardianName: "",
+      guardianPhone: "",
+      address: undefined,
+      notes: undefined,
+    })),
+    teachers: state.teachers.map((teacher) => ({
+      ...teacher,
+      loginEmail: undefined,
+      accessRole: undefined,
+      notes: undefined,
+    })),
+    examSubjects: [],
+    examRecords: [],
+    marksPermissions: [],
+    assessmentPermissions: [],
+    activityEntries: [],
+  };
+}
+
+export function SchoolDataProvider({ children }: PropsWithChildren) {
+  const [state, setState] = useState<SchoolState>(EMPTY_SCHOOL_STATE);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const stateRef = useRef<SchoolState>(EMPTY_SCHOOL_STATE);
+  const lastSyncedFingerprint = useRef("");
+  const syncInProgress = useRef(false);
+  const knownNoticeIds = useRef<Set<number> | null>(null);
+  const pushRegistrationKey = useRef("");
+  const [unreadNoticeIds, setUnreadNoticeIds] = useState<number[]>([]);
+  const [pushStatus, setPushStatus] = useState<string | null>(null);
+  const { user, isAuthenticated, loading: authLoading } = useAuth();
+  const cloudSchoolQuery = trpc.schoolSync.get.useQuery(undefined, {
+    enabled: isAuthenticated && !isLoading,
+    refetchOnWindowFocus: false,
+  });
+  const cloudSchoolUpsert = trpc.schoolSync.upsert.useMutation();
+  const workspaceIdentityUpdate = trpc.schoolWorkspaces.updateIdentity.useMutation();
+  const schoolAccessQuery = trpc.schoolAccess.me.useQuery(undefined, {
+    enabled: isAuthenticated && !isLoading,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  const assignSchoolAccess = trpc.schoolAccess.assignTeacher.useMutation();
+  const removeSchoolAccess = trpc.schoolAccess.removeTeacher.useMutation();
+  const schoolAttendanceSave = trpc.schoolAttendance.save.useMutation();
+  const schoolStudentUpdate = trpc.schoolStudents.updateDetails.useMutation();
+  const schoolStudentBulkUpdate = trpc.schoolStudents.bulkUpdateDetails.useMutation();
+  const schoolMarksSave = trpc.schoolMarks.save.useMutation();
+  const schoolAssessmentSave = trpc.schoolAssessment.save.useMutation();
+  const registerNoticeDevice = trpc.schoolNotices.registerDevice.useMutation();
+  const schoolNoticesQuery = trpc.schoolNotices.list.useQuery(undefined, {
+    enabled: isAuthenticated && !isLoading,
+    refetchInterval: 8000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  useEffect(() => {
+    if (isLoading) return;
+    let mounted = true;
+    const refreshWorkspace = () => {
+      stateRef.current = EMPTY_SCHOOL_STATE;
+      setState(EMPTY_SCHOOL_STATE);
+      lastSyncedFingerprint.current = "";
+      void schoolAccessQuery.refetch();
+      void cloudSchoolQuery.refetch();
+    };
+    void loadActiveWorkspaceKey().then(() => {
+      if (mounted) {
+        void schoolAccessQuery.refetch();
+        void cloudSchoolQuery.refetch();
+      }
+    });
+    const unsubscribe = subscribeActiveWorkspace(refreshWorkspace);
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [cloudSchoolQuery, isLoading, schoolAccessQuery]);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadSchoolData() {
+      try {
+        const stored = await AsyncStorage.getItem(STORAGE_KEY);
+        const loaded = stored ? parseSchoolState(JSON.parse(stored)) : EMPTY_SCHOOL_STATE;
+        const tombstones = new Set(
+          (loaded.syncTombstones ?? []).map((tombstone) => `${tombstone.entityType}:${tombstone.recordId}`),
+        );
+        let next = loaded;
+        if (loaded.studentImportVersion !== STUDENT_IMPORT_VERSION) {
+          next = {
+            ...next,
+            students: [
+              ...next.students,
+              ...INITIAL_STUDENTS.filter(
+                (student) =>
+                  !next.students.some((existing) => existing.id === student.id) &&
+                  !tombstones.has(`student:${student.id}`),
+              ),
+            ],
+            studentImportVersion: STUDENT_IMPORT_VERSION,
+          };
+        }
+        if (loaded.routineImportVersion !== ROUTINE_IMPORT_VERSION) {
+          next = {
+            ...next,
+            teachers: [
+              ...next.teachers,
+              ...INITIAL_ROUTINE_TEACHERS.filter(
+                (teacher) =>
+                  !next.teachers.some((existing) => existing.id === teacher.id) &&
+                  !tombstones.has(`teacher:${teacher.id}`),
+              ),
+            ],
+            routineEntries: mergeVerifiedRoutineEntries(next.routineEntries).filter(
+              (entry) => !tombstones.has(`routine:${entry.id}`),
+            ),
+            routineImportVersion: ROUTINE_IMPORT_VERSION,
+          };
+        }
+        if (loaded.examSubjectImportVersion !== EXAM_SUBJECT_IMPORT_VERSION) {
+          next = {
+            ...next,
+            examSubjects: mergeCurriculumSubjects(next.examSubjects).filter(
+              (subject) => !tombstones.has(`exam-subject:${subject.id}`),
+            ),
+            examSubjectImportVersion: EXAM_SUBJECT_IMPORT_VERSION,
+          };
+        }
+        stateRef.current = next;
+        if (isMounted) setState(next);
+        if (
+          loaded.studentImportVersion !== STUDENT_IMPORT_VERSION ||
+          loaded.routineImportVersion !== ROUTINE_IMPORT_VERSION ||
+          loaded.examSubjectImportVersion !== EXAM_SUBJECT_IMPORT_VERSION
+        ) {
+          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        }
+      } catch {
+        stateRef.current = EMPTY_SCHOOL_STATE;
+        if (isMounted) setState(EMPTY_SCHOOL_STATE);
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    }
+
+    void loadSchoolData();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const notices = (schoolNoticesQuery.data ?? []) as SchoolNoticeItem[];
+
+  const registerPushNotifications = useCallback(async () => {
+    const access = schoolAccessQuery.data;
+    if (!isAuthenticated || !access?.email) {
+      setPushStatus("Sign in to the school account first, then register this phone for notifications.");
+      return;
+    }
+    const registrationKey = getSchoolPushRegistrationKey(access);
+    if (pushRegistrationKey.current === registrationKey) {
+      setPushStatus("Push notifications are enabled.");
+      return;
+    }
+    setPushStatus("Registering this phone for push notifications…");
+    try {
+      const device = await registerForSchoolNoticePush();
+      if (!device) {
+        setPushStatus("Notifications are off or unavailable. Enable permission in system settings and try again.");
+        return;
+      }
+      await registerNoticeDevice.mutateAsync(device);
+      if (access.role !== "guardian") await scheduleAttendanceReminder();
+      pushRegistrationKey.current = registrationKey;
+      setPushStatus("Push notifications are enabled.");
+    } catch (error) {
+      console.warn("[School push] registration failed", error);
+      setPushStatus(error instanceof Error ? error.message : "Push registration failed. Check notification permission and app project configuration.");
+      throw error;
+    }
+  }, [isAuthenticated, registerNoticeDevice, schoolAccessQuery.data]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !schoolAccessQuery.data?.email) {
+      pushRegistrationKey.current = "";
+      return;
+    }
+    void registerPushNotifications().catch(() => undefined);
+  }, [isAuthenticated, registerPushNotifications, schoolAccessQuery.data?.email]);
+
+  useEffect(() => {
+    const currentIds = new Set(notices.map((notice) => notice.id));
+    if (!knownNoticeIds.current) {
+      knownNoticeIds.current = currentIds;
+      return;
+    }
+    const newIds = notices.filter((notice) => !knownNoticeIds.current?.has(notice.id)).map((notice) => notice.id);
+    if (newIds.length) setUnreadNoticeIds((previous) => Array.from(new Set([...newIds, ...previous])));
+    knownNoticeIds.current = currentIds;
+  }, [notices]);
+
+  const commit = useCallback((updater: (previous: SchoolState) => SchoolState) => {
+    setState((previous) => {
+      const next = updater(previous);
+      stateRef.current = next;
+      void AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const syncNow = useCallback(async () => {
+    if (!isAuthenticated) {
+      await startOAuthLogin();
+      return;
+    }
+    if (isLoading || syncInProgress.current) return;
+
+    syncInProgress.current = true;
+    setIsSyncing(true);
+    setSyncError(null);
+    try {
+      const accessResponse = await schoolAccessQuery.refetch({ throwOnError: true });
+      const role = accessResponse.data?.role;
+      if (!role) throw new Error("School workspace access has not been assigned.");
+      const response = await cloudSchoolQuery.refetch({ throwOnError: true });
+      const localState = stateRef.current;
+      const remoteState = response.data?.state ? parseSchoolState(response.data.state) : null;
+      const mergedState = role === "admin" && remoteState ? mergeSchoolStates(localState, remoteState) : remoteState ?? localState;
+      const mergedFingerprint = getSchoolStateFingerprint(mergedState);
+      const remoteFingerprint = remoteState ? getSchoolStateFingerprint(remoteState) : "";
+      let confirmedState = mergedState;
+
+      if (role === "admin" && (!remoteState || mergedFingerprint !== remoteFingerprint)) {
+        const result = await cloudSchoolUpsert.mutateAsync({
+          state: mergedState,
+          stateUpdatedAt: now(),
+        });
+        confirmedState = mergeSchoolStates(mergedState, parseSchoolState(result.state));
+      }
+
+      const confirmedFingerprint = getSchoolStateFingerprint(confirmedState);
+      if (confirmedFingerprint !== getSchoolStateFingerprint(localState)) {
+        stateRef.current = confirmedState;
+        setState(confirmedState);
+        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(confirmedState));
+      }
+      lastSyncedFingerprint.current = confirmedFingerprint;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Cloud sync could not be completed.";
+      setSyncError(
+        message.includes("not been added") || message.includes("not been assigned")
+          ? "This Gmail has not been added by the school administrator."
+          : `Cloud sync failed: ${message}. Your updates remain saved on this device.`,
+      );
+    } finally {
+      syncInProgress.current = false;
+      setIsSyncing(false);
+    }
+  }, [cloudSchoolQuery, cloudSchoolUpsert, isAuthenticated, isLoading, schoolAccessQuery]);
+
+  const schoolFingerprint = useMemo(() => getSchoolStateFingerprint(state), [state]);
+  const workspaceIdentity: SchoolIdentity = schoolAccessQuery.data?.workspaceName
+    ? { ...(state.schoolIdentity ?? DEFAULT_SCHOOL_IDENTITY), name: schoolAccessQuery.data.workspaceName, address: schoolAccessQuery.data.workspaceAddress ?? "", logoUrl: schoolAccessQuery.data.workspaceLogoUrl ?? state.schoolIdentity?.logoUrl }
+    : state.schoolIdentity ?? DEFAULT_SCHOOL_IDENTITY;
+  const accessRole = isAuthenticated ? schoolAccessQuery.data?.role ?? "unassigned" : "local";
+  const isSharedGuest = schoolAccessQuery.data?.sharedGuest === true;
+  const displayState = useMemo(() => isSharedGuest ? sharedGuestDisplayState(state) : state, [isSharedGuest, state]);
+  const isAdministrator = accessRole === "admin";
+  const canManageSchool = !isAuthenticated || isAdministrator;
+  const canRecordAttendance = useCallback(
+    (classNumber: SchoolClass, term: string, day: RoutineDay) => {
+      if (!isAuthenticated || isAdministrator) return true;
+      if (accessRole !== "attendance_teacher" && accessRole !== "attendance_class_teacher" || !schoolAccessQuery.data?.teacherId) return false;
+      const entry = state.routineEntries.find(
+        (item) => item.classNumber === classNumber && item.period === "1" && item.term === term && (item.day === day || item.day === "All days"),
+      );
+      return Boolean(entry?.teacherIds.includes(schoolAccessQuery.data.teacherId));
+    },
+    [accessRole, isAdministrator, isAuthenticated, schoolAccessQuery.data?.teacherId, state.routineEntries],
+  );
+  const canEditStudentDetails = useCallback(
+    (classNumber: SchoolClass) => {
+      if (isSharedGuest) return false;
+      if (!isAuthenticated || isAdministrator) return true;
+      if (accessRole !== "class_teacher" && accessRole !== "attendance_class_teacher" || !schoolAccessQuery.data?.teacherId) return false;
+      return state.teachers.some((teacher) => teacher.id === schoolAccessQuery.data?.teacherId && teacher.homeClass === classNumber);
+    },
+    [accessRole, isAdministrator, isAuthenticated, isSharedGuest, schoolAccessQuery.data?.teacherId, state.teachers],
+  );
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      lastSyncedFingerprint.current = "";
+      return;
+    }
+    if (isLoading || isSyncing || schoolFingerprint === lastSyncedFingerprint.current) return;
+    const timeout = setTimeout(() => void syncNow(), 650);
+    return () => clearTimeout(timeout);
+  }, [isAuthenticated, isLoading, isSyncing, schoolFingerprint, syncNow]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active" && isAuthenticated) void syncNow();
+    });
+    return () => subscription.remove();
+  }, [isAuthenticated, syncNow]);
+
+  const value = useMemo<SchoolDataContextValue>(
+    () => ({
+      state: displayState,
+       schoolIdentity: workspaceIdentity,
+      updateSchoolIdentity: (input) => {
+        if (!isAdministrator) return;
+        const name = input.name.trim();
+        const address = input.address.trim();
+        if (!name || !address) return;
+        const logoUrl = input.logoUrl?.trim() || undefined;
+        const identity = { name, address, logoUrl, academicYear: input.academicYear?.trim() || undefined, examinationDate: input.examinationDate?.trim() || undefined, principalName: input.principalName?.trim() || undefined, classTeacherName: input.classTeacherName?.trim() || undefined, principalSignatureUrl: input.principalSignatureUrl?.trim() || undefined, classTeacherSignatureUrl: input.classTeacherSignatureUrl?.trim() || undefined };
+        commit((previous) => ({
+          ...previous,
+          schoolIdentity: identity,
+        }));
+        if (isAuthenticated) void workspaceIdentityUpdate.mutateAsync({ schoolName: name, address, logoUrl }).catch(() => undefined);
+      },
+      isLoading,
+      addStudent: (input) =>
+        commit((previous) => {
+          const timestamp = now();
+          return {
+            ...previous,
+            students: [...previous.students, { ...input, id: makeId("student"), createdAt: timestamp, updatedAt: timestamp }],
+            activityEntries: appendActivity(previous, {
+              category: "student",
+              message: `Added student ${input.fullName} in Class ${input.classNumber}.`,
+              actorEmail: user?.email ?? undefined,
+            }),
+          };
+        }),
+      updateStudent: (id, input) => {
+        commit((previous) => ({
+          ...previous,
+          students: previous.students.map((student) =>
+            student.id === id ? { ...student, ...input, updatedAt: now() } : student,
+          ),
+          activityEntries: appendActivity(previous, {
+            category: "student",
+            message: `Updated student ${input.fullName} in Class ${input.classNumber}.`,
+            actorEmail: user?.email ?? undefined,
+          }),
+        }));
+        if (isAuthenticated && (accessRole === "class_teacher" || accessRole === "attendance_class_teacher")) {
+          void schoolStudentUpdate.mutateAsync({ studentId: id, patch: input }).then(async (result) => {
+            const confirmed = parseSchoolState(result.state);
+            stateRef.current = confirmed;
+            setState(confirmed);
+            await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(confirmed));
+          }).catch(() => setSyncError("Student details were saved on this device, but the secure class update could not be completed."));
+        }
+      },
+      bulkUpdateStudents: (ids, patch) => {
+        commit((previous) => {
+          const selected = new Set(ids);
+          const timestamp = now();
+          const changed = previous.students.filter((student) => selected.has(student.id));
+          if (!changed.length || !Object.keys(patch).length) return previous;
+          return {
+            ...previous,
+            students: previous.students.map((student) => selected.has(student.id) ? { ...student, ...patch, updatedAt: timestamp } : student),
+            activityEntries: appendActivity(previous, {
+              category: "student",
+              message: `Bulk updated ${changed.length} student${changed.length === 1 ? "" : "s"}.`,
+              actorEmail: user?.email ?? undefined,
+            }),
+          };
+        });
+        if (isAuthenticated && (accessRole === "class_teacher" || accessRole === "attendance_class_teacher")) {
+          void schoolStudentBulkUpdate.mutateAsync({ studentIds: ids, patch }).then(async (result) => {
+            const confirmed = parseSchoolState(result.state);
+            stateRef.current = confirmed;
+            setState(confirmed);
+            await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(confirmed));
+          }).catch(() => setSyncError("The bulk student update could not be synchronized to the shared workspace."));
+        }
+      },
+      deleteStudent: (id) =>
+        commit((previous) => {
+          const deletedAt = now();
+          return {
+            ...previous,
+            students: previous.students.filter((student) => student.id !== id),
+            attendanceRecords: previous.attendanceRecords.map((record) => {
+              const { [id]: removedMark, ...marks } = record.marks;
+              return removedMark ? { ...record, marks, updatedAt: deletedAt } : record;
+            }),
+            syncTombstones: appendTombstones(previous, [{ entityType: "student", recordId: id, deletedAt }]),
+          };
+        }),
+      addTeacher: (input) => {
+        const timestamp = now();
+        const teacher = { ...input, id: makeId("teacher"), createdAt: timestamp, updatedAt: timestamp };
+        commit((previous) => ({
+          ...previous,
+          teachers: [...previous.teachers, teacher],
+          activityEntries: appendActivity(previous, {
+            category: "student",
+            message: `Added teacher ${input.fullName}.`,
+            actorEmail: user?.email ?? undefined,
+          }),
+        }));
+        return teacher;
+      },
+      updateTeacher: (id, input) => {
+        const existing = stateRef.current.teachers.find((teacher) => teacher.id === id);
+        if (!existing) throw new Error("Teacher record was not found.");
+        const teacher = { ...existing, ...input, updatedAt: now() };
+        commit((previous) => ({
+          ...previous,
+          teachers: previous.teachers.map((item) => (item.id === id ? teacher : item)),
+          activityEntries: appendActivity(previous, {
+            category: "student",
+            message: `Updated teacher ${input.fullName}.`,
+            actorEmail: user?.email ?? undefined,
+          }),
+        }));
+        return teacher;
+      },
+      deleteTeacher: (id) =>
+        commit((previous) => {
+          const deletedAt = now();
+          const removedProxyIds = previous.proxyAssignments
+            .filter((assignment) => assignment.absentTeacherId === id || assignment.coverTeacherId === id)
+            .map((assignment) => assignment.id);
+          const removedProxyIdSet = new Set(removedProxyIds);
+          return {
+            ...previous,
+            teachers: previous.teachers.filter((teacher) => teacher.id !== id),
+            activityEntries: appendActivity(previous, {
+              category: "student",
+              message: "Removed a teacher and related proxy records.",
+              actorEmail: user?.email ?? undefined,
+            }),
+            proxyAssignments: previous.proxyAssignments.filter((assignment) => !removedProxyIdSet.has(assignment.id)),
+            attendanceRecords: previous.attendanceRecords.map((record) => {
+              const proxyAssignments = record.proxyAssignments?.filter((assignment) => !removedProxyIdSet.has(assignment.id));
+              return proxyAssignments?.length !== record.proxyAssignments?.length
+                ? { ...record, proxyAssignments, updatedAt: deletedAt }
+                : record;
+            }),
+            syncTombstones: appendTombstones(previous, [
+              { entityType: "teacher", recordId: id, deletedAt },
+              ...removedProxyIds.map((recordId) => ({ entityType: "proxy" as const, recordId, deletedAt })),
+            ]),
+          };
+        }),
+      saveAttendance: async (classNumber, date, marks, routine, absenceReasons = {}) => {
+        if (!canRecordAttendance(classNumber, routine?.term ?? "Term 1", routine?.day ?? "All days")) {
+          throw new Error("You may record attendance only for the class assigned to you in Period 1 for the selected routine term and day.");
+        }
+        const existing = stateRef.current.attendanceRecords.find(
+          (record) => record.classNumber === classNumber && record.date === date,
+        );
+        const nextRecord: AttendanceRecord = {
+          id: existing?.id ?? makeId("attendance"),
+          classNumber,
+          date,
+          marks,
+          absenceReasons: Object.fromEntries(Object.entries(absenceReasons).filter(([studentId, reason]) => marks[studentId] === "absent" && reason.trim()).map(([studentId, reason]) => [studentId, reason.trim()])),
+          proxyAssignments: stateRef.current.proxyAssignments.filter(
+            (assignment) => assignment.classNumber === classNumber && assignment.date === date,
+          ),
+          updatedAt: now(),
+        };
+        commit((previous) => ({
+          ...previous,
+          attendanceRecords: existing
+            ? previous.attendanceRecords.map((record) => (record.id === existing.id ? nextRecord : record))
+            : [...previous.attendanceRecords, nextRecord],
+          activityEntries: appendActivity(previous, {
+            category: "attendance",
+            message: `${existing ? "Updated" : "Recorded"} attendance for Class ${classNumber} on ${date}.`,
+            actorEmail: user?.email ?? undefined,
+          }),
+        }));
+        if (isAuthenticated && (accessRole === "attendance_teacher" || accessRole === "attendance_class_teacher")) {
+          if (!routine) throw new Error("Choose the routine term and day before saving attendance.");
+          try {
+            const result = await schoolAttendanceSave.mutateAsync({
+              classNumber,
+              date,
+              marks,
+              absenceReasons,
+              term: routine.term,
+              day: routine.day,
+            });
+            const confirmedState = parseSchoolState(result.state);
+            stateRef.current = confirmedState;
+            setState(confirmedState);
+            await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(confirmedState));
+            lastSyncedFingerprint.current = getSchoolStateFingerprint(confirmedState);
+          } catch (error) {
+            setSyncError("Attendance remains saved on this device, but the secure shared-register update was not completed.");
+            throw error;
+          }
+        }
+        return nextRecord;
+      },
+      mergeCloudAttendance: (records) =>
+        commit((previous) => ({
+          ...previous,
+          attendanceRecords: mergeCloudAttendanceRecords(previous.attendanceRecords, records),
+        })),
+      saveRoutineEntry: (input) =>
+        commit((previous) => {
+          const existing = previous.routineEntries.find(
+            (entry) =>
+              entry.classNumber === input.classNumber &&
+              entry.term === input.term &&
+              entry.day === input.day &&
+              entry.period === input.period,
+          );
+          const nextEntry: RoutineEntry = {
+            ...input,
+            id: existing?.id ?? makeId("routine"),
+            createdAt: existing?.createdAt ?? now(),
+            updatedAt: now(),
+          };
+          return {
+            ...previous,
+            routineEntries: existing
+              ? previous.routineEntries.map((entry) => (entry.id === existing.id ? nextEntry : entry))
+              : [...previous.routineEntries, nextEntry],
+            activityEntries: appendActivity(previous, {
+              category: "routine",
+              message: `${existing ? "Updated" : "Added"} routine for Class ${input.classNumber}, Period ${input.period} (${input.term}, ${input.day}).`,
+              actorEmail: user?.email ?? undefined,
+            }),
+          };
+        }),
+      deleteRoutineEntry: (id) =>
+        commit((previous) => {
+          const deletedAt = now();
+          return {
+            ...previous,
+            routineEntries: previous.routineEntries.filter((entry) => entry.id !== id),
+            activityEntries: appendActivity(previous, {
+              category: "routine",
+              message: `Removed routine entry ${id}.`,
+              actorEmail: user?.email ?? undefined,
+            }),
+            syncTombstones: appendTombstones(previous, [{ entityType: "routine", recordId: id, deletedAt }]),
+          };
+        }),
+      addProxyAssignment: (input) =>
+        commit((previous) => {
+          const timestamp = now();
+          const nextAssignment = { ...input, id: makeId("proxy"), createdAt: timestamp, updatedAt: timestamp };
+          return {
+            ...previous,
+            proxyAssignments: [...previous.proxyAssignments, nextAssignment],
+            activityEntries: appendActivity(previous, {
+              category: "proxy",
+              message: `Assigned proxy coverage for Class ${nextAssignment.classNumber}, Period ${nextAssignment.period} on ${nextAssignment.date}.`,
+              actorEmail: user?.email ?? undefined,
+            }),
+            attendanceRecords: previous.attendanceRecords.map((record) =>
+              record.classNumber === nextAssignment.classNumber && record.date === nextAssignment.date
+                ? {
+                    ...record,
+                    proxyAssignments: [...(record.proxyAssignments ?? []), nextAssignment],
+                    updatedAt: timestamp,
+                  }
+                : record,
+            ),
+          };
+        }),
+      deleteProxyAssignment: (id) =>
+        commit((previous) => {
+          const deletedAt = now();
+          return {
+            ...previous,
+            proxyAssignments: previous.proxyAssignments.filter((assignment) => assignment.id !== id),
+            activityEntries: appendActivity(previous, {
+              category: "proxy",
+              message: `Removed proxy assignment ${id}.`,
+              actorEmail: user?.email ?? undefined,
+            }),
+            attendanceRecords: previous.attendanceRecords.map((record) => ({
+              ...record,
+              proxyAssignments: record.proxyAssignments?.filter((assignment) => assignment.id !== id),
+              updatedAt: record.proxyAssignments?.some((assignment) => assignment.id === id) ? deletedAt : record.updatedAt,
+            })),
+            syncTombstones: appendTombstones(previous, [{ entityType: "proxy", recordId: id, deletedAt }]),
+          };
+        }),
+      recordActivity: (entry) =>
+        commit((previous) => ({
+          ...previous,
+          activityEntries: appendActivity(previous, { ...entry, actorEmail: user?.email ?? undefined }),
+        })),
+      addExamSubject: (input) =>
+        commit((previous) => {
+          const timestamp = now();
+          return {
+            ...previous,
+            examSubjects: [...previous.examSubjects, { ...input, id: makeId("exam-subject"), createdAt: timestamp, updatedAt: timestamp }],
+          };
+        }),
+      updateExamSubject: (id, input) =>
+        commit((previous) => ({
+          ...previous,
+          examSubjects: previous.examSubjects.map((subject) =>
+            subject.id === id ? { ...subject, ...input, updatedAt: now() } : subject,
+          ),
+        })),
+      deleteExamSubject: (id) =>
+        commit((previous) => {
+          const deletedAt = now();
+          return {
+            ...previous,
+            examSubjects: previous.examSubjects.filter((subject) => subject.id !== id),
+            examRecords: previous.examRecords.map((record) => {
+              const { [id]: removedMark, ...marks } = record.marks;
+              return removedMark === undefined ? record : { ...record, marks, updatedAt: deletedAt };
+            }),
+            syncTombstones: appendTombstones(previous, [{ entityType: "exam-subject", recordId: id, deletedAt }]),
+          };
+        }),
+      saveExamMarks: (studentId, classNumber, term, marks, components) => {
+        const existing = stateRef.current.examRecords.find(
+          (record) => record.studentId === studentId && record.term === term,
+        );
+        const nextRecord: ExamRecord = {
+          id: existing?.id ?? makeId("exam-record"),
+          studentId,
+          classNumber,
+          term,
+          marks,
+          ...components,
+          updatedAt: now(),
+        };
+        commit((previous) => ({
+          ...previous,
+          examRecords: existing
+            ? previous.examRecords.map((record) => (record.id === existing.id ? nextRecord : record))
+            : [...previous.examRecords, nextRecord],
+        }));
+        return nextRecord;
+      },
+      saveSubjectMarks: async (classNumber, term, subjectId, marksByStudent, component = "external") => {
+        if (!canManageSchool) {
+          if (!isAuthenticated) throw new Error("Sign in is required before saving marks.");
+          if (!canTeacherEditMarks(stateRef.current.marksPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subjectId)) throw new Error("You are not assigned to enter marks for this class, subject, and examination term.");
+        }
+        const timestamp = now();
+        commit((previous) => {
+          const updatedStudentIds = new Set(Object.keys(marksByStudent));
+          const existingStudentIds = new Set<string>();
+          const examRecords = previous.examRecords.flatMap((record) => {
+            if (record.classNumber !== classNumber || record.term !== term || !updatedStudentIds.has(record.studentId)) {
+              return [record];
+            }
+            existingStudentIds.add(record.studentId);
+            const mark = marksByStudent[record.studentId];
+            const field = component === "internal" ? "internalMarks" : component === "participation" ? "participationMarks" : component === "project" ? "projectMarks" : component === "practical" ? "practicalMarks" : component === "final" ? "finalMarks" : "externalMarks";
+            const nextComponent = { ...(record[field] ?? {}) };
+            if (mark === null) delete nextComponent[subjectId]; else nextComponent[subjectId] = mark;
+            const nextRecord = { ...record, [field]: nextComponent, ...(component === "external" ? { marks: { ...record.marks, ...(mark === null ? {} : { [subjectId]: mark }) } } : {}), updatedAt: timestamp };
+            if (["participation", "project", "practical"].includes(component)) {
+              const parts = [nextRecord.participationMarks?.[subjectId], nextRecord.projectMarks?.[subjectId], nextRecord.practicalMarks?.[subjectId]];
+              if (parts.every((value) => Number.isFinite(value))) nextRecord.internalMarks = { ...(nextRecord.internalMarks ?? {}), [subjectId]: parts.reduce<number>((a, b) => a + (b ?? 0), 0) };
+            }
+            return [nextRecord];
+          });
+          Object.entries(marksByStudent).forEach(([studentId, mark]) => {
+            if (existingStudentIds.has(studentId) || mark === null) return;
+            examRecords.push({
+              id: makeId("exam-record"),
+              studentId,
+              classNumber,
+              term,
+              marks: component === "external" ? { [subjectId]: mark } : {},
+              [component === "internal" ? "internalMarks" : component === "participation" ? "participationMarks" : component === "project" ? "projectMarks" : component === "practical" ? "practicalMarks" : component === "final" ? "finalMarks" : "externalMarks"]: { [subjectId]: mark },
+              updatedAt: timestamp,
+            });
+          });
+          return { ...previous, examRecords };
+        });
+        if (!canManageSchool) {
+          const result = await schoolMarksSave.mutateAsync({ classNumber, term, subjectId, marksByStudent, component });
+          const synced = parseSchoolState(result.state);
+          stateRef.current = synced;
+          setState(synced);
+          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(synced));
+        }
+      },
+      saveContinuousAssessment: async (input) => {
+        if (!isAuthenticated || isSharedGuest || accessRole === "guardian") throw new Error("Only school staff can save continuous assessment.");
+        if (!canManageSchool && !canTeacherEditAssessment(stateRef.current.assessmentPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, input.classNumber, input.term ?? "Yearly", input.area)) {
+          throw new Error("You are not assigned to enter assessment for this class, subject, and examination term.");
+        }
+        const timestamp = now();
+        const existing = (stateRef.current.continuousAssessments ?? []).find((record) => record.studentId === input.studentId && record.area === input.area && record.indicator === input.indicator && record.phase === input.phase && record.assessedDate === input.assessedDate && (record.term ?? "Yearly") === (input.term ?? "Yearly"));
+        const nextRecord: ContinuousAssessmentRecord = { ...input, id: existing?.id ?? makeId("assessment"), createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp };
+        commit((previous) => ({
+          ...previous,
+          continuousAssessments: existing ? (previous.continuousAssessments ?? []).map((record) => record.id === existing.id ? nextRecord : record) : [...(previous.continuousAssessments ?? []), nextRecord],
+        }));
+        if (isAuthenticated) {
+          try {
+            const result = await schoolAssessmentSave.mutateAsync(input);
+            const synced = parseSchoolState(result.state);
+            stateRef.current = synced;
+            setState(synced);
+            await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(synced));
+            return result.record as ContinuousAssessmentRecord;
+          } catch (error) {
+            throw error;
+          }
+        }
+        return nextRecord;
+      },
+      assignMarksPermission: (input) => {
+        if (!isAdministrator) throw new Error("Only the administrator can assign marks-entry access.");
+        const timestamp = now();
+        commit((previous) => ({ ...previous, marksPermissions: [...(previous.marksPermissions ?? []).filter((item) => !(item.teacherId === input.teacherId && item.classNumber === input.classNumber && item.subjectId === input.subjectId && item.term === input.term)), { ...input, id: makeId("marks-permission"), createdAt: timestamp, updatedAt: timestamp }] }));
+      },
+      assignMarksPermissionsBulk: (inputs) => {
+        if (!isAdministrator) throw new Error("Only the administrator can assign marks-entry access.");
+        const timestamp = now();
+        const uniqueInputs = inputs.filter((input, index, all) => all.findIndex((item) => item.teacherId === input.teacherId && item.classNumber === input.classNumber && item.subjectId === input.subjectId && item.term === input.term) === index);
+        if (!uniqueInputs.length) return 0;
+        commit((previous) => ({
+          ...previous,
+          marksPermissions: [
+            ...(previous.marksPermissions ?? []).filter((existing) => !uniqueInputs.some((input) => existing.teacherId === input.teacherId && existing.classNumber === input.classNumber && existing.subjectId === input.subjectId && existing.term === input.term)),
+            ...uniqueInputs.map((input) => ({ ...input, id: makeId("marks-permission"), createdAt: timestamp, updatedAt: timestamp })),
+          ],
+        }));
+        return uniqueInputs.length;
+      },
+      removeMarksPermission: (id) => {
+        if (!isAdministrator) throw new Error("Only the administrator can remove marks-entry access.");
+        commit((previous) => ({ ...previous, marksPermissions: (previous.marksPermissions ?? []).filter((item) => item.id !== id) }));
+      },
+      canEditMarks: (classNumber, term, subjectId) => canManageSchool || canTeacherEditMarks(state.marksPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subjectId),
+      assignAssessmentPermissionsBulk: (inputs) => {
+        if (!isAdministrator) throw new Error("Only the administrator can assign assessment-entry access.");
+        const timestamp = now();
+        const uniqueInputs = inputs.filter((input, index, all) => all.findIndex((item) => item.teacherId === input.teacherId && item.classNumber === input.classNumber && item.subject === input.subject && item.term === input.term) === index);
+        if (!uniqueInputs.length) return 0;
+        commit((previous) => ({
+          ...previous,
+          assessmentPermissions: [
+            ...(previous.assessmentPermissions ?? []).filter((existing) => !uniqueInputs.some((input) => existing.teacherId === input.teacherId && existing.classNumber === input.classNumber && existing.subject === input.subject && existing.term === input.term)),
+            ...uniqueInputs.map((input) => ({ ...input, id: makeId("assessment-permission"), createdAt: timestamp, updatedAt: timestamp })),
+          ],
+        }));
+        return uniqueInputs.length;
+      },
+      removeAssessmentPermission: (id) => {
+        if (!isAdministrator) throw new Error("Only the administrator can remove assessment-entry access.");
+        commit((previous) => ({ ...previous, assessmentPermissions: (previous.assessmentPermissions ?? []).filter((item) => item.id !== id) }));
+      },
+      canEditAssessment: (classNumber, term, subject) => canManageSchool || canTeacherEditAssessment(state.assessmentPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subject),
+      promoteStudents: (fromYear, toYear, retainedStudentIds) => {
+        if (!canManageSchool) throw new Error("Only the administrator can promote students.");
+        const timestamp = now();
+        commit((previous) => promoteSchoolState(previous, {
+          fromYear,
+          toYear,
+          retainedStudentIds,
+          actorEmail: user?.email ?? undefined,
+          now: timestamp,
+          makeId,
+        }));
+      },
+      replaceState: (next) => {
+        if (!canManageSchool) throw new Error("Only the administrator can restore a school backup.");
+        commit(() => {
+          const restored = parseSchoolState(next);
+          return {
+            ...restored,
+            activityEntries: appendActivity(restored, {
+              category: "backup",
+              message: "Restored a validated school register backup.",
+              actorEmail: user?.email ?? undefined,
+            }),
+          };
+        });
+      },
+      assignTeacherAccess: async (teacher) => {
+        if (!isAdministrator || !teacher.loginEmail || !teacher.accessRole) return;
+        await assignSchoolAccess.mutateAsync({
+          email: teacher.loginEmail,
+          role: teacher.accessRole,
+          teacherId: teacher.accessRole === "attendance_teacher" || teacher.accessRole === "class_teacher" || teacher.accessRole === "attendance_class_teacher" ? teacher.id : undefined,
+        });
+      },
+      removeTeacherAccess: async (email) => {
+        if (!isAdministrator || !email) return;
+        await removeSchoolAccess.mutateAsync({ email });
+      },
+      access: { email: schoolAccessQuery.data?.email ?? user?.email ?? undefined, teacherName: state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.fullName, homeClass: state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.homeClass, workspaceKey: schoolAccessQuery.data?.workspaceKey, pushStatus, registerPushNotifications, role: accessRole, sharedGuest: isSharedGuest, isAdministrator, canManageSchool, canRecordAttendance, canEditStudentDetails, canEditMarks: (classNumber, term, subjectId) => canManageSchool || canTeacherEditMarks(state.marksPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subjectId), canEditAssessment: (classNumber, term, subject) => canManageSchool || canTeacherEditAssessment(state.assessmentPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subject) },
+      notices: {
+        items: notices,
+        unreadCount: unreadNoticeIds.filter((id) => notices.some((notice) => notice.id === id)).length,
+        isUnread: (id) => unreadNoticeIds.includes(id),
+        activeAlert: notices.find((notice) => unreadNoticeIds.includes(notice.id)),
+        dismissActiveAlert: () => setUnreadNoticeIds((previous) => previous.slice(1)),
+        markAllAsRead: () => setUnreadNoticeIds([]),
+      },
+      cloudSync: {
+        isAuthenticated,
+        isSyncing,
+        status: authLoading
+          ? "local"
+          : !isAuthenticated
+            ? "sign-in"
+            : isSyncing
+              ? "syncing"
+              : syncError
+                ? "error"
+                : "synced",
+        detail: authLoading
+          ? "Checking cloud access…"
+          : !isAuthenticated
+            ? "Sign in with your assigned Gmail to join the shared school workspace."
+            : accessRole === "unassigned"
+              ? "This Gmail has not been assigned to the school workspace yet."
+              : accessRole === "viewer"
+                ? "Viewer access: school records are read-only on this device."
+                : accessRole === "attendance_class_teacher"
+                  ? `Attendance + class teacher access: record first-period attendance and update student details in ${state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.homeClass ? `Class ${state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.homeClass}` : "your home class"}.`
+                  : accessRole === "attendance_teacher"
+                    ? "Attendance teacher access: record attendance for your first-period routine class."
+                    : accessRole === "class_teacher"
+                      ? `Class teacher access: update student details in ${state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.homeClass ? `Class ${state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.homeClass}` : "your home class"}.`
+                  : accessRole === "guardian"
+                    ? isSharedGuest
+                      ? "Shared guardian access: read-only class lists, teachers, proxy schedule, homework, and attendance. Student contact details and marks are hidden."
+                      : "Guardian access: view linked student updates, routine, homework, proxy information, and attendance."
+                    : syncError ?? `Administrator access: all school records are shared with ${user?.name ?? "this school account"}.`,
+        syncNow,
+      },
+    }),
+    [accessRole, assignSchoolAccess, authLoading, canEditStudentDetails, canManageSchool, canRecordAttendance, commit, displayState, isAdministrator, isAuthenticated, isLoading, isSharedGuest, isSyncing, notices, pushStatus, registerPushNotifications, removeSchoolAccess, schoolAccessQuery.data?.email, schoolAccessQuery.data?.teacherId ?? undefined, schoolAccessQuery.data?.workspaceKey, schoolAttendanceSave, schoolMarksSave, schoolStudentBulkUpdate, schoolStudentUpdate, state, syncError, syncNow, unreadNoticeIds, user?.email, user?.name, workspaceIdentity, workspaceIdentityUpdate],
+  );
+
+  return <SchoolDataContext.Provider value={value}>{children}</SchoolDataContext.Provider>;
+}
+
+export function useSchoolData() {
+  const context = useContext(SchoolDataContext);
+  if (!context) throw new Error("useSchoolData must be used inside SchoolDataProvider");
+  return context;
+}

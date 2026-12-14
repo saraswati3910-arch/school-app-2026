@@ -1,0 +1,147 @@
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+
+import { ScreenContainer } from "@/components/screen-container";
+import { AppButton, EmptyState, PillSelector, SectionTitle, schoolStyles } from "@/components/school-ui";
+import { CLASS_NUMBERS, EXAM_TERMS, getExamRecord, isSchoolClass, type ExamTerm, type SchoolClass } from "@/lib/school-data";
+import { useSchoolData } from "@/lib/school-store";
+
+const CLASS_OPTIONS = CLASS_NUMBERS.map((classNumber) => ({ label: `Class ${classNumber}`, value: classNumber }));
+const TERM_OPTIONS = EXAM_TERMS.map((term) => ({ label: term, value: term }));
+const COMPONENT_OPTIONS = [{ label: "Participation", value: "participation" as const }, { label: "Project work", value: "project" as const }, { label: "Practical / internal", value: "practical" as const }, { label: "Legacy internal total", value: "internal" as const }, { label: "External", value: "external" as const }, { label: "Final exam", value: "final" as const }];
+
+export default function SubjectMarksScreen() {
+  const router = useRouter();
+  const params = useLocalSearchParams<{ classNumber?: string; term?: string; subjectId?: string; component?: string }>();
+  const { access, state, saveSubjectMarks } = useSchoolData();
+  const routeClass = Number(params.classNumber);
+  const [classNumber, setClassNumber] = useState<SchoolClass>(isSchoolClass(routeClass) ? routeClass : 1);
+  const [term, setTerm] = useState<ExamTerm>(EXAM_TERMS.includes(params.term as ExamTerm) ? params.term as ExamTerm : "First Term");
+  const [subjectId, setSubjectId] = useState(params.subjectId ?? "");
+  type MarksComponent = "internal" | "participation" | "project" | "practical" | "external" | "final";
+  const requestedComponent = params.component as MarksComponent;
+  const [component, setComponent] = useState<MarksComponent>(["internal", "participation", "project", "practical", "external", "final"].includes(requestedComponent) ? requestedComponent : "participation");
+  const previousClass = useRef(classNumber);
+  const subjects = useMemo(() => state.examSubjects.filter((subject) => subject.classNumber === classNumber).sort((left, right) => left.name.localeCompare(right.name)), [classNumber, state.examSubjects]);
+  const subject = subjects.find((item) => item.id === subjectId) ?? subjects[0];
+  const students = useMemo(() => state.students.filter((student) => student.classNumber === classNumber).sort((left, right) => left.fullName.localeCompare(right.fullName)), [classNumber, state.students]);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (subjects[0] && !subjects.some((item) => item.id === subjectId)) setSubjectId(subjects[0].id);
+  }, [subjectId, subjects]);
+
+  useEffect(() => {
+    if (previousClass.current !== classNumber) {
+      setComponent(classNumber >= 6 ? "participation" : "external");
+      previousClass.current = classNumber;
+    }
+  }, [classNumber]);
+
+  useEffect(() => {
+    if (!subject) {
+      setDrafts({});
+      return;
+    }
+    setDrafts(Object.fromEntries(students.map((student) => {
+      const saved = (() => { const record = getExamRecord(state.examRecords, student.id, term); return component === "internal" ? record?.internalMarks?.[subject.id] : component === "participation" ? record?.participationMarks?.[subject.id] : component === "project" ? record?.projectMarks?.[subject.id] : component === "practical" ? record?.practicalMarks?.[subject.id] : component === "final" ? record?.finalMarks?.[subject.id] : (record?.externalMarks?.[subject.id] ?? record?.marks[subject.id]); })();
+      return [student.id, saved === undefined ? "" : String(saved)];
+    })));
+  }, [state.examRecords, students, subject, term, component]);
+
+  const canEdit = Boolean(subject && access.canEditMarks(classNumber, term, subject.id));
+  const enteredCount = students.filter((student) => drafts[student.id]?.trim() !== "").length;
+  const save = async () => {
+    if (!canEdit) {
+      Alert.alert("Marks are read-only", "The administrator has not assigned this Gmail to this class, subject, and examination term.");
+      return;
+    }
+    if (!subject) return;
+    const marksByStudent: Record<string, number | null> = {};
+    for (const student of students) {
+      const value = drafts[student.id]?.trim() ?? "";
+      if (!value) {
+        marksByStudent[student.id] = null;
+        continue;
+      }
+      const mark = Number(value);
+      if (!Number.isFinite(mark) || mark < 0 || mark > subject.fullMarks) {
+        Alert.alert("Check marks", `${student.fullName}: enter a mark between 0 and ${subject.fullMarks}.`);
+        return;
+      }
+      marksByStudent[student.id] = mark;
+    }
+    try {
+      await saveSubjectMarks(classNumber, term, subject.id, marksByStudent, component);
+      Alert.alert("Subject marks saved", `${subject.name} marks were updated for Class ${classNumber}, ${term}.`);
+    } catch (error) {
+      Alert.alert("Marks could not be saved", error instanceof Error ? error.message : "Please try again.");
+    }
+  };
+
+  return (
+    <ScreenContainer>
+      <View style={schoolStyles.page}>
+        <FlatList
+          contentContainerStyle={schoolStyles.listContent}
+          data={students}
+          keyExtractor={(student) => student.id}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={<EmptyState icon="groups" title="No students in this class" message="Add students before entering subject marks." />}
+          ListHeaderComponent={
+            <View style={styles.header}>
+              <View style={styles.navRow}>
+                <Pressable accessibilityLabel="Back to exams" onPress={() => router.back()} style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}><MaterialIcons color="#102A43" name="arrow-back" size={22} /></Pressable>
+                <View style={styles.navCopy}><SectionTitle title="Subject-wise marks" subtitle="Choose one subject, then enter marks for all students." /></View>
+              </View>
+              <PillSelector items={CLASS_OPTIONS} label="Class" onChange={setClassNumber} value={classNumber} />
+              <PillSelector items={TERM_OPTIONS} label="Examination" onChange={setTerm} value={term} />
+              {classNumber >= 6 ? <>
+                <View style={styles.internalNotice}><MaterialIcons color="#1D4ED8" name="info-outline" size={18} /><Text style={styles.internalNoticeText}>{classNumber <= 8 ? "Class 6–8: enter Participation, Project work and Practical/internal first; then enter External." : "Class 9–10: enter Participation, Project work and Practical/internal first; then enter Final exam."}</Text></View>
+                <PillSelector items={COMPONENT_OPTIONS} label="Marks component (Internal is split into 3 parts)" onChange={setComponent} value={component} />
+              </> : null}
+              {subjects.length ? <PillSelector items={subjects.map((item) => ({ label: item.name.split("(")[0].trim(), value: item.id }))} label="Subject" onChange={setSubjectId} value={subject?.id ?? ""} /> : null}
+              {subject ? <View style={[schoolStyles.card, styles.subjectBanner]}><View><Text style={styles.subjectBannerTitle}>{subject.name}</Text><Text style={styles.subjectBannerText}>Full marks: {subject.fullMarks} · Pass marks: {subject.passMarks} · {classNumber <= 8 ? "50% internal + 50% external" : classNumber >= 9 ? "25% internal + 75% final" : "Legacy marks"}</Text></View><View style={styles.entryBadge}><Text style={styles.entryBadgeText}>{enteredCount}/{students.length}</Text><Text style={styles.entryBadgeCaption}>{component === "external" || component === "final" ? "entered" : "internal"}</Text></View></View> : <EmptyState icon="menu-book" title="Set up subjects first" message="Go back to Exams and use Add or edit subjects for this class." />}
+              {subject ? <View style={styles.columnLabels}><Text style={styles.studentColumn}>Student name</Text><Text style={styles.markColumn}>Marks</Text></View> : null}
+              {!canEdit ? <View style={styles.readOnlyNotice}><Text style={styles.readOnlyText}>Read-only access: the administrator must assign this Gmail to this class, subject, and examination term.</Text></View> : null}
+            </View>
+          }
+          renderItem={({ item, index }) => subject ? <View style={[schoolStyles.card, styles.studentRow]}><View style={styles.studentCopy}><Text style={styles.rollNumber}>{String(index + 1).padStart(2, "0")}</Text><View style={styles.studentNameBlock}><Text style={schoolStyles.itemTitle}>{item.fullName}</Text><Text style={schoolStyles.itemSubtitle}>Class {item.classNumber}</Text></View></View><TextInput accessibilityLabel={`${item.fullName} ${subject.name} marks`} editable={canEdit} keyboardType="decimal-pad" onChangeText={(value) => setDrafts((previous) => ({ ...previous, [item.id]: value }))} placeholder="—" placeholderTextColor="#8290A5" returnKeyType="next" style={[styles.markInput, !canEdit && styles.markInputDisabled]} value={drafts[item.id] ?? ""} /></View> : null}
+          ListFooterComponent={subject && students.length ? <View style={styles.footer}><Text style={styles.footerHint}>Blank fields stay unentered. Enter 0 when the student has scored zero. Internal total is derived only after all three internal components are present.</Text>{canEdit ? <AppButton icon="save" label={`Save ${subject.name.split("(")[0].trim()} ${component} marks`} onPress={() => { void save(); }} /> : null}</View> : null}
+          showsVerticalScrollIndicator={false}
+        />
+      </View>
+    </ScreenContainer>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: { gap: 14, marginBottom: 2 },
+  navRow: { alignItems: "flex-start", flexDirection: "row", gap: 11 },
+  navCopy: { flex: 1 },
+  backButton: { alignItems: "center", backgroundColor: "#E7EFFD", borderRadius: 18, height: 36, justifyContent: "center", marginTop: 2, width: 36 },
+  pressed: { opacity: 0.72 },
+  internalNotice: { alignItems: "flex-start", backgroundColor: "#EEF5FF", borderColor: "#C9D9F7", borderRadius: 10, borderWidth: 1, flexDirection: "row", gap: 8, padding: 10 },
+  internalNoticeText: { color: "#24415F", flex: 1, fontSize: 12, fontWeight: "700", lineHeight: 17 },
+  subjectBanner: { alignItems: "center", backgroundColor: "#F3F7FF", borderColor: "#C9D9F7", flexDirection: "row", justifyContent: "space-between", padding: 14 },
+  subjectBannerTitle: { color: "#102A43", fontSize: 15, fontWeight: "800", lineHeight: 20, maxWidth: 232 },
+  subjectBannerText: { color: "#486581", fontSize: 12, fontWeight: "700", lineHeight: 17, marginTop: 2 },
+  entryBadge: { alignItems: "center", backgroundColor: "#E7EFFD", borderRadius: 10, minWidth: 53, paddingHorizontal: 7, paddingVertical: 5 },
+  entryBadgeText: { color: "#1D4ED8", fontSize: 14, fontWeight: "800", lineHeight: 18 },
+  entryBadgeCaption: { color: "#486581", fontSize: 9, fontWeight: "700", lineHeight: 11 },
+  columnLabels: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 8 },
+  studentColumn: { color: "#62738C", flex: 1, fontSize: 11, fontWeight: "800", letterSpacing: 0.7, lineHeight: 14 },
+  markColumn: { color: "#62738C", fontSize: 11, fontWeight: "800", letterSpacing: 0.7, lineHeight: 14, width: 86 },
+  studentRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 70, padding: 12 },
+  studentCopy: { alignItems: "center", flex: 1, flexDirection: "row", gap: 10 },
+  rollNumber: { color: "#62738C", fontSize: 11, fontWeight: "800", width: 20 },
+  studentNameBlock: { flex: 1 },
+  markInput: { backgroundColor: "#F8FAFD", borderColor: "#B9C9DF", borderRadius: 11, borderWidth: 1, color: "#102A43", fontSize: 17, fontWeight: "800", height: 46, paddingHorizontal: 12, textAlign: "center", width: 86 },
+  markInputDisabled: { backgroundColor: "#EEF2F7", color: "#62738C" },
+  readOnlyNotice: { backgroundColor: "#F3F7FC", borderRadius: 12, padding: 11 },
+  readOnlyText: { color: "#486581", fontSize: 12, fontWeight: "700", lineHeight: 17 },
+  footer: { gap: 10, marginTop: 4, paddingBottom: 8 },
+  footerHint: { color: "#62738C", fontSize: 12, lineHeight: 17, textAlign: "center" },
+});
