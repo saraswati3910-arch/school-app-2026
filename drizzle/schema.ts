@@ -1,0 +1,282 @@
+import { index, int, mediumtext, mysqlEnum, mysqlTable, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
+
+/**
+ * Core user table backing auth flow.
+ * Extend this file with additional tables as your product grows.
+ * Columns use camelCase to match both database fields and generated types.
+ */
+export const users = mysqlTable("users", {
+  /**
+   * Surrogate primary key. Auto-incremented numeric value managed by the database.
+   * Use this for relations between tables.
+   */
+  id: int("id").autoincrement().primaryKey(),
+  /** Manus OAuth identifier (openId) returned from the OAuth callback. Unique per user. */
+  openId: varchar("openId", { length: 64 }).notNull().unique(),
+  name: text("name"),
+  email: varchar("email", { length: 320 }),
+  loginMethod: varchar("loginMethod", { length: 64 }),
+  role: mysqlEnum("role", ["user", "admin"]).default("user").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
+});
+
+export type User = typeof users.$inferSelect;
+export type InsertUser = typeof users.$inferInsert;
+
+/**
+ * A cloud copy of one class's daily attendance. Records belong to the signed-in
+ * school account, allowing that account to sync attendance across its devices.
+ */
+export const attendanceCloudRecords = mysqlTable(
+  "attendance_cloud_records",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    ownerOpenId: varchar("owner_open_id", { length: 64 }).notNull(),
+    recordId: varchar("record_id", { length: 96 }).notNull(),
+    classNumber: int("class_number").notNull(),
+    attendanceDate: varchar("attendance_date", { length: 16 }).notNull(),
+    marksJson: text("marks_json").notNull(),
+    proxyAssignmentsJson: text("proxy_assignments_json").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("attendance_cloud_owner_date_class_unique").on(
+      table.ownerOpenId,
+      table.attendanceDate,
+      table.classNumber,
+    ),
+  ],
+);
+
+export type AttendanceCloudRecord = typeof attendanceCloudRecords.$inferSelect;
+export type InsertAttendanceCloudRecord = typeof attendanceCloudRecords.$inferInsert;
+
+/**
+ * The synchronized register for one authenticated school account. It is never
+ * publicly readable: every query uses the current user's ownerOpenId.
+ */
+export const schoolCloudStates = mysqlTable(
+  "school_cloud_states",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    ownerOpenId: varchar("owner_open_id", { length: 64 }).notNull(),
+    stateJson: mediumtext("state_json").notNull(),
+    stateUpdatedAt: timestamp("state_updated_at").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [uniqueIndex("school_cloud_state_owner_unique").on(table.ownerOpenId)],
+);
+
+export type SchoolCloudState = typeof schoolCloudStates.$inferSelect;
+
+/**
+ * A shared school workspace. Members authenticate with their own Gmail/Manus
+ * account, while the workspace remains the single authoritative school register.
+ */
+export const schoolWorkspaces = mysqlTable(
+  "school_workspaces",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceKey: varchar("workspace_key", { length: 96 }).notNull(),
+    schoolName: varchar("school_name", { length: 255 }).notNull(),
+    address: varchar("address", { length: 1000 }),
+    logoUrl: varchar("logo_url", { length: 2000 }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [uniqueIndex("school_workspace_slug_unique").on(table.workspaceKey)],
+);
+
+/**
+ * The administrator assigns each teacher or staff Gmail an explicit role. The
+ * linked teacher ID is used only for timetable-based attendance authorization.
+ */
+export const schoolWorkspaceMembers = mysqlTable(
+  "school_workspace_members",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    email: varchar("email", { length: 320 }).notNull(),
+    role: mysqlEnum("role", ["admin", "viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher", "guardian"]).notNull(),
+    teacherId: varchar("teacher_id", { length: 96 }),
+    studentId: varchar("student_id", { length: 96 }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [uniqueIndex("school_workspace_member_email_unique").on(table.workspaceId, table.email)],
+);
+
+/** Successful school sign-ins, visible only to administrators of the workspace. */
+export const schoolLoginActivities = mysqlTable(
+  "school_login_activities",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    email: varchar("email", { length: 320 }).notNull(),
+    role: mysqlEnum("role", ["admin", "viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher", "guardian"]).notNull(),
+    displayName: varchar("display_name", { length: 255 }),
+    loginMethod: varchar("login_method", { length: 64 }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("school_login_activity_workspace_created_index").on(table.workspaceId, table.createdAt)],
+);
+
+/** The owner-independent synchronized state for all members of one school workspace. */
+export const schoolWorkspaceStates = mysqlTable(
+  "school_workspace_states",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    stateJson: mediumtext("state_json").notNull(),
+    stateUpdatedAt: timestamp("state_updated_at").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [uniqueIndex("school_workspace_state_unique").on(table.workspaceId)],
+);
+
+
+/** School-wide announcements, visible only to signed-in workspace members. */
+export const schoolNotices = mysqlTable(
+  "school_notices",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    title: varchar("title", { length: 180 }).notNull(),
+    body: text("body").notNull(),
+    authorEmail: varchar("author_email", { length: 320 }).notNull(),
+    audience: mysqlEnum("audience", ["all", "teachers", "guardians"]).default("all").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [index("school_notice_workspace_created_index").on(table.workspaceId, table.createdAt)],
+);
+
+/** Metadata for a notice photo or PDF stored under a workspace-specific object key. */
+export const schoolNoticeAttachments = mysqlTable(
+  "school_notice_attachments",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    noticeId: int("notice_id").notNull(),
+    storageKey: varchar("storage_key", { length: 512 }).notNull(),
+    fileName: varchar("file_name", { length: 255 }).notNull(),
+    mimeType: varchar("mime_type", { length: 128 }).notNull(),
+    byteSize: int("byte_size").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("school_notice_attachment_notice_unique").on(table.noticeId),
+    index("school_notice_attachment_workspace_index").on(table.workspaceId),
+  ],
+);
+
+/** A class-wise homework post visible only to signed-in workspace members. */
+export const schoolHomework = mysqlTable(
+  "school_homework",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    classNumber: int("class_number").notNull(),
+    subject: varchar("subject", { length: 160 }).notNull(),
+    homeworkDate: varchar("homework_date", { length: 16 }).notNull(),
+    dueDate: varchar("due_date", { length: 16 }),
+    details: text("details").notNull(),
+    authorEmail: varchar("author_email", { length: 320 }).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [index("school_homework_workspace_date_index").on(table.workspaceId, table.homeworkDate)],
+);
+
+/** Metadata for one homework photo stored under a workspace-specific object key. */
+export const schoolHomeworkAttachments = mysqlTable(
+  "school_homework_attachments",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    homeworkId: int("homework_id").notNull(),
+    storageKey: varchar("storage_key", { length: 512 }).notNull(),
+    fileName: varchar("file_name", { length: 255 }).notNull(),
+    mimeType: varchar("mime_type", { length: 128 }).notNull(),
+    byteSize: int("byte_size").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("school_homework_attachment_homework_unique").on(table.homeworkId),
+    index("school_homework_attachment_workspace_index").on(table.workspaceId),
+  ],
+);
+
+/** A registered installed-app device that may receive school notice push alerts. */
+export const schoolNoticeDevices = mysqlTable(
+  "school_notice_devices",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    email: varchar("email", { length: 320 }).notNull(),
+    expoPushToken: varchar("expo_push_token", { length: 255 }).notNull(),
+    platform: varchar("platform", { length: 16 }).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("school_notice_device_token_unique").on(table.workspaceId, table.expoPushToken),
+    index("school_notice_device_workspace_index").on(table.workspaceId),
+  ],
+);
+export type SchoolWorkspace = typeof schoolWorkspaces.$inferSelect;
+export type SchoolWorkspaceMember = typeof schoolWorkspaceMembers.$inferSelect;
+export type SchoolLoginActivity = typeof schoolLoginActivities.$inferSelect;
+
+/** Guardian access requests remain pending until an administrator links the Gmail to an exact student. */
+export const schoolGuardianRequests = mysqlTable(
+  "school_guardian_requests",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    email: varchar("email", { length: 320 }).notNull(),
+    requestedStudentName: varchar("requested_student_name", { length: 255 }).notNull(),
+    requestedClassNumber: int("requested_class_number").notNull(),
+    studentId: varchar("student_id", { length: 96 }),
+    status: mysqlEnum("status", ["pending", "approved", "rejected"]).notNull().default("pending"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index("school_guardian_request_workspace_index").on(table.workspaceId, table.status),
+    uniqueIndex("school_guardian_request_email_student_unique").on(table.workspaceId, table.email, table.studentId),
+  ],
+);
+
+export type SchoolGuardianRequest = typeof schoolGuardianRequests.$inferSelect;
+export type SchoolWorkspaceState = typeof schoolWorkspaceStates.$inferSelect;
+export type SchoolNotice = typeof schoolNotices.$inferSelect;
+export type SchoolNoticeAttachment = typeof schoolNoticeAttachments.$inferSelect;
+export type SchoolHomework = typeof schoolHomework.$inferSelect;
+export type SchoolHomeworkAttachment = typeof schoolHomeworkAttachments.$inferSelect;
+export type SchoolNoticeDevice = typeof schoolNoticeDevices.$inferSelect;
+
+/** Direct messages from teachers/staff to the school administrators. */
+export const schoolAdminMessages = mysqlTable(
+  "school_admin_messages",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    senderEmail: varchar("sender_email", { length: 320 }).notNull(),
+    recipientEmail: varchar("recipient_email", { length: 320 }),
+    body: text("body").notNull(),
+    status: mysqlEnum("status", ["unread", "read"]).default("unread").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [index("school_admin_message_workspace_created_index").on(table.workspaceId, table.createdAt)],
+);
+
+export type SchoolAdminMessage = typeof schoolAdminMessages.$inferSelect;
