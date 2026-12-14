@@ -12,6 +12,8 @@ export const ENV = {
   guardianPassword: process.env.SCHOOL_GUARDIAN_PASSWORD ?? "",
   adminUsername: process.env.SCHOOL_ADMIN_USERNAME ?? "",
   adminPassword: process.env.SCHOOL_ADMIN_PASSWORD ?? "",
+  googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
+googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
   isProduction: process.env.NODE_ENV === "production",
   forgeApiUrl: process.env.BUILT_IN_FORGE_API_URL ?? "",
   forgeApiKey: process.env.BUILT_IN_FORGE_API_KEY ?? "",
