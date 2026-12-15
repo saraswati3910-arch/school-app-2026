@@ -193,13 +193,9 @@ function classTeacherDisplayState(state: SchoolState, teacherId?: string | null)
   const homeClass = teacher.homeClass;
   const marksPermissions = (state.marksPermissions ?? []).filter((item) => item.teacherId === teacherId);
   const assessmentPermissions = (state.assessmentPermissions ?? []).filter((item) => item.teacherId === teacherId);
-  const permittedClasses = new Set<SchoolClass>([
-    homeClass,
-    ...marksPermissions.map((item) => item.classNumber),
-    ...assessmentPermissions.map((item) => item.classNumber),
-  ]);
-  const classStudents = state.students.filter((student) => permittedClasses.has(student.classNumber));
-  const studentIds = new Set(classStudents.map((student) => student.id));
+  // Teachers can view the full student register; only marks/assessment
+  // records remain scoped by their explicit class-subject permissions.
+  const studentIds = new Set(state.students.map((student) => student.id));
   const classRoutines = state.routineEntries.filter((entry) => entry.classNumber === homeClass);
   const teacherIds = new Set(classRoutines.flatMap((entry) => entry.teacherIds));
   teacherIds.add(teacherId);
@@ -217,15 +213,9 @@ function classTeacherDisplayState(state: SchoolState, teacherId?: string | null)
 
   return {
     ...state,
-    students: classStudents.map((student) => student.classNumber === homeClass ? student : ({
-      ...student,
-      dateOfBirth: "",
-      parentNames: "",
-      guardianName: "",
-      guardianPhone: "",
-      address: undefined,
-      notes: undefined,
-    })),
+    // Full student information is visible in every class. Edit permissions
+    // remain restricted by canEditStudentDetails and the server mutations.
+    students: state.students,
     teachers: state.teachers
       .filter((item) => teacherIds.has(item.id))
       .map((item) => ({ ...item, loginEmail: undefined, accessRole: undefined, notes: undefined })),
