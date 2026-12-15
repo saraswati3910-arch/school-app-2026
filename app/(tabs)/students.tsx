@@ -189,8 +189,10 @@ function StudentRow({ student, onPress, onEdit, editable, hidePrivateDetails, se
       </View>
       <View style={styles.studentCopy}>
         <Text style={schoolStyles.itemTitle}>{student.fullName}</Text>
-        {!hidePrivateDetails ? <Text style={schoolStyles.itemSubtitle}>Guardian: {student.guardianName || "Not added"}</Text> : <Text style={schoolStyles.itemSubtitle}>Student name and class only</Text>}
-        {!hidePrivateDetails ? <Text style={styles.secondaryDetail}>DOB: {student.dateOfBirth || "Not added"} · {student.guardianPhone || "No phone"}</Text> : null}
+        {!hidePrivateDetails ? <Text style={schoolStyles.itemSubtitle}>Parents: {student.parentNames || "Not added"}</Text> : <Text style={schoolStyles.itemSubtitle}>Student name and class only</Text>}
+        {!hidePrivateDetails ? <Text style={styles.secondaryDetail}>Guardian: {student.guardianName || "Not added"} · {student.guardianPhone || "No phone"}</Text> : null}
+        {!hidePrivateDetails ? <Text style={styles.secondaryDetail}>DOB: {student.dateOfBirth || "Not added"} · Address: {student.address || "Not added"}</Text> : null}
+        {!hidePrivateDetails && student.notes ? <Text style={styles.secondaryDetail}>Notes: {student.notes}</Text> : null}
       </View>
       <View style={[schoolStyles.tag, schoolStyles.blueTag]}><Text style={[schoolStyles.tagText, schoolStyles.blueTagText]}>{getClassLabel(student.classNumber)}</Text></View>
       {editable ? <Pressable accessibilityLabel={`Edit ${student.fullName}`} hitSlop={8} onPress={onEdit} style={({ pressed }) => [styles.editButton, pressed && styles.rowPressed]}>
