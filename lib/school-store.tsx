@@ -60,6 +60,19 @@ type StudentInput = Omit<Student, "id" | "createdAt" | "updatedAt">;
 type StudentBulkPatch = Partial<Pick<Student, "dateOfBirth" | "parentNames" | "guardianName" | "guardianPhone" | "address" | "notes">>;
 type TeacherInput = Omit<Teacher, "id" | "createdAt" | "updatedAt">;
 type ProxyAssignmentInput = Omit<ProxyAssignment, "id" | "createdAt" | "updatedAt">;
+type ProxyBatchInput = {
+  date: string;
+  term: string;
+  day: RoutineDay;
+  absentTeacherId: string;
+  assignments: Array<{
+    classNumber: SchoolClass;
+    period: string;
+    coverTeacherId: string;
+    coverTeacherName?: string;
+    manualOverride: boolean;
+  }>;
+};
 type RoutineEntryInput = Omit<RoutineEntry, "id" | "createdAt" | "updatedAt">;
 type ExamSubjectInput = Omit<ExamSubject, "id" | "createdAt" | "updatedAt">;
 type ContinuousAssessmentInput = Omit<ContinuousAssessmentRecord, "id" | "createdAt" | "updatedAt">;
@@ -83,6 +96,8 @@ type SchoolDataContextValue = {
   deleteRoutineEntry: (id: string) => void;
   addProxyAssignment: (input: ProxyAssignmentInput) => void;
   deleteProxyAssignment: (id: string) => void;
+  saveProxyAssignments: (input: ProxyBatchInput) => Promise<number>;
+  removeProxyAssignmentSecure: (id: string) => Promise<void>;
   recordActivity: (entry: Pick<ActivityEntry, "category" | "message">) => void;
   addExamSubject: (input: ExamSubjectInput) => void;
   updateExamSubject: (id: string, input: ExamSubjectInput) => void;
@@ -104,6 +119,7 @@ type SchoolDataContextValue = {
   access: {
     role: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian" | "local" | "unassigned";
     teacherName?: string;
+    teacherId?: string;
     homeClass?: SchoolClass;
     email?: string;
     workspaceKey?: string;
@@ -324,6 +340,8 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
   const assignSchoolAccess = trpc.schoolAccess.assignTeacher.useMutation();
   const removeSchoolAccess = trpc.schoolAccess.removeTeacher.useMutation();
   const schoolAttendanceSave = trpc.schoolAttendance.save.useMutation();
+  const schoolProxySaveBatch = trpc.schoolProxy.saveBatch.useMutation();
+  const schoolProxyRemove = trpc.schoolProxy.remove.useMutation();
   const schoolStudentCreate = trpc.schoolStudents.create.useMutation();
   const schoolStudentUpdate = trpc.schoolStudents.updateDetails.useMutation();
   const schoolStudentArchive = trpc.schoolStudents.archive.useMutation();
@@ -964,6 +982,67 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
             syncTombstones: appendTombstones(previous, [{ entityType: "routine", recordId: id, deletedAt }]),
           };
         }),
+      saveProxyAssignments: async (input) => {
+        if (isAuthenticated) {
+          const result = await schoolProxySaveBatch.mutateAsync(input);
+          const confirmed = parseSchoolState(result.state);
+          stateRef.current = confirmed;
+          setState(confirmed);
+          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(confirmed));
+          return result.savedCount;
+        }
+        commit((previous) => {
+          const timestamp = now();
+          const proxyAssignments = [...previous.proxyAssignments];
+          for (const item of input.assignments) {
+            const existingIndex = proxyAssignments.findIndex((assignment) =>
+              assignment.date === input.date && assignment.classNumber === item.classNumber && assignment.period === item.period,
+            );
+            const existing = existingIndex >= 0 ? proxyAssignments[existingIndex] : undefined;
+            const nextAssignment: ProxyAssignment = {
+              ...item,
+              id: existing?.id ?? makeId("proxy"),
+              date: input.date,
+              absentTeacherId: input.absentTeacherId,
+              routineTerm: input.term,
+              routineDay: input.day,
+              createdAt: existing?.createdAt ?? timestamp,
+              updatedAt: timestamp,
+            };
+            if (existingIndex >= 0) proxyAssignments[existingIndex] = nextAssignment;
+            else proxyAssignments.push(nextAssignment);
+          }
+          return {
+            ...previous,
+            proxyAssignments,
+            activityEntries: appendActivity(previous, {
+              category: "proxy",
+              message: `Saved ${input.assignments.length} proxy period(s) for ${input.absentTeacherId} on ${input.date}.`,
+              actorEmail: user?.email ?? undefined,
+            }),
+          };
+        });
+        return input.assignments.length;
+      },
+      removeProxyAssignmentSecure: async (id) => {
+        if (isAuthenticated) {
+          const result = await schoolProxyRemove.mutateAsync({ assignmentId: id });
+          const confirmed = parseSchoolState(result.state);
+          stateRef.current = confirmed;
+          setState(confirmed);
+          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(confirmed));
+          return;
+        }
+        commit((previous) => ({
+          ...previous,
+          proxyAssignments: previous.proxyAssignments.filter((assignment) => assignment.id !== id),
+          activityEntries: appendActivity(previous, {
+            category: "proxy",
+            message: `Removed proxy assignment ${id}.`,
+            actorEmail: user?.email ?? undefined,
+          }),
+        }));
+      },
       addProxyAssignment: (input) =>
         commit((previous) => {
           const timestamp = now();
@@ -1229,7 +1308,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         if (!isAdministrator || !email) return;
         await removeSchoolAccess.mutateAsync({ email });
       },
-      access: { email: schoolAccessQuery.data?.email ?? user?.email ?? undefined, teacherName: state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.fullName, homeClass: state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.homeClass, workspaceKey: schoolAccessQuery.data?.workspaceKey, pushStatus, registerPushNotifications, role: accessRole, sharedGuest: isSharedGuest, isAdministrator, canManageSchool, canRecordAttendance, canEditStudentDetails, canEditMarks: (classNumber, term, subjectId) => canManageSchool || canTeacherEditMarks(state.marksPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subjectId), canEditAssessment: (classNumber, term, subject) => canManageSchool || canTeacherEditAssessment(state.assessmentPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subject) },
+      access: { email: schoolAccessQuery.data?.email ?? user?.email ?? undefined, teacherId: schoolAccessQuery.data?.teacherId ?? undefined, teacherName: state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.fullName, homeClass: state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.homeClass, workspaceKey: schoolAccessQuery.data?.workspaceKey, pushStatus, registerPushNotifications, role: accessRole, sharedGuest: isSharedGuest, isAdministrator, canManageSchool, canRecordAttendance, canEditStudentDetails, canEditMarks: (classNumber, term, subjectId) => canManageSchool || canTeacherEditMarks(state.marksPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subjectId), canEditAssessment: (classNumber, term, subject) => canManageSchool || canTeacherEditAssessment(state.assessmentPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subject) },
       notices: {
         items: notices,
         unreadCount: unreadNoticeIds.filter((id) => notices.some((notice) => notice.id === id)).length,
@@ -1272,7 +1351,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         syncNow,
       },
     }),
-    [accessRole, assignSchoolAccess, authLoading, canEditStudentDetails, canManageSchool, canRecordAttendance, commit, displayState, isAdministrator, isAuthenticated, isLoading, isSharedGuest, isSyncing, notices, pushStatus, registerPushNotifications, removeSchoolAccess, schoolAccessQuery.data?.email, schoolAccessQuery.data?.teacherId ?? undefined, schoolAccessQuery.data?.workspaceKey, schoolAttendanceSave, schoolMarksSave, schoolStudentArchive, schoolStudentBulkUpdate, schoolStudentCreate, schoolStudentUpdate, state, syncError, syncNow, unreadNoticeIds, user?.email, user?.name, workspaceIdentity, workspaceIdentityUpdate],
+    [accessRole, assignSchoolAccess, authLoading, canEditStudentDetails, canManageSchool, canRecordAttendance, commit, displayState, isAdministrator, isAuthenticated, isLoading, isSharedGuest, isSyncing, notices, pushStatus, registerPushNotifications, removeSchoolAccess, schoolAccessQuery.data?.email, schoolAccessQuery.data?.teacherId ?? undefined, schoolAccessQuery.data?.workspaceKey, schoolAttendanceSave, schoolMarksSave, schoolProxySaveBatch, schoolProxyRemove, schoolStudentArchive, schoolStudentBulkUpdate, schoolStudentCreate, schoolStudentUpdate, state, syncError, syncNow, unreadNoticeIds, user?.email, user?.name, workspaceIdentity, workspaceIdentityUpdate],
   );
 
   return <SchoolDataContext.Provider value={value}>{children}</SchoolDataContext.Provider>;
