@@ -69,10 +69,10 @@ type SchoolDataContextValue = {
   schoolIdentity: SchoolIdentity;
   updateSchoolIdentity: (input: SchoolIdentity) => void;
   isLoading: boolean;
-  addStudent: (input: StudentInput) => void;
+  addStudent: (input: StudentInput) => Promise<void>;
   updateStudent: (id: string, input: StudentInput) => void;
   bulkUpdateStudents: (ids: string[], patch: StudentBulkPatch) => void;
-  deleteStudent: (id: string) => void;
+  deleteStudent: (id: string) => Promise<void>;
   addTeacher: (input: TeacherInput) => Teacher;
   updateTeacher: (id: string, input: TeacherInput) => Teacher;
   deleteTeacher: (id: string) => void;
@@ -220,7 +220,9 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
   const assignSchoolAccess = trpc.schoolAccess.assignTeacher.useMutation();
   const removeSchoolAccess = trpc.schoolAccess.removeTeacher.useMutation();
   const schoolAttendanceSave = trpc.schoolAttendance.save.useMutation();
+  const schoolStudentCreate = trpc.schoolStudents.create.useMutation();
   const schoolStudentUpdate = trpc.schoolStudents.updateDetails.useMutation();
+  const schoolStudentArchive = trpc.schoolStudents.archive.useMutation();
   const schoolStudentBulkUpdate = trpc.schoolStudents.bulkUpdateDetails.useMutation();
   const schoolMarksSave = trpc.schoolMarks.save.useMutation();
   const schoolAssessmentSave = trpc.schoolAssessment.save.useMutation();
@@ -475,13 +477,16 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
   const canRecordAttendance = useCallback(
     (classNumber: SchoolClass, term: string, day: RoutineDay) => {
       if (!isAuthenticated || isAdministrator) return true;
-      if (accessRole !== "attendance_teacher" && accessRole !== "attendance_class_teacher" || !schoolAccessQuery.data?.teacherId) return false;
+      if (accessRole === "attendance_class_teacher") {
+        return state.teachers.some((teacher) => teacher.id === schoolAccessQuery.data?.teacherId && teacher.homeClass === classNumber);
+      }
+      if (accessRole !== "attendance_teacher" || !schoolAccessQuery.data?.teacherId) return false;
       const entry = state.routineEntries.find(
         (item) => item.classNumber === classNumber && item.period === "1" && item.term === term && (item.day === day || item.day === "All days"),
       );
       return Boolean(entry?.teacherIds.includes(schoolAccessQuery.data.teacherId));
     },
-    [accessRole, isAdministrator, isAuthenticated, schoolAccessQuery.data?.teacherId, state.routineEntries],
+    [accessRole, isAdministrator, isAuthenticated, schoolAccessQuery.data?.teacherId, state.routineEntries, state.teachers],
   );
   const canEditStudentDetails = useCallback(
     (classNumber: SchoolClass) => {
@@ -560,19 +565,24 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         if (isAuthenticated) void workspaceIdentityUpdate.mutateAsync({ schoolName: name, address, logoUrl }).catch(() => undefined);
       },
       isLoading,
-      addStudent: (input) =>
+      addStudent: async (input) => {
+        if (isAuthenticated) {
+          const result = await schoolStudentCreate.mutateAsync(input);
+          const confirmed = parseSchoolState(result.state);
+          stateRef.current = confirmed;
+          setState(confirmed);
+          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(confirmed));
+          return;
+        }
         commit((previous) => {
           const timestamp = now();
           return {
             ...previous,
             students: [...previous.students, { ...input, id: makeId("student"), createdAt: timestamp, updatedAt: timestamp }],
-            activityEntries: appendActivity(previous, {
-              category: "student",
-              message: `Added student ${input.fullName} in Class ${input.classNumber}.`,
-              actorEmail: user?.email ?? undefined,
-            }),
+            activityEntries: appendActivity(previous, { category: "student", message: `Added student ${input.fullName} in Class ${input.classNumber}.`, actorEmail: user?.email ?? undefined }),
           };
-        }),
+        });
+      },
       updateStudent: (id, input) => {
         commit((previous) => ({
           ...previous,
@@ -619,19 +629,17 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
           }).catch(() => setSyncError("The bulk student update could not be synchronized to the shared workspace."));
         }
       },
-      deleteStudent: (id) =>
-        commit((previous) => {
-          const deletedAt = now();
-          return {
-            ...previous,
-            students: previous.students.filter((student) => student.id !== id),
-            attendanceRecords: previous.attendanceRecords.map((record) => {
-              const { [id]: removedMark, ...marks } = record.marks;
-              return removedMark ? { ...record, marks, updatedAt: deletedAt } : record;
-            }),
-            syncTombstones: appendTombstones(previous, [{ entityType: "student", recordId: id, deletedAt }]),
-          };
-        }),
+      deleteStudent: async (id) => {
+        if (isAuthenticated) {
+          const result = await schoolStudentArchive.mutateAsync({ studentId: id });
+          const confirmed = parseSchoolState(result.state);
+          stateRef.current = confirmed;
+          setState(confirmed);
+          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(confirmed));
+          return;
+        }
+        commit((previous) => ({ ...previous, students: previous.students.map((student) => student.id === id ? { ...student, isActive: false, updatedAt: now() } : student) }));
+      },
       addTeacher: (input) => {
         const timestamp = now();
         const teacher = { ...input, id: makeId("teacher"), createdAt: timestamp, updatedAt: timestamp };
@@ -1080,7 +1088,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         syncNow,
       },
     }),
-    [accessRole, assignSchoolAccess, authLoading, canEditStudentDetails, canManageSchool, canRecordAttendance, commit, displayState, isAdministrator, isAuthenticated, isLoading, isSharedGuest, isSyncing, notices, pushStatus, registerPushNotifications, removeSchoolAccess, schoolAccessQuery.data?.email, schoolAccessQuery.data?.teacherId ?? undefined, schoolAccessQuery.data?.workspaceKey, schoolAttendanceSave, schoolMarksSave, schoolStudentBulkUpdate, schoolStudentUpdate, state, syncError, syncNow, unreadNoticeIds, user?.email, user?.name, workspaceIdentity, workspaceIdentityUpdate],
+    [accessRole, assignSchoolAccess, authLoading, canEditStudentDetails, canManageSchool, canRecordAttendance, commit, displayState, isAdministrator, isAuthenticated, isLoading, isSharedGuest, isSyncing, notices, pushStatus, registerPushNotifications, removeSchoolAccess, schoolAccessQuery.data?.email, schoolAccessQuery.data?.teacherId ?? undefined, schoolAccessQuery.data?.workspaceKey, schoolAttendanceSave, schoolMarksSave, schoolStudentArchive, schoolStudentBulkUpdate, schoolStudentCreate, schoolStudentUpdate, state, syncError, syncNow, unreadNoticeIds, user?.email, user?.name, workspaceIdentity, workspaceIdentityUpdate],
   );
 
   return <SchoolDataContext.Provider value={value}>{children}</SchoolDataContext.Provider>;

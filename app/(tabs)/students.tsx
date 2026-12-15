@@ -17,6 +17,8 @@ const CLASS_FORM_OPTIONS = CLASS_NUMBERS.map((classNumber) => ({ label: getClass
 export default function StudentsScreen() {
   const router = useRouter();
   const { access, schoolIdentity, state, isLoading, addStudent, updateStudent, bulkUpdateStudents } = useSchoolData();
+  const canManageHomeClass = Boolean(access.homeClass && (access.role === "class_teacher" || access.role === "attendance_class_teacher") && access.canEditStudentDetails(access.homeClass));
+  const canAddStudents = access.canManageSchool || canManageHomeClass;
   const [classFilter, setClassFilter] = useState<SchoolClass | "all">("all");
   const [query, setQuery] = useState("");
   const [formVisible, setFormVisible] = useState(false);
@@ -27,6 +29,7 @@ export default function StudentsScreen() {
   const filteredStudents = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return state.students
+      .filter((student) => student.isActive !== false)
       .filter((student) => classFilter === "all" || student.classNumber === classFilter)
       .filter((student) => !normalizedQuery || `${student.fullName} ${access.sharedGuest ? "" : `${student.guardianName} ${student.guardianPhone}`}`.toLowerCase().includes(normalizedQuery))
       .sort((left, right) => left.fullName.localeCompare(right.fullName));
@@ -74,7 +77,7 @@ export default function StudentsScreen() {
   };
 
   const openNew = () => {
-    if (!access.canManageSchool) return;
+    if (!canAddStudents) return;
     setSelectedStudent(undefined);
     setFormVisible(true);
   };
@@ -124,7 +127,7 @@ export default function StudentsScreen() {
                   <Text style={schoolStyles.pageTitle}>Students</Text>
                   <Text style={schoolStyles.pageSubtitle}>Family contacts for classes 1–10.</Text>
                 </View>
-                {access.canManageSchool ? <View style={styles.headerActions}><AppButton compact icon="person-add" label="Add" onPress={openNew} /><AppButton compact icon="upload-file" label="Import Excel" onPress={() => { void importStudents(); }} variant="outline" /></View> : null}
+                {canAddStudents ? <View style={styles.headerActions}><AppButton compact icon="person-add" label="Add" onPress={openNew} />{access.canManageSchool ? <AppButton compact icon="upload-file" label="Import Excel" onPress={() => { void importStudents(); }} variant="outline" /> : null}</View> : null}
               </View>
               <View style={styles.searchBox}>
                 <MaterialIcons color="#62738C" name="search" size={20} />
@@ -230,7 +233,8 @@ function BulkStudentEditModal({ ids, visible, onClose, onSaved, updateStudents }
 
 function StudentForm({ student, visible, onClose }: { student?: Student; visible: boolean; onClose: () => void }) {
   const { access, addStudent, deleteStudent, state, updateStudent } = useSchoolData();
-  const classTeacherEdit = Boolean(student && (access.role === "class_teacher" || access.role === "attendance_class_teacher") && access.canEditStudentDetails(student.classNumber));
+  const isClassTeacher = access.role === "class_teacher" || access.role === "attendance_class_teacher";
+  const classTeacherEdit = Boolean(isClassTeacher && access.homeClass && access.canEditStudentDetails(access.homeClass) && (!student || student.classNumber === access.homeClass));
   const [fullName, setFullName] = useState("");
   const [classNumber, setClassNumber] = useState<SchoolClass>(1);
   const [dateOfBirth, setDateOfBirth] = useState("");
@@ -242,14 +246,14 @@ function StudentForm({ student, visible, onClose }: { student?: Student; visible
 
   useEffect(() => {
     setFullName(student?.fullName ?? "");
-    setClassNumber(student?.classNumber ?? 1);
+    setClassNumber(student?.classNumber ?? access.homeClass ?? 1);
     setDateOfBirth(student?.dateOfBirth ?? "");
     setParentNames(student?.parentNames ?? "");
     setGuardianName(student?.guardianName ?? "");
     setGuardianPhone(student?.guardianPhone ?? "");
     setAddress(student?.address ?? "");
     setNotes(student?.notes ?? "");
-  }, [student, visible]);
+  }, [access.homeClass, student, visible]);
 
   const saveStudent = () => {
     if (!fullName.trim() || !dateOfBirth.trim() || !parentNames.trim() || !guardianName.trim() || !guardianPhone.trim()) {
@@ -262,9 +266,15 @@ function StudentForm({ student, visible, onClose }: { student?: Student; visible
     }
     const input = { fullName: fullName.trim(), classNumber, dateOfBirth: dateOfBirth.trim(), parentNames: parentNames.trim(), guardianName: guardianName.trim(), guardianPhone: guardianPhone.trim(), address: address.trim() || undefined, notes: notes.trim() || undefined };
     const save = () => {
-      if (student) updateStudent(student.id, input);
-      else addStudent(input);
-      onClose();
+      void (async () => {
+        try {
+          if (student) updateStudent(student.id, input);
+          else await addStudent(input);
+          onClose();
+        } catch (error) {
+          Alert.alert("Student could not be saved", error instanceof Error ? error.message : "Please try again.");
+        }
+      })();
     };
     const possibleDuplicates = findPotentialStudentDuplicates(state.students, input, student?.id);
     if (possibleDuplicates.length) {
@@ -280,9 +290,9 @@ function StudentForm({ student, visible, onClose }: { student?: Student; visible
 
   const removeStudent = () => {
     if (!student) return;
-    Alert.alert("Remove student?", `${student.fullName} and their saved attendance marks will be removed from this device.`, [
+    Alert.alert("Remove student from active register?", `${student.fullName} will be archived and hidden from current attendance and exam lists. Historical marks and attendance records will be preserved.`, [
       { text: "Cancel", style: "cancel" },
-      { text: "Remove", style: "destructive", onPress: () => { deleteStudent(student.id); onClose(); } },
+      { text: "Archive", style: "destructive", onPress: () => { void deleteStudent(student.id).then(onClose).catch((error) => Alert.alert("Could not remove student", error instanceof Error ? error.message : "Please try again.")); } },
     ]);
   };
 
@@ -290,7 +300,7 @@ function StudentForm({ student, visible, onClose }: { student?: Student; visible
     <AppModal onClose={onClose} title={student ? "Edit student" : "Add student"} visible={visible}>
       <ScrollView contentContainerStyle={schoolStyles.formContent} keyboardShouldPersistTaps="handled" style={schoolStyles.formScroll}>
         <Field label="Student name" onChangeText={setFullName} placeholder="Full name" value={fullName} />
-        {classTeacherEdit ? <Text style={styles.lockedClass}>Assigned home class: {getClassLabel(classNumber)}</Text> : <PillSelector items={CLASS_FORM_OPTIONS} label="Class" onChange={setClassNumber} value={classNumber} />}
+        {classTeacherEdit ? <Text style={styles.lockedClass}>Assigned home class: {getClassLabel(access.homeClass ?? classNumber)}</Text> : <PillSelector items={CLASS_FORM_OPTIONS} label="Class" onChange={setClassNumber} value={classNumber} />}
         <Field autoCapitalize="none" label="Date of birth (B.S.)" onChangeText={setDateOfBirth} placeholder="YYYY-MM-DD (B.S.)" value={dateOfBirth} />
         <Field label="Parent names" onChangeText={setParentNames} placeholder="Names of parent(s)" value={parentNames} />
         <Field label="Guardian name" onChangeText={setGuardianName} placeholder="Primary guardian" value={guardianName} />
@@ -299,7 +309,7 @@ function StudentForm({ student, visible, onClose }: { student?: Student; visible
         <Field label="Notes (optional)" multiline onChangeText={setNotes} placeholder="Medical or contact note" value={notes} />
         <View style={schoolStyles.formActions}>
           <AppButton icon="save" label={student ? "Save changes" : "Add student"} onPress={saveStudent} />
-          {student && !classTeacherEdit ? <AppButton label="Remove student" onPress={removeStudent} variant="danger" /> : null}
+          {student && (access.canManageSchool || classTeacherEdit) ? <AppButton label="Remove student" onPress={removeStudent} variant="danger" /> : null}
         </View>
       </ScrollView>
     </AppModal>

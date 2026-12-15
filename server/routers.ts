@@ -404,7 +404,15 @@ function assertFirstPeriodAttendanceAccess(
   day: z.infer<typeof routineDay>,
 ) {
   if (access.member.role === "admin") return;
-  if (access.member.role !== "attendance_teacher" && access.member.role !== "attendance_class_teacher" || !access.member.teacherId) {
+  if (!access.member.teacherId) throw new TRPCError({ code: "FORBIDDEN", message: "This account has view-only access." });
+  if (access.member.role === "attendance_class_teacher") {
+    const teacher = state.teachers.find((item) => item.id === access.member.teacherId);
+    if (!teacher?.homeClass || teacher.homeClass !== classNumber) {
+      throw new TRPCError({ code: "FORBIDDEN", message: "Class teachers may record attendance only for their assigned home class." });
+    }
+    return;
+  }
+  if (access.member.role !== "attendance_teacher") {
     throw new TRPCError({ code: "FORBIDDEN", message: "This account has view-only access." });
   }
   const firstPeriod = getRoutineEntry(
@@ -763,6 +771,43 @@ export const appRouter = router({
     }),
   }),
   schoolStudents: router({
+    create: protectedProcedure
+      .input(student.omit({ id: true, createdAt: true, updatedAt: true }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        if (access.member.role !== "admin") {
+          const teacher = existingState.teachers.find((item) => item.id === access.member.teacherId);
+          if ((access.member.role !== "class_teacher" && access.member.role !== "attendance_class_teacher") || !teacher?.homeClass || teacher.homeClass !== input.classNumber) {
+            throw new TRPCError({ code: "FORBIDDEN", message: "You may add students only to your assigned home class." });
+          }
+        }
+        const duplicate = existingState.students.some((item) => item.isActive !== false && item.classNumber === input.classNumber && item.fullName.trim().toLowerCase() === input.fullName.trim().toLowerCase() && (item.dateOfBirth === input.dateOfBirth || (input.guardianPhone && item.guardianPhone === input.guardianPhone)));
+        if (duplicate) throw new TRPCError({ code: "CONFLICT", message: "A similar active student already exists in this class. Check the register before adding again." });
+        const timestamp = new Date().toISOString();
+        const nextStudent = { ...input, id: `student-${crypto.randomUUID()}`, createdAt: timestamp, updatedAt: timestamp, isActive: true };
+        const nextState = { ...existingState, students: [...existingState.students, nextStudent] };
+        const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        return { student: nextStudent, state: schoolState.parse(parseJson(stored.stateJson, {})), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
+      }),
+    archive: protectedProcedure
+      .input(z.object({ studentId: z.string().min(1).max(96) }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        const existingStudent = existingState.students.find((item) => item.id === input.studentId);
+        if (!existingStudent) throw new TRPCError({ code: "NOT_FOUND", message: "The student was not found in this school." });
+        if (access.member.role !== "admin") {
+          const teacher = existingState.teachers.find((item) => item.id === access.member.teacherId);
+          if ((access.member.role !== "class_teacher" && access.member.role !== "attendance_class_teacher") || !teacher?.homeClass || teacher.homeClass !== existingStudent.classNumber) {
+            throw new TRPCError({ code: "FORBIDDEN", message: "You may remove students only from your assigned home class." });
+          }
+        }
+        const timestamp = new Date().toISOString();
+        const nextState = { ...existingState, students: existingState.students.map((item) => item.id === input.studentId ? { ...item, isActive: false, updatedAt: timestamp } : item) };
+        const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        return { state: schoolState.parse(parseJson(stored.stateJson, {})), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
+      }),
     updateDetails: protectedProcedure
       .input(z.object({ studentId: z.string().min(1).max(96), patch: studentDetailsPatch }))
       .mutation(async ({ ctx, input }) => {

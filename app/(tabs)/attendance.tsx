@@ -22,7 +22,8 @@ export default function AttendanceScreen() {
   const { access, schoolIdentity, state, saveAttendance, cloudSync } = useSchoolData();
   const router = useRouter();
   const params = useLocalSearchParams<{ classNumber?: string }>();
-  const [classNumber, setClassNumber] = useState<SchoolClass>(1);
+  const [classNumber, setClassNumber] = useState<SchoolClass>(access.role === "attendance_class_teacher" && access.homeClass ? access.homeClass : 1);
+  const classOptions = access.role === "attendance_class_teacher" && access.homeClass ? [{ label: getClassLabel(access.homeClass), value: access.homeClass }] : CLASS_OPTIONS;
   const [date, setDate] = useState(getTodayKey());
   const [term, setTerm] = useState("Term 1");
   const [day, setDay] = useState<RoutineDay>("All days");
@@ -40,10 +41,12 @@ export default function AttendanceScreen() {
 
   useEffect(() => {
     const requestedClass = Number(params.classNumber);
-    if (CLASS_NUMBERS.includes(requestedClass as SchoolClass)) {
+    if (access.role === "attendance_class_teacher" && access.homeClass) {
+      setClassNumber(access.homeClass);
+    } else if (CLASS_NUMBERS.includes(requestedClass as SchoolClass)) {
       setClassNumber(requestedClass as SchoolClass);
     }
-  }, [params.classNumber]);
+  }, [access.homeClass, access.role, params.classNumber]);
 
   useEffect(() => {
     const previousRecord = getAttendanceRecord(state.attendanceRecords, classNumber, date);
@@ -136,12 +139,12 @@ export default function AttendanceScreen() {
                 <Text style={schoolStyles.pageTitle}>Attendance</Text>
                 <Text style={schoolStyles.pageSubtitle}>Record regular attendance by class.</Text>
               </View>
-              <PillSelector items={CLASS_OPTIONS} label="Class" onChange={setClassNumber} value={classNumber} />
+              <PillSelector items={classOptions} label="Class" onChange={setClassNumber} value={classNumber} />
               <Field autoCapitalize="none" label="Attendance date (B.S.)" onChangeText={setDate} placeholder="YYYY-MM-DD (B.S.)" value={date} />
               <PillSelector items={terms.map((item) => ({ label: item, value: item }))} label="Routine term" onChange={setTerm} value={term} />
               <PillSelector items={ROUTINE_DAYS.map((item) => ({ label: item, value: item }))} label="Routine day" onChange={setDay} value={day} />
               <View style={styles.routineTeachers}><Text style={styles.routineTeachersTitle}>Teachers scheduled from this routine</Text><Text style={styles.routineTeachersText}>{scheduledTeachers.length ? scheduledTeachers.join(" · ") : "No teachers are recorded for this class, term, and day."}</Text></View>
-              {!canEditAttendance ? <View style={styles.accessNotice}><Text style={styles.accessNoticeTitle}>{access.role === "viewer" ? "Viewer access: attendance is read-only" : "First-period permission required"}</Text><Text style={styles.accessNoticeText}>{access.role === "attendance_teacher" || access.role === "attendance_class_teacher" ? "Select the term, day, and class where your linked teacher profile is assigned to Period 1." : "Only the administrator or an assigned attendance teacher may record attendance."}</Text></View> : null}
+              {!canEditAttendance ? <View style={styles.accessNotice}><Text style={styles.accessNoticeTitle}>{access.role === "viewer" ? "Viewer access: attendance is read-only" : access.role === "attendance_class_teacher" ? "Home-class attendance access required" : "First-period permission required"}</Text><Text style={styles.accessNoticeText}>{access.role === "attendance_class_teacher" ? "Attendance + Class Teacher accounts can record attendance only for their assigned home class." : access.role === "attendance_teacher" ? "Attendance teachers may record attendance only for their assigned first-period routine class." : "Only the administrator or an assigned attendance teacher may record attendance."}</Text></View> : null}
               <View style={[styles.syncCard, cloudSync.status === "error" && styles.syncCardError]}>
                 <View style={styles.syncCopy}>
                   <Text style={styles.syncTitle}>{cloudSync.status === "sign-in" ? "Cloud sync is off" : cloudSync.status === "synced" ? "Cloud attendance sync" : "Cloud sync"}</Text>
