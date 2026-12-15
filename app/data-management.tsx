@@ -99,7 +99,7 @@ export default function DataManagementScreen() {
             </View>
             <View style={schoolStyles.card}>
               <Text style={styles.cardTitle}>Cloud backup</Text>
-              <Text style={styles.cardText}>Save an encrypted-by-access-control snapshot in the school database. A safety snapshot is also created automatically before the first register write after 24 hours, when existing school records are present.</Text>
+              <Text style={styles.cardText}>Save a private snapshot in the school database. Only school administrators can list or restore it. A safety snapshot is also created automatically before the first register write after 24 hours, when existing school records are present.</Text>
               <AppButton icon="cloud-upload" label={createCloudBackup.isPending ? "Saving cloud backup…" : "Create cloud backup now"} onPress={() => void makeCloudBackup()} />
               <Text style={styles.listTitle}>Recent Cloud backups</Text>
               {(backups.data ?? []).length === 0 ? <Text style={styles.cardText}>No Cloud backups are recorded yet.</Text> : (backups.data ?? []).map((item) => (
