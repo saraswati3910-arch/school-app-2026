@@ -30,6 +30,7 @@ export type ContinuousAssessmentRecord = {
   lesson?: string;
   area: string;
   indicator: string;
+  assessmentMethod?: string;
   rating: AssessmentRating;
   phase: AssessmentPhase;
   assessedDate: string;
@@ -44,7 +45,7 @@ export const ASSESSMENT_RATING_LABELS: Record<AssessmentRating, string> = {
   3: "Proficient · अपेक्षित उपलब्धि",
   4: "Advanced · उच्च उपलब्धि",
 };
-export const ASSESSMENT_AREAS_1_3 = ["नेपाली भाषा", "गणित", "English", "हाम्रो सेरोफेरो"] as const;
+export const ASSESSMENT_AREAS_1_3 = ["नेपाली भाषा", "गणित", "English", "हाम्रो सेरोफेरो", "मातृभाषा/स्थानीय विषय"] as const;
 export const ASSESSMENT_AREAS_4_5 = ["नेपाली", "English", "गणित", "विज्ञान तथा प्रविधि", "सामाजिक अध्ययन", "स्वास्थ्य/शारीरिक/सिर्जनात्मक"] as const;
 export const ASSESSMENT_INDICATORS_1_3 = ["कक्षा सहभागिता र व्यवहार", "मौखिक/श्रवण कार्य", "लिखित कार्य", "पठन/अभिव्यक्ति", "परियोजना/सिर्जनात्मक कार्य"] as const;
 export const ASSESSMENT_INDICATORS_4_5 = ["कक्षाकार्य र सहभागिता", "मौखिक तथा लिखित कार्य", "कार्यसम्पादन/प्रस्तुति", "परियोजना/प्रयोगात्मक कार्य", "स्व/सहपाठी/अभिभावक प्रतिक्रिया"] as const;
