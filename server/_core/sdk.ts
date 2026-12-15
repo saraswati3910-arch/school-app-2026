@@ -32,12 +32,8 @@ const GET_USER_INFO_WITH_JWT_PATH = `/webdev.v1.WebDevAuthPublicService/GetUserI
 
 class OAuthService {
   constructor(private client: ReturnType<typeof axios.create>) {
-    console.log("[OAuth] Initialized with baseURL:", ENV.oAuthServerUrl);
-    if (!ENV.oAuthServerUrl) {
-      console.error(
-        "[OAuth] ERROR: OAUTH_SERVER_URL is not configured! Set OAUTH_SERVER_URL environment variable.",
-      );
-    }
+    // Active school sign-in uses Google OAuth. The legacy Manus OAuth provider is optional.
+    if (ENV.oAuthServerUrl) console.log("[OAuth] Legacy Manus OAuth provider configured.");
   }
 
   private decodeState(state: string): string {
@@ -114,6 +110,7 @@ class SDKServer {
    * const userInfo = await sdk.getUserInfo(tokenResponse.accessToken);
    */
   async getUserInfo(accessToken: string): Promise<GetUserInfoResponse> {
+    if (!ENV.oAuthServerUrl) throw new Error("Legacy Manus OAuth is not configured; use Google sign-in.");
     const data = await this.oauthService.getUserInfoByToken({
       accessToken,
     } as ExchangeTokenResponse);
@@ -212,6 +209,7 @@ class SDKServer {
   }
 
   async getUserInfoWithJwt(jwtToken: string): Promise<GetUserInfoWithJwtResponse> {
+    if (!ENV.oAuthServerUrl) throw new Error("Legacy Manus OAuth is not configured; use Google sign-in.");
     const payload: GetUserInfoWithJwtRequest = {
       jwtToken,
       projectId: ENV.appId,

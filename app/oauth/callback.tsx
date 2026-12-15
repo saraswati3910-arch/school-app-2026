@@ -3,7 +3,7 @@ import * as Api from "@/lib/_core/api";
 import * as Auth from "@/lib/_core/auth";
 import * as Linking from "expo-linking";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -16,6 +16,7 @@ export default function OAuthCallback() {
     sessionToken?: string;
     user?: string;
   }>();
+  const handledMobileCode = useRef<string | null>(null);
   const [status, setStatus] = useState<"processing" | "success" | "error">("processing");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -30,6 +31,26 @@ export default function OAuthCallback() {
         user: params.user ? "present" : "missing",
       });
       try {
+        // Exchange the short-lived, one-time native Google OAuth code over HTTPS.
+        if (params.code && !params.state) {
+          if (handledMobileCode.current === params.code) return;
+          handledMobileCode.current = params.code;
+          const result = await Api.exchangeGoogleMobileCode(params.code);
+          if (!result.sessionToken || !result.user) throw new Error("Google login did not return a valid school session.");
+          await Auth.setSessionToken(result.sessionToken);
+          await Auth.setUserInfo({
+            id: result.user.id,
+            openId: result.user.openId,
+            name: result.user.name,
+            email: result.user.email,
+            loginMethod: result.user.loginMethod,
+            lastSignedIn: new Date(result.user.lastSignedIn || Date.now()),
+          });
+          setStatus("success");
+          setTimeout(() => router.replace("/(tabs)"), 500);
+          return;
+        }
+
         // Check for sessionToken in params first (web OAuth callback from server redirect)
         if (params.sessionToken) {
           console.log("[OAuth] Session token found in params (web callback)");

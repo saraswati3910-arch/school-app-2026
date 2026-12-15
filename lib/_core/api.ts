@@ -111,6 +111,13 @@ export async function exchangeOAuthCode(
   };
 }
 
+export async function exchangeGoogleMobileCode(code: string): Promise<{ sessionToken: string; user: any }> {
+  return apiCall<{ sessionToken: string; user: any }>("/api/auth/google/mobile/exchange", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+}
+
 // Logout
 export async function logout(): Promise<void> {
   await apiCall<void>("/api/auth/logout", {

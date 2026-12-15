@@ -1,7 +1,7 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, schoolStyles } from "@/components/school-ui";
@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/use-auth";
 import * as Auth from "@/lib/_core/auth";
 import { setActiveWorkspaceKey } from "@/lib/active-workspace";
 import { trpc } from "@/lib/trpc";
+import { startOAuthLogin } from "@/constants/oauth";
 
 export default function GuestLoginScreen() {
   const router = useRouter();
@@ -126,19 +127,19 @@ export default function GuestLoginScreen() {
             <View style={styles.rememberCopy}><Text style={styles.rememberTitle}>Remember Me</Text><Text style={styles.rememberText}>Keep these credentials securely on this device for the next login.</Text></View>
           </Pressable>
           <AppButton disabled={login.isPending} icon="login" label={login.isPending ? "Signing in…" : `Sign in as ${loginRole}`} onPress={() => void submit()} />
-          {Platform.OS === "web" ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Continue with Google"
-              onPress={() => {
-                if (typeof window !== "undefined") window.location.assign("/api/auth/google");
-              }}
-              style={({ pressed }) => [styles.googleLoginButton, pressed && styles.pressed]}
-            >
-              <MaterialIcons color="#1F2937" name="account-circle" size={21} />
-              <Text style={styles.googleLoginText}>Continue with Google</Text>
-            </Pressable>
-          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Continue with Google"
+            onPress={() => {
+              void startOAuthLogin().catch((error) => {
+                Alert.alert("Google login failed", error instanceof Error ? error.message : "Please try again.");
+              });
+            }}
+            style={({ pressed }) => [styles.googleLoginButton, pressed && styles.pressed]}
+          >
+            <MaterialIcons color="#1F2937" name="account-circle" size={21} />
+            <Text style={styles.googleLoginText}>Continue with Google</Text>
+          </Pressable>
         </View>
         <View style={styles.permissionCard}>
           <Text style={styles.permissionTitle}>{loginRole === "admin" ? "Admin access" : loginRole === "teacher" ? "Teacher access" : "Guardian access"}</Text>

@@ -359,13 +359,15 @@ function readableWorkspaceState(record: { stateJson: string } | undefined) {
 }
 
 function homeworkClassScope(access: WorkspaceAccess, state: ReturnType<typeof parseSchoolState>): Set<number> | undefined {
-  if (access.member.role === "admin" || access.member.role === "viewer" || !access.member.studentId && !access.member.teacherId) return undefined;
+  if (access.member.role === "admin" || access.member.role === "viewer") return undefined;
   if (access.member.role === "guardian") {
+    if (!access.member.studentId) return new Set();
     const student = state.students.find((item) => item.id === access.member.studentId);
-    return student ? new Set([student.classNumber]) : undefined;
+    return student ? new Set([student.classNumber]) : new Set();
   }
+  if (!access.member.teacherId) return new Set();
   const teacher = state.teachers.find((item) => item.id === access.member.teacherId);
-  if (!teacher) return undefined;
+  if (!teacher) return new Set();
   const classes = new Set<number>();
   if (teacher.homeClass) classes.add(teacher.homeClass);
   state.routineEntries.filter((entry) => entry.teacherIds.includes(teacher.id)).forEach((entry) => classes.add(entry.classNumber));
@@ -928,6 +930,10 @@ export const appRouter = router({
         const access = await requireWorkspaceAccess(ctx);
         const attachment = await db.getSchoolNoticeAttachment(access.workspace.id, input.id);
         if (!attachment) throw new TRPCError({ code: "NOT_FOUND", message: "Notice attachment was not found." });
+        const visibleNotices = await db.listSchoolNotices(access.workspace.id, access.member.role);
+        if (!visibleNotices.some((notice) => notice.attachment?.id === attachment.id)) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "This notice attachment is not visible to your account." });
+        }
         return {
           fileName: attachment.fileName,
           mimeType: attachment.mimeType,
@@ -1079,6 +1085,14 @@ export const appRouter = router({
         const access = await requireWorkspaceAccess(ctx);
         const attachment = await db.getSchoolHomeworkAttachment(access.workspace.id, input.id);
         if (!attachment) throw new TRPCError({ code: "NOT_FOUND", message: "Homework photo was not found." });
+        const state = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        const scopedClasses = homeworkClassScope(access, state);
+        const visibleHomework = await db.listSchoolHomework(access.workspace.id);
+        const isVisible = visibleHomework.some((item) =>
+          item.attachment?.id === attachment.id &&
+          (scopedClasses === undefined || scopedClasses.has(item.classNumber)),
+        );
+        if (!isVisible) throw new TRPCError({ code: "FORBIDDEN", message: "This homework attachment is not visible to your account." });
         return { fileName: attachment.fileName, mimeType: attachment.mimeType, byteSize: attachment.byteSize, url: await storageGetSignedUrl(attachment.storageKey) };
       }),
   }),

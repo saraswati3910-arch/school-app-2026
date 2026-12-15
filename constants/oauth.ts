@@ -14,7 +14,7 @@ const env = {
   appId: process.env.EXPO_PUBLIC_APP_ID ?? "",
   ownerId: process.env.EXPO_PUBLIC_OWNER_OPEN_ID ?? "",
   ownerName: process.env.EXPO_PUBLIC_OWNER_NAME ?? "",
-  apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? "",
+  apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? "https://school-app-2026.onrender.com",
   deepLinkScheme: schemeFromBundleId,
 };
 
@@ -109,26 +109,19 @@ export const getLoginUrl = () => {
  * @returns Always null, the callback is handled via deep link.
  */
 export async function startOAuthLogin(): Promise<string | null> {
-  const loginUrl = getLoginUrl();
-
   if (ReactNative.Platform.OS === "web") {
-    // On web, just redirect
     if (typeof window !== "undefined") {
-      window.location.href = loginUrl;
+      window.location.assign(`${getApiBaseUrl()}/api/auth/google`);
     }
     return null;
   }
 
-  try {
-    const result = await WebBrowser.openAuthSessionAsync(loginUrl, getRedirectUri());
-    if (result.type === "success") {
-      // Expo Router receives this deep link and opens /oauth/callback.
-      await Linking.openURL(result.url);
-    }
-  } catch (error) {
-    console.error("[OAuth] Failed to open login URL:", error);
+  const apiBaseUrl = getApiBaseUrl();
+  if (!apiBaseUrl) throw new Error("The school server address is not configured for this installed app.");
+  const loginUrl = `${apiBaseUrl}/api/auth/google/mobile`;
+  const result = await WebBrowser.openAuthSessionAsync(loginUrl, getRedirectUri());
+  if (result.type === "success") {
+    await Linking.openURL(result.url);
   }
-
-  // The OAuth callback will reopen the app via deep link.
   return null;
 }

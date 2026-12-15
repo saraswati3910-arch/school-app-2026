@@ -1,64 +1,62 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Express, Request, Response } from "express";
 import axios from "axios";
 import { ENV } from "./env";
-import { getUserByEmail, upsertUser, getOrBootstrapSchoolWorkspaceAccess } from "../db";
+import { getUserByEmail, upsertUser, getOrBootstrapSchoolWorkspaceAccess, createMobileOAuthCode, consumeMobileOAuthCode } from "../db";
 import { getSessionCookieOptions } from "./cookies";
 import { sdk } from "./sdk";
 import { COOKIE_NAME, ONE_YEAR_MS } from "../../shared/const.js";
 
 const GOOGLE_STATE_TTL_MS = 10 * 60 * 1000;
 
-function createGoogleOAuthState(): string {
+type GoogleOAuthPlatform = "web" | "mobile";
+
+function createGoogleOAuthState(platform: GoogleOAuthPlatform): string {
   const payload = Buffer.from(
     JSON.stringify({
       issuedAt: Date.now(),
       nonce: randomBytes(32).toString("hex"),
+      platform,
     }),
   ).toString("base64url");
-
   const signature = createHmac("sha256", ENV.googleClientSecret)
     .update(payload)
     .digest("base64url");
-
   return `${payload}.${signature}`;
 }
 
-function verifyGoogleOAuthState(state: string): boolean {
+function verifyGoogleOAuthState(state: string): GoogleOAuthPlatform | null {
   try {
     const parts = state.split(".");
-    if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
-
+    if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
     const [payload, suppliedSignature] = parts;
     const expectedSignature = createHmac("sha256", ENV.googleClientSecret)
       .update(payload)
       .digest();
-
     const actualSignature = Buffer.from(suppliedSignature, "base64url");
     if (
       actualSignature.length !== expectedSignature.length ||
       !timingSafeEqual(actualSignature, expectedSignature)
-    ) {
-      return false;
-    }
+    ) return null;
 
-    const decoded = JSON.parse(
-      Buffer.from(payload, "base64url").toString("utf8"),
-    ) as { issuedAt?: unknown; nonce?: unknown };
-
+    const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+      issuedAt?: unknown;
+      nonce?: unknown;
+      platform?: unknown;
+    };
     if (
       typeof decoded.issuedAt !== "number" ||
       !Number.isFinite(decoded.issuedAt) ||
       typeof decoded.nonce !== "string" ||
-      !/^[a-f0-9]{64}$/.test(decoded.nonce)
-    ) {
-      return false;
-    }
+      !/^[a-f0-9]{64}$/.test(decoded.nonce) ||
+      (decoded.platform !== "web" && decoded.platform !== "mobile")
+    ) return null;
 
     const age = Date.now() - decoded.issuedAt;
-    return age >= -60_000 && age <= GOOGLE_STATE_TTL_MS;
+    if (age < -60_000 || age > GOOGLE_STATE_TTL_MS) return null;
+    return decoded.platform;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -89,20 +87,7 @@ function readCookie(req: Request, name: string): string | undefined {
 }
 
 export function registerGoogleAuthRoutes(app: Express) {
-  app.get("/api/auth/google", (_req: Request, res: Response) => {
-    if (!ENV.googleClientId || !ENV.googleClientSecret) {
-      return res.status(500).send("Google OAuth is not configured");
-    }
-
-    const state = createGoogleOAuthState();
-    res.cookie("google_oauth_state", state, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "lax",
-      maxAge: GOOGLE_STATE_TTL_MS,
-      path: "/",
-    });
-
+  const authorizationUrl = (state: string) => {
     const params = new URLSearchParams({
       client_id: ENV.googleClientId,
       redirect_uri: "https://school-app-2026.onrender.com/api/auth/google/callback",
@@ -111,10 +96,30 @@ export function registerGoogleAuthRoutes(app: Express) {
       state,
       prompt: "select_account",
     });
+    return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+  };
 
-    return res.redirect(
-      `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`
-    );
+  app.get("/api/auth/google", (_req: Request, res: Response) => {
+    if (!ENV.googleClientId || !ENV.googleClientSecret) {
+      return res.status(500).send("Google OAuth is not configured");
+    }
+    const state = createGoogleOAuthState("web");
+    res.cookie("google_oauth_state", state, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      maxAge: GOOGLE_STATE_TTL_MS,
+      path: "/",
+    });
+    return res.redirect(authorizationUrl(state));
+  });
+
+  app.get("/api/auth/google/mobile", (_req: Request, res: Response) => {
+    if (!ENV.googleClientId || !ENV.googleClientSecret) {
+      return res.status(500).send("Google OAuth is not configured");
+    }
+    const state = createGoogleOAuthState("mobile");
+    return res.redirect(authorizationUrl(state));
   });
 
   app.get("/api/auth/google/callback", async (req: Request, res: Response) => {
@@ -122,8 +127,8 @@ export function registerGoogleAuthRoutes(app: Express) {
       const code = String(req.query.code || "");
       const state = String(req.query.state || "");
       const savedState = readCookie(req, "google_oauth_state");
-      const signedStateIsValid = state ? verifyGoogleOAuthState(state) : false;
-      const cookieMismatch = Boolean(savedState && savedState !== state);
+      const oauthPlatform = state ? verifyGoogleOAuthState(state) : null;
+      const cookieMismatch = oauthPlatform === "web" && Boolean(savedState && savedState !== state);
 
       res.clearCookie("google_oauth_state", {
         httpOnly: true,
@@ -135,12 +140,12 @@ export function registerGoogleAuthRoutes(app: Express) {
       // The signed state protects the OAuth callback even when a mobile browser
       // does not return the short-lived cookie. When the cookie is present, it
       // must also match, preserving the stronger browser-session check.
-      if (!code || !state || !signedStateIsValid || cookieMismatch) {
+      if (!code || !state || !oauthPlatform || cookieMismatch) {
         console.warn("[Google OAuth] State verification failed", {
           hasCode: Boolean(code),
           hasState: Boolean(state),
           hasStateCookie: Boolean(savedState),
-          signedStateIsValid,
+          signedStateIsValid: Boolean(oauthPlatform),
           cookieMismatch,
         });
         return res.status(400).send("Google login verification failed");
@@ -192,6 +197,25 @@ export function registerGoogleAuthRoutes(app: Express) {
         expiresInMs: ONE_YEAR_MS,
       });
 
+      if (oauthPlatform === "mobile") {
+        const savedUser = await getUserByEmail(email);
+        const oneTimeCode = randomBytes(32).toString("base64url");
+        await createMobileOAuthCode({
+          codeHash: createHash("sha256").update(oneTimeCode).digest("hex"),
+          sessionToken,
+          userJson: JSON.stringify({
+            id: savedUser?.id ?? null,
+            openId,
+            name: googleUser.name || email,
+            email,
+            loginMethod: "google",
+            lastSignedIn: new Date().toISOString(),
+          }),
+          expiresAt: new Date(Date.now() + 3 * 60 * 1000),
+        });
+        return res.redirect(`manusadmin://oauth/callback?code=${encodeURIComponent(oneTimeCode)}`);
+      }
+
       res.cookie(COOKIE_NAME, sessionToken, getSessionCookieOptions(req));
       return res.redirect("/");
     } catch (error) {
@@ -199,4 +223,24 @@ export function registerGoogleAuthRoutes(app: Express) {
       return res.status(500).send("Google login failed. Please try again.");
     }
   });
+  
+  app.post("/api/auth/google/mobile/exchange", async (req: Request, res: Response) => {
+    const code = typeof req.body?.code === "string" ? req.body.code.trim() : "";
+    if (!/^[A-Za-z0-9_-]{40,100}$/.test(code)) {
+      return res.status(400).json({ error: "A valid one-time Google login code is required" });
+    }
+    try {
+      const consumed = await consumeMobileOAuthCode(
+        createHash("sha256").update(code).digest("hex"),
+      );
+      if (!consumed) {
+        return res.status(401).json({ error: "Google login code has expired or was already used" });
+      }
+      return res.json({ sessionToken: consumed.sessionToken, user: JSON.parse(consumed.userJson) });
+    } catch (error) {
+      console.error("[Google OAuth] Mobile code exchange failed:", error);
+      return res.status(500).json({ error: "Could not complete mobile Google login" });
+    }
+  });
+
 }
