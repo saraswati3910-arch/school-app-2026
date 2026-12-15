@@ -691,8 +691,8 @@ export const appRouter = router({
         const parsed = parseSchoolState(parseJson(record.stateJson, {}));
         const visibleState = ctx.user.openId === SHARED_GUEST_OPEN_ID || roleForOpenId(ctx.user.openId) === "guardian"
           ? sharedGuestStateProjection(parsed)
-          : access.member.role === "guardian" && access.member.studentId
-            ? guardianStateProjection(parsed, access.member.studentId)
+          : access.member.role === "guardian"
+            ? guardianStateProjection(parsed, access.member.studentId ?? "")
             : parsed;
         return { state: schoolState.parse(visibleState), stateUpdatedAt: new Date(record.stateUpdatedAt).toISOString() };
       }
