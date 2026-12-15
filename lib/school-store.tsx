@@ -203,7 +203,9 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
     enabled: isAuthenticated && !isLoading,
     // Keep every signed-in device aligned with the shared school workspace.
     // Background polling pauses when the app is not active; focus/resume refreshes it.
-    refetchInterval: 8000,
+    // Refresh the shared school register every five seconds while the app is active.
+    // A foreground refresh also runs when the user returns to the app.
+    refetchInterval: 5000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     retry: false,
@@ -421,11 +423,19 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         confirmedState = mergeSchoolStates(mergedState, parseSchoolState(result.state));
       }
 
+      // Remember the exact state confirmed by the server, not any newer local
+      // edits made while the network request was in flight. This makes the
+      // auto-sync effect send those newer edits in the next pass instead of
+      // accidentally marking them as synced.
       const confirmedFingerprint = getSchoolStateFingerprint(confirmedState);
-      if (confirmedFingerprint !== getSchoolStateFingerprint(localState)) {
-        stateRef.current = confirmedState;
-        setState(confirmedState);
-        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(confirmedState));
+      const latestLocalState = stateRef.current;
+      const reconciledState = role === "admin"
+        ? mergeSchoolStates(latestLocalState, confirmedState)
+        : confirmedState;
+      if (getSchoolStateFingerprint(reconciledState) !== getSchoolStateFingerprint(latestLocalState)) {
+        stateRef.current = reconciledState;
+        setState(reconciledState);
+        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(reconciledState));
       }
       lastSyncedFingerprint.current = confirmedFingerprint;
       automaticRetryAt.current = 0;
