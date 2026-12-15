@@ -9,7 +9,8 @@ const guides = [
   { title: "Gmail र भूमिका", text: "Admin ले Teachers मा शिक्षकको Gmail थपेर Viewer वा Attendance teacher छान्नुहुन्छ। Viewer ले हेर्न मात्र पाउँछ; Attendance teacher ले Routine मा Period 1 मा आफ्नो नाम भएको class को attendance मात्र राख्न पाउँछ।" },
   { title: "Sync", text: "Internet र invited Gmail login भए update पछि app ले cloud sync गर्छ। अर्को mobile मा app खोल्दा वा foreground मा आउँदा नयाँ data तानिन्छ। तुरुन्त मिलाउन Home को Sync now थिच्नुहोस्।" },
   { title: "Notice", text: "Admin ले School notices बाट सूचना पठाउन सक्छ। App खुलेको बेला banner देखिन्छ; installed app मा notification permission दिए phone notification पनि आउँछ।" },
-  { title: "Backup र restore", text: "Admin ले Data safety बाट private JSON backup download गर्न सक्छ। Restore गर्दा पहिले backup file छान्नुहोस् र confirmation दिनुहोस्। Backup मा student र guardian details छन्, सार्वजनिक रूपमा नपठाउनुहोस्।" },
+  { title: "Backup र restore", text: "Admin ले Data safety बाट Cloud backup वा offline JSON file बनाउन सक्छ। Cloud register परिवर्तन हुँदा २४ घण्टामा पहिलो save अघि automatic safety backup पनि बन्छ। Restore गर्दा हालको Cloud register पहिले सुरक्षित गरिन्छ। Backup मा विद्यार्थी र अभिभावकका विवरण छन्; सार्वजनिक रूपमा नपठाउनुहोस्।" },
+  { title: "शिक्षक बिदा अनुरोध", text: "शिक्षकले Teacher leave बाट बिदा मिति र कारण पठाउन सक्छन्। Admin ले स्वीकृत वा अस्वीकृत गर्छ। स्वीकृत भएपछि Proxy मा सम्बन्धित दिनका Period हरू छुट्टै मिलाउनुपर्छ।" },
   { title: "नयाँ शैक्षिक वर्ष", text: "Admin ले Academic year बाट active Class 1–9 लाई अगाडिको class मा बढाउन सक्छ। Class 10 का विद्यार्थी graduated history मा राखिन्छन्। Promotion अघि backup लिनुहोस्।" },
 ];
 
