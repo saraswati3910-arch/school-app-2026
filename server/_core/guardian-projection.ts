@@ -68,13 +68,9 @@ export function projectClassTeacherState(state: SchoolState, teacherId: string, 
 
   const marksPermissions = (state.marksPermissions ?? []).filter((item) => item.teacherId === teacherId);
   const assessmentPermissions = (state.assessmentPermissions ?? []).filter((item) => item.teacherId === teacherId);
-  const permittedClasses = new Set<SchoolClass>([
-    homeClass,
-    ...marksPermissions.map((item) => item.classNumber),
-    ...assessmentPermissions.map((item) => item.classNumber),
-  ]);
-  const classStudents = state.students.filter((student) => permittedClasses.has(student.classNumber));
-  const studentIds = new Set(classStudents.map((student) => student.id));
+  // Every teacher may view the complete student register. Class/subject
+  // permissions are enforced separately for marks and continuous assessment.
+  const studentIds = new Set(state.students.map((student) => student.id));
   const classRoutines = state.routineEntries.filter((entry) => entry.classNumber === homeClass);
   const teacherIds = new Set(classRoutines.flatMap((entry) => entry.teacherIds));
   teacherIds.add(teacherId);
@@ -96,15 +92,9 @@ export function projectClassTeacherState(state: SchoolState, teacherId: string, 
 
   return {
     ...state,
-    students: classStudents.map((student) => student.classNumber === homeClass ? student : ({
-      ...student,
-      dateOfBirth: "",
-      parentNames: "",
-      guardianName: "",
-      guardianPhone: "",
-      address: undefined,
-      notes: undefined,
-    })),
+    // Return full student details for every class. Editing is still restricted
+    // by the schoolStudents API to the teacher's assigned home class.
+    students: state.students,
     teachers: state.teachers
       .filter((teacher) => teacherIds.has(teacher.id))
       .map((teacher) => ({ ...teacher, loginEmail: undefined, accessRole: undefined, notes: undefined })),
