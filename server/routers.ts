@@ -878,8 +878,8 @@ export const appRouter = router({
     create: protectedProcedure
       .input(z.object({
         leaveType: z.enum(["casual", "sick", "personal", "other"]),
-        startDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
-        endDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+        startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         reason: z.string().trim().min(3).max(1000),
       }).refine((value) => value.endDate >= value.startDate, {
         message: "The end date must be on or after the start date.",
