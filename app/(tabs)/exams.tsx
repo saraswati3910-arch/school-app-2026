@@ -24,7 +24,7 @@ export default function ExamsScreen() {
     [classNumber, state.examSubjects],
   );
   const students = useMemo(
-    () => state.students.filter((student) => student.classNumber === classNumber).sort((left, right) => left.fullName.localeCompare(right.fullName)),
+    () => state.students.filter((student) => student.isActive !== false && student.classNumber === classNumber).sort((left, right) => left.fullName.localeCompare(right.fullName)),
     [classNumber, state.students],
   );
   const downloadClassLedger = async () => {
@@ -59,7 +59,7 @@ export default function ExamsScreen() {
   };
 
   const openMarksEntry = (component?: "participation" | "external" | "final") => {
-    const suffix = component ? `&component=${component}` : "";
+    const suffix = `&component=${component ?? (classNumber <= 5 ? "external" : "participation")}`;
     router.push(`/subject-marks?classNumber=${classNumber}&term=${encodeURIComponent(term)}${suffix}` as never);
   };
 
@@ -83,7 +83,7 @@ export default function ExamsScreen() {
               <PillSelector items={TERM_OPTIONS} label="Examination" onChange={setTerm} value={term} />
               <View style={styles.ruleCard}>
                 <Text style={styles.ruleTitle}>CDC assessment pathway</Text>
-                <Text style={styles.ruleText}>{classNumber <= 5 ? "Classes 1–3 and 4–5 use achievement-level continuous assessment (1–4); these reports do not calculate GPA." : classNumber <= 8 ? "Classes 6–8 use 50% internal + 50% external where external marks are entered; pending components remain clearly marked." : "Classes 9–10 use 25% internal + 75% final exam; internal marks remain pending when not available."}</Text>
+                <Text style={styles.ruleText}>{classNumber <= 5 ? "Classes 1–5: enter external marks out of 50 and print the external result." : classNumber <= 8 ? "Classes 6–8: internal 50 (participation 4 + practical 20 + project 16 + trimester exam 10) and external 50." : "Classes 9–10: internal 25 (participation 3 + project/practical 16 + trimester exam 6) and external/final 75."}</Text>
               </View>
               <View style={[schoolStyles.card, styles.subjectCard]}>
                 <View style={styles.subjectCardTop}>
@@ -97,8 +97,8 @@ export default function ExamsScreen() {
                   {access.canManageSchool ? <><AppButton compact icon="edit" label="Add or edit subjects" onPress={() => setShowSubjects(true)} variant="outline" />
                   <AppButton compact icon="admin-panel-settings" label="Manage teacher marks access" onPress={() => router.push("/marks-access" as never)} variant="outline" /></> : null}
                   {subjects.some((subject) => access.canEditMarks(classNumber, term, subject.id)) ? <>
-                    <AppButton compact icon="edit-note" label={classNumber >= 6 ? "Enter internal marks" : "Enter subject-wise marks"} onPress={() => openMarksEntry(classNumber >= 6 ? "participation" : undefined)} />
-                    {classNumber >= 6 ? <AppButton compact icon="playlist-add" label={classNumber <= 8 ? "Enter external marks" : "Enter final exam marks"} onPress={() => openMarksEntry(classNumber <= 8 ? "external" : "final")} variant="outline" /> : null}
+                    <AppButton compact icon="edit-note" label={classNumber >= 6 ? "Enter internal evaluation" : "Enter external marks"} onPress={() => openMarksEntry(classNumber >= 6 ? "participation" : "external")} />
+                    {classNumber >= 6 ? <AppButton compact icon="playlist-add" label={classNumber <= 8 ? "Enter external marks (50)" : "Enter external/final marks (75)"} onPress={() => openMarksEntry(classNumber <= 8 ? "external" : "final")} variant="outline" /> : null}
                   </> : null}
                   <AppButton compact icon="picture-as-pdf" label="Print all marksheets (PDF)" onPress={() => { void downloadBulkMarksheets(); }} variant="secondary" />
                   <AppButton compact icon="download" label="Download class ledger (Excel)" onPress={() => { void downloadClassLedger(); }} variant="success" />
@@ -126,7 +126,7 @@ export default function ExamsScreen() {
                 <View style={styles.studentCopy}>
                   <Text style={schoolStyles.itemTitle}>{item.fullName}</Text>
                   <Text style={schoolStyles.itemSubtitle}>
-                    {result.enteredSubjects ? `${result.obtainedMarks}/${result.fullMarks} · ${result.percentage}% · ${result.grade}${classNumber <= 5 ? " · Achievement report" : ` · GPA ${result.gpa?.toFixed(2) ?? "—"}`}` : "Marks not entered"}
+                    {result.enteredSubjects ? `${result.obtainedMarks}/${result.fullMarks} · ${result.percentage}% · ${result.grade}${result.provisional ? " · Provisional (internal pending)" : classNumber <= 5 ? " · External result" : ` · GPA ${result.gpa?.toFixed(2) ?? "—"}`}` : "Marks not entered"}
                   </Text>
                 </View>
                 {result.enteredSubjects === subjects.length && subjects.length ? <View style={[styles.resultPill, result.passed ? styles.passPill : styles.pendingPill]}><Text style={[styles.resultPillText, result.passed ? styles.passText : styles.pendingText]}>{result.passed ? "Pass" : "Check"}</Text></View> : null}

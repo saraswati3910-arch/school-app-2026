@@ -31,7 +31,7 @@ export default function AttendanceScreen() {
   const [absenceReasons, setAbsenceReasons] = useState<Record<string, string>>({});
 
   const students = useMemo(
-    () => state.students.filter((student) => student.classNumber === classNumber).sort((left, right) => left.fullName.localeCompare(right.fullName)),
+    () => state.students.filter((student) => student.isActive !== false && student.classNumber === classNumber).sort((left, right) => left.fullName.localeCompare(right.fullName)),
     [classNumber, state.students],
   );
   const terms = useMemo(

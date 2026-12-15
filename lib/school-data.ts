@@ -180,6 +180,7 @@ export type ExamRecord = {
   participationMarks?: Record<string, number>;
   projectMarks?: Record<string, number>;
   practicalMarks?: Record<string, number>;
+  internalExamMarks?: Record<string, number>;
   updatedAt: string;
 };
 
@@ -211,6 +212,7 @@ export type ExamResult = {
   gpa: number | null;
   passed: boolean;
   enteredSubjects: number;
+  provisional?: boolean;
 };
 
 export type SubjectGrade = {
@@ -405,28 +407,58 @@ export function calculateSubjectGrade(subject: ExamSubject, mark: number | undef
   };
 }
 
-export type WeightedExamComponents = Pick<ExamRecord, "marks" | "internalMarks" | "externalMarks" | "finalMarks" | "participationMarks" | "projectMarks" | "practicalMarks">;
+export type ExamMarksComponent = "internal" | "participation" | "project" | "practical" | "internalExam" | "external" | "final";
+export type WeightedExamComponents = Pick<ExamRecord, "marks" | "internalMarks" | "externalMarks" | "finalMarks" | "participationMarks" | "projectMarks" | "practicalMarks" | "internalExamMarks">;
 
-export function calculateInternalTotal(record: WeightedExamComponents, subjectId: string) {
-  const parts = [record.participationMarks?.[subjectId], record.projectMarks?.[subjectId], record.practicalMarks?.[subjectId]].filter((v): v is number => Number.isFinite(v));
-  return parts.length === 3 ? Math.round(parts.reduce((a, b) => a + b, 0) * 100) / 100 : record.internalMarks?.[subjectId];
+export function getExamComponentMax(classNumber: SchoolClass, component: ExamMarksComponent) {
+  if (component === "participation") return classNumber <= 8 ? 4 : 3;
+  if (component === "project") return 16;
+  if (component === "practical") return classNumber <= 8 ? 20 : 0;
+  if (component === "internalExam") return classNumber <= 8 ? 10 : 6;
+  if (component === "internal") return classNumber <= 8 ? 50 : 25;
+  if (component === "external") return classNumber <= 8 ? 50 : 0;
+  if (component === "final") return classNumber >= 9 ? 75 : 0;
+  return 0;
+}
+
+export function calculateInternalTotal(record: WeightedExamComponents, subjectId: string, classNumber: SchoolClass = 8) {
+  const parts = classNumber <= 8
+    ? [record.participationMarks?.[subjectId], record.practicalMarks?.[subjectId], record.projectMarks?.[subjectId], record.internalExamMarks?.[subjectId]]
+    : [record.participationMarks?.[subjectId], record.projectMarks?.[subjectId], record.internalExamMarks?.[subjectId]];
+  if (parts.every((value) => Number.isFinite(value))) return Math.round((parts as number[]).reduce((a, b) => a + b, 0) * 100) / 100;
+  if (Number.isFinite(record.internalMarks?.[subjectId])) return record.internalMarks![subjectId];
+  const legacyParts = [record.participationMarks?.[subjectId], record.projectMarks?.[subjectId], record.practicalMarks?.[subjectId]];
+  return legacyParts.every((value) => Number.isFinite(value)) ? Math.round((legacyParts as number[]).reduce((a, b) => a + b, 0) * 100) / 100 : undefined;
 }
 
 export function getWeightedSubjectMark(subject: ExamSubject, classNumber: SchoolClass, record?: WeightedExamComponents) {
   if (!record) return undefined;
-  if (classNumber <= 5) return record.marks[subject.id];
-  const internal = calculateInternalTotal(record, subject.id);
+  const internalMax = classNumber <= 8 ? 50 : 25;
+  const externalMax = classNumber <= 8 ? 50 : 75;
+  const internal = calculateInternalTotal(record, subject.id, classNumber);
   const external = classNumber <= 8 ? (record.externalMarks?.[subject.id] ?? record.marks[subject.id]) : record.finalMarks?.[subject.id];
-  if (!Number.isFinite(internal) || !Number.isFinite(external)) return undefined;
-  const internalWeight = classNumber <= 8 ? 0.5 : 0.25;
-  const externalWeight = classNumber <= 8 ? 0.5 : 0.75;
-  return Math.round((internal! * internalWeight + external! * externalWeight) * 100) / 100;
+  if (classNumber <= 5) {
+    const externalOnly = record.externalMarks?.[subject.id] ?? record.marks[subject.id];
+    return Number.isFinite(externalOnly) ? Math.round((Math.max(0, Math.min(50, externalOnly!)) / 50) * subject.fullMarks * 100) / 100 : undefined;
+  }
+  const hasInternal = Number.isFinite(internal);
+  const hasExternal = Number.isFinite(external);
+  if (hasInternal && hasExternal) return Math.round((Math.max(0, Math.min(internalMax, internal!)) + Math.max(0, Math.min(externalMax, external!))) * 100) / 100;
+  if (hasExternal) return Math.round((Math.max(0, Math.min(externalMax, external!)) / externalMax) * subject.fullMarks * 100) / 100;
+  if (hasInternal) return Math.round((Math.max(0, Math.min(internalMax, internal!)) / internalMax) * subject.fullMarks * 100) / 100;
+  return undefined;
 }
 
 export function calculateWeightedExamResult(subjects: ExamSubject[], classNumber: SchoolClass, record?: WeightedExamComponents): ExamResult {
-  if (classNumber <= 5) return calculateExamResult(subjects, record?.marks ?? {});
   const marks = Object.fromEntries(subjects.map((subject) => [subject.id, getWeightedSubjectMark(subject, classNumber, record)]).filter(([, mark]) => Number.isFinite(mark)).map(([id, mark]) => [id, mark as number]));
-  return calculateExamResult(subjects, marks);
+  const result = calculateExamResult(subjects, marks);
+  if (classNumber <= 5 || !record || result.enteredSubjects === 0) return result;
+  const provisional = subjects.some((subject) => {
+    const internal = calculateInternalTotal(record, subject.id, classNumber);
+    const external = classNumber <= 8 ? (record.externalMarks?.[subject.id] ?? record.marks[subject.id]) : record.finalMarks?.[subject.id];
+    return (Number.isFinite(internal) || Number.isFinite(external)) && !(Number.isFinite(internal) && Number.isFinite(external));
+  });
+  return { ...result, provisional };
 }
 
 export function calculateExamResult(subjects: ExamSubject[], marks: Record<string, number>): ExamResult {
