@@ -1210,6 +1210,7 @@ export const appRouter = router({
           }, ...(existingState.activityEntries ?? [])].slice(0, 500),
         };
         const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "save", "proxy", `Saved ${input.assignments.length} proxy period(s) for ${absentTeacher.fullName} on ${input.date}.`);
         const savedState = parseSchoolState(parseJson(stored.stateJson, {}));
         return {
           state: schoolState.parse(projectWorkspaceStateForMember(savedState, access)),
@@ -1244,6 +1245,7 @@ export const appRouter = router({
           }, ...(existingState.activityEntries ?? [])].slice(0, 500),
         };
         const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "remove", "proxy", `Removed proxy for ${assignment.classNumber}, Period ${assignment.period} on ${assignment.date}.`, assignment.id);
         const savedState = parseSchoolState(parseJson(stored.stateJson, {}));
         return {
           state: schoolState.parse(projectWorkspaceStateForMember(savedState, access)),
@@ -1307,6 +1309,9 @@ export const appRouter = router({
         stateJson: JSON.stringify(nextState),
         stateUpdatedAt: new Date(),
       });
+      const presentCount = Object.values(input.marks).filter((status) => status === "present").length;
+      const absentCount = Object.values(input.marks).filter((status) => status === "absent").length;
+      await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "save", "attendance", `Saved attendance for class ${input.classNumber} on ${input.date}: ${presentCount} present, ${absentCount} absent.`);
       if (access.member.role === "attendance_class_teacher" || access.member.role === "class_teacher") {
         const present = Object.values(input.marks).filter((status) => status === "present").length;
         const absent = Object.values(input.marks).filter((status) => status === "absent").length;
@@ -1338,6 +1343,7 @@ export const appRouter = router({
         const nextStudent = { ...input, id: `student-${crypto.randomUUID()}`, createdAt: timestamp, updatedAt: timestamp, isActive: true };
         const nextState = { ...existingState, students: [...existingState.students, nextStudent] };
         const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "create", "student", `Added ${nextStudent.fullName} in Class ${nextStudent.classNumber}.`, nextStudent.id);
         return { student: nextStudent, state: schoolState.parse(projectWorkspaceStateForMember(parseSchoolState(parseJson(stored.stateJson, {})), access)), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
       }),
     archive: protectedProcedure
@@ -1356,6 +1362,7 @@ export const appRouter = router({
         const timestamp = new Date().toISOString();
         const nextState = { ...existingState, students: existingState.students.map((item) => item.id === input.studentId ? { ...item, isActive: false, updatedAt: timestamp } : item) };
         const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "archive", "student", `Archived ${existingStudent.fullName} in Class ${existingStudent.classNumber}.`, existingStudent.id);
         return { state: schoolState.parse(projectWorkspaceStateForMember(parseSchoolState(parseJson(stored.stateJson, {})), access)), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
       }),
     updateDetails: protectedProcedure
@@ -1374,6 +1381,7 @@ export const appRouter = router({
         const nextStudent = { ...student, ...input.patch, updatedAt: new Date().toISOString() };
         const nextState = { ...existingState, students: existingState.students.map((item) => item.id === student.id ? nextStudent : item) };
         const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "update", "student", `Updated student details for ${student.fullName}.`, student.id);
         return { state: schoolState.parse(projectWorkspaceStateForMember(parseSchoolState(parseJson(stored.stateJson, {})), access)), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
       }),
     bulkUpdateDetails: protectedProcedure
@@ -1393,6 +1401,7 @@ export const appRouter = router({
         const timestamp = new Date().toISOString();
         const nextState = { ...existingState, students: existingState.students.map((student) => selectedIds.has(student.id) ? { ...student, ...input.patch, updatedAt: timestamp } : student) };
         const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "bulk-update", "student", `Bulk updated details for ${selectedStudents.length} students.`);
         return { state: schoolState.parse(projectWorkspaceStateForMember(parseSchoolState(parseJson(stored.stateJson, {})), access)), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
       }),
   }),
@@ -1443,6 +1452,7 @@ export const appRouter = router({
       });
       const nextState = { ...existingState, examRecords: nextRecords };
       const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+      await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "save", "exam-marks", `Saved ${input.component} marks for Class ${input.classNumber}, ${subject.name}, ${input.term}.`);
       return { state: schoolState.parse(projectWorkspaceStateForMember(parseSchoolState(parseJson(stored.stateJson, {})), access)), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
     }),
   }),
@@ -1462,6 +1472,7 @@ export const appRouter = router({
       const record = { ...input, id: existing?.id ?? `assessment-${crypto.randomUUID()}`, createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp };
       const nextState = { ...existingState, continuousAssessments: existing ? (existingState.continuousAssessments ?? []).map((item) => item.id === existing.id ? record : item) : [...(existingState.continuousAssessments ?? []), record] };
       const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+      await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "save", "assessment", `Saved assessment for Class ${input.classNumber}, ${input.area}, ${input.term ?? "Yearly"}.`, record.id);
       return { record, state: schoolState.parse(projectWorkspaceStateForMember(parseSchoolState(parseJson(stored.stateJson, {})), access)), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
     }),
   }),
