@@ -803,18 +803,20 @@ export const appRouter = router({
       return db.listSchoolWorkspaceBackups(access.workspace.id, 50);
     }),
     create: protectedProcedure
-      .input(z.object({ state: schoolState }))
-      .mutation(async ({ ctx, input }) => {
+      .mutation(async ({ ctx }) => {
         const access = await requireWorkspaceAccess(ctx);
         requireAdministrator(access);
-        const state = parseSchoolState(input.state);
         const current = await db.getSchoolWorkspaceState(access.workspace.id);
+        if (!current) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "The school register has not reached Cloud yet. Sync the school data first, then create a Cloud backup." });
+        }
+        const state = parseSchoolState(parseJson(current.stateJson, {}));
         const backup = await db.createSchoolWorkspaceBackup({
           workspaceId: access.workspace.id,
           createdByEmail: access.member.email,
           backupType: "manual",
           stateJson: JSON.stringify(state),
-          stateUpdatedAt: current?.stateUpdatedAt ?? new Date(),
+          stateUpdatedAt: current.stateUpdatedAt,
         });
         await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "create", "backup", "Created a manual cloud backup.", String(backup.id));
         return { id: backup.id, createdAt: new Date(backup.createdAt).toISOString(), backupType: backup.backupType };
