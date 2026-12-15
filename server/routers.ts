@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import * as db from "./db";
 import { EMPTY_SCHOOL_STATE, getExamComponentMax, mergeSchoolStates, parseSchoolState } from "../lib/school-data";
-import { getRoutineEntry } from "../lib/class-routine";
+import { getRoutineEntry, getRoutineForTermDay } from "../lib/class-routine";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
@@ -900,6 +900,162 @@ export const appRouter = router({
         }
         const term = typeof parsed.term === "string" && parsed.term.trim() ? parsed.term.trim().slice(0, 64) : "Term 1";
         return { term, entries, ignoredRows: parsed.entries.length - entries.length };
+      }),
+  }),
+  schoolProxy: router({
+    saveBatch: protectedProcedure
+      .input(z.object({
+        date: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+        term: z.string().trim().min(1).max(64),
+        day: routineDay,
+        absentTeacherId: z.string().min(1).max(96),
+        assignments: z.array(z.object({
+          classNumber: schoolClass,
+          period: z.string().regex(/^[1-8]$/),
+          coverTeacherId: z.string().min(1).max(96),
+          coverTeacherName: z.string().trim().max(255).optional(),
+          manualOverride: z.boolean().default(false),
+        })).min(1).max(128),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        const isAdmin = access.member.role === "admin";
+        const canManageProxy = ["attendance_teacher", "class_teacher", "attendance_class_teacher"].includes(access.member.role);
+        if (!isAdmin && !canManageProxy) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "This account does not have proxy-management permission." });
+        }
+        if (!isAdmin && (!access.member.teacherId || access.member.teacherId !== input.absentTeacherId)) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Teachers may arrange proxy cover only for their own scheduled periods." });
+        }
+
+        const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        const absentTeacher = existingState.teachers.find((teacher) => teacher.id === input.absentTeacherId);
+        if (!absentTeacher) throw new TRPCError({ code: "NOT_FOUND", message: "The absent teacher was not found." });
+        const scheduledLessons = getRoutineForTermDay(existingState.routineEntries, input.term, input.day)
+          .filter((entry) => entry.teacherIds.includes(input.absentTeacherId));
+        const lessonBySlot = new Map(scheduledLessons.map((entry) => [`${entry.classNumber}:${entry.period}`, entry]));
+        const seenSlots = new Set<string>();
+        const nextAssignments = [...existingState.proxyAssignments];
+        const timestamp = new Date().toISOString();
+
+        for (const item of input.assignments) {
+          const slotKey = `${item.classNumber}:${item.period}`;
+          if (seenSlots.has(slotKey)) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "The same class period appears more than once in this proxy batch." });
+          }
+          seenSlots.add(slotKey);
+          const lesson = lessonBySlot.get(slotKey);
+          if (!lesson) {
+            throw new TRPCError({ code: "FORBIDDEN", message: "A proxy can be created only for a period assigned to the selected absent teacher in this routine." });
+          }
+          if (item.coverTeacherId === input.absentTeacherId) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "The absent teacher cannot cover their own period." });
+          }
+
+          let coverTeacherName = item.coverTeacherName?.trim() || undefined;
+          if (item.coverTeacherId === "manual-cover") {
+            if (!item.manualOverride || !coverTeacherName) {
+              throw new TRPCError({ code: "BAD_REQUEST", message: "Enter a manual cover-teacher name and enable Manual override." });
+            }
+          } else {
+            const coverTeacher = existingState.teachers.find((teacher) => teacher.id === item.coverTeacherId && teacher.isAvailable !== false);
+            if (!coverTeacher) throw new TRPCError({ code: "NOT_FOUND", message: "A selected cover teacher was not found or is unavailable." });
+            coverTeacherName = undefined;
+
+            const existingSameSlot = existingState.proxyAssignments.find((assignment) =>
+              assignment.date === input.date && assignment.classNumber === item.classNumber && assignment.period === item.period,
+            );
+            if (existingSameSlot && existingSameSlot.absentTeacherId !== input.absentTeacherId) {
+              throw new TRPCError({ code: "CONFLICT", message: "This class period already has a proxy assignment for another absent teacher." });
+            }
+            const alreadyOccupied = nextAssignments.some((assignment) =>
+              assignment.date === input.date &&
+              assignment.period === item.period &&
+              assignment.coverTeacherId === item.coverTeacherId &&
+              !(assignment.classNumber === item.classNumber && assignment.absentTeacherId === input.absentTeacherId),
+            );
+            const scheduledBusy = getRoutineForTermDay(existingState.routineEntries, input.term, input.day).some((entry) =>
+              entry.period === item.period && entry.teacherIds.includes(item.coverTeacherId),
+            );
+            if (!item.manualOverride && (alreadyOccupied || scheduledBusy)) {
+              throw new TRPCError({ code: "CONFLICT", message: "The selected cover teacher is already occupied in this period. Use Manual override only after checking with that teacher." });
+            }
+          }
+
+          const existingIndex = nextAssignments.findIndex((assignment) =>
+            assignment.date === input.date && assignment.classNumber === item.classNumber && assignment.period === item.period,
+          );
+          const existing = existingIndex >= 0 ? nextAssignments[existingIndex] : undefined;
+          const nextAssignment = {
+            id: existing?.id ?? `proxy-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            date: input.date,
+            classNumber: item.classNumber,
+            period: item.period,
+            absentTeacherId: input.absentTeacherId,
+            coverTeacherId: item.coverTeacherId,
+            coverTeacherName,
+            routineTerm: input.term,
+            routineDay: input.day,
+            notes: item.manualOverride ? "Manual override approved by proxy editor." : undefined,
+            createdAt: existing?.createdAt ?? timestamp,
+            updatedAt: timestamp,
+          };
+          if (existingIndex >= 0) nextAssignments[existingIndex] = nextAssignment;
+          else nextAssignments.push(nextAssignment);
+        }
+
+        const nextState = {
+          ...existingState,
+          proxyAssignments: nextAssignments,
+          activityEntries: [{
+            id: `activity-proxy-${Date.now()}`,
+            category: "proxy" as const,
+            message: `${input.assignments.length} proxy period(s) saved for ${absentTeacher.fullName} on ${input.date}.`,
+            actorEmail: access.member.email,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          }, ...(existingState.activityEntries ?? [])].slice(0, 500),
+        };
+        const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        const savedState = parseSchoolState(parseJson(stored.stateJson, {}));
+        return {
+          state: schoolState.parse(projectWorkspaceStateForMember(savedState, access)),
+          stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString(),
+          savedCount: input.assignments.length,
+        };
+      }),
+    remove: protectedProcedure
+      .input(z.object({ assignmentId: z.string().min(1).max(96) }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        const assignment = existingState.proxyAssignments.find((item) => item.id === input.assignmentId);
+        if (!assignment) throw new TRPCError({ code: "NOT_FOUND", message: "Proxy assignment was not found." });
+        if (access.member.role !== "admin" && (
+          !["attendance_teacher", "class_teacher", "attendance_class_teacher"].includes(access.member.role) ||
+          !access.member.teacherId || assignment.absentTeacherId !== access.member.teacherId
+        )) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Teachers may remove only proxy assignments they created for their own periods." });
+        }
+        const timestamp = new Date().toISOString();
+        const nextState = {
+          ...existingState,
+          proxyAssignments: existingState.proxyAssignments.filter((item) => item.id !== input.assignmentId),
+          activityEntries: [{
+            id: `activity-proxy-remove-${Date.now()}`,
+            category: "proxy" as const,
+            message: `Proxy assignment removed for ${assignment.classNumber}, Period ${assignment.period} on ${assignment.date}.`,
+            actorEmail: access.member.email,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          }, ...(existingState.activityEntries ?? [])].slice(0, 500),
+        };
+        const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        const savedState = parseSchoolState(parseJson(stored.stateJson, {}));
+        return {
+          state: schoolState.parse(projectWorkspaceStateForMember(savedState, access)),
+          stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString(),
+        };
       }),
   }),
   schoolAttendance: router({
