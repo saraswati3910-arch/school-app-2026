@@ -15,7 +15,7 @@ const connection = await mysql.createConnection({
   port: Number(databaseUrl.port || 3306),
   user: decodeURIComponent(databaseUrl.username),
   password: decodeURIComponent(databaseUrl.password),
-  database: decodeURIComponent(databaseUrl.pathname.replace(/^\\/+/, "")),
+  database: decodeURIComponent(databaseUrl.pathname.slice(1)),
   ssl: { rejectUnauthorized: true },
   connectTimeout: 15000,
 });
