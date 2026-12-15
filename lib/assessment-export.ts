@@ -110,14 +110,14 @@ export function gradeAchievementPercentage(percentage: number | null) {
 }
 
 function isLaterAssessment(candidate: ContinuousAssessmentRecord, previous: ContinuousAssessmentRecord) {
-  if (candidate.phase !== previous.phase) return candidate.phase === "after_support";
   if (candidate.assessedDate !== previous.assessedDate) return candidate.assessedDate > previous.assessedDate;
+  if (candidate.phase !== previous.phase) return candidate.phase === "after_support";
   return candidate.updatedAt > previous.updatedAt;
 }
 
 /**
  * One final rating per learning outcome is counted. An after-support rating
- * replaces the regular rating for that same outcome; it is not counted twice.
+ * is used for the same-date tie; the outcome is never counted twice.
  * When the same outcome is assessed again in a later term, each term remains
  * a separate assessment record.
  */
