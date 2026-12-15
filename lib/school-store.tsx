@@ -184,6 +184,56 @@ function sharedGuestDisplayState(state: SchoolState): SchoolState {
   };
 }
 
+function classTeacherDisplayState(state: SchoolState, teacherId?: string): SchoolState {
+  const teacher = state.teachers.find((item) => item.id === teacherId);
+  if (!teacherId || teacher?.homeClass === undefined) {
+    return { ...EMPTY_SCHOOL_STATE, schoolIdentity: state.schoolIdentity, academicYear: state.academicYear };
+  }
+
+  const homeClass = teacher.homeClass;
+  const classStudents = state.students.filter((student) => student.classNumber === homeClass);
+  const studentIds = new Set(classStudents.map((student) => student.id));
+  const classRoutines = state.routineEntries.filter((entry) => entry.classNumber === homeClass);
+  const teacherIds = new Set(classRoutines.flatMap((entry) => entry.teacherIds));
+  teacherIds.add(teacherId);
+  const promotionHistory = (state.promotionHistory ?? [])
+    .map((record) => ({
+      ...record,
+      promotedStudentIds: record.promotedStudentIds.filter((id) => studentIds.has(id)),
+      retainedStudentIds: record.retainedStudentIds.filter((id) => studentIds.has(id)),
+      graduatingStudentIds: record.graduatingStudentIds.filter((id) => studentIds.has(id)),
+    }))
+    .filter((record) => record.promotedStudentIds.length || record.retainedStudentIds.length || record.graduatingStudentIds.length);
+
+  return {
+    ...state,
+    students: classStudents,
+    teachers: state.teachers
+      .filter((item) => teacherIds.has(item.id))
+      .map((item) => ({ ...item, loginEmail: undefined, accessRole: undefined, notes: undefined })),
+    attendanceRecords: state.attendanceRecords
+      .filter((record) => record.classNumber === homeClass)
+      .map((record) => ({
+        ...record,
+        marks: Object.fromEntries(Object.entries(record.marks).filter(([id]) => studentIds.has(id))),
+        absenceReasons: record.absenceReasons
+          ? Object.fromEntries(Object.entries(record.absenceReasons).filter(([id]) => studentIds.has(id)))
+          : undefined,
+        proxyAssignments: undefined,
+      })),
+    proxyAssignments: state.proxyAssignments.filter((assignment) => assignment.classNumber === homeClass),
+    routineEntries: classRoutines,
+    examSubjects: state.examSubjects.filter((subject) => subject.classNumber === homeClass),
+    examRecords: state.examRecords.filter((record) => record.classNumber === homeClass && studentIds.has(record.studentId)),
+    continuousAssessments: (state.continuousAssessments ?? []).filter((record) => record.classNumber === homeClass && studentIds.has(record.studentId)),
+    marksPermissions: (state.marksPermissions ?? []).filter((permission) => permission.teacherId === teacherId && permission.classNumber === homeClass),
+    assessmentPermissions: (state.assessmentPermissions ?? []).filter((permission) => permission.teacherId === teacherId && permission.classNumber === homeClass),
+    promotionHistory,
+    activityEntries: [],
+    syncTombstones: (state.syncTombstones ?? []).filter((item) => item.entityType === "student" && studentIds.has(item.recordId)),
+  };
+}
+
 export function SchoolDataProvider({ children }: PropsWithChildren) {
   const [state, setState] = useState<SchoolState>(EMPTY_SCHOOL_STATE);
   const [isLoading, setIsLoading] = useState(true);
@@ -471,7 +521,18 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
     : state.schoolIdentity ?? DEFAULT_SCHOOL_IDENTITY;
   const accessRole = isAuthenticated ? schoolAccessQuery.data?.role ?? "unassigned" : "local";
   const isSharedGuest = schoolAccessQuery.data?.sharedGuest === true;
-  const displayState = useMemo(() => isSharedGuest ? sharedGuestDisplayState(state) : state, [isSharedGuest, state]);
+  const displayState = useMemo(() => {
+    if (isSharedGuest) return sharedGuestDisplayState(state);
+    // Never render a previous account's full register while the newly signed-in
+    // member's school role is still loading.
+    if (isAuthenticated && !schoolAccessQuery.data) {
+      return { ...EMPTY_SCHOOL_STATE, schoolIdentity: state.schoolIdentity };
+    }
+    if (accessRole === "class_teacher" || accessRole === "attendance_class_teacher") {
+      return classTeacherDisplayState(state, schoolAccessQuery.data?.teacherId);
+    }
+    return state;
+  }, [accessRole, isAuthenticated, isSharedGuest, schoolAccessQuery.data, state]);
   const isAdministrator = accessRole === "admin";
   const canManageSchool = !isAuthenticated || isAdministrator;
   const canRecordAttendance = useCallback(
