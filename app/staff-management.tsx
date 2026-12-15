@@ -287,15 +287,15 @@ export default function StaffManagementScreen() {
             </View>
             <View style={[schoolStyles.card, styles.formCard]}>
               <Text style={styles.formTitle}>Subject-wise marks access</Text>
-              <Text style={styles.helper}>Choose a Gmail-linked teacher, class, subject, and examination term. The teacher can edit only this exact combination.</Text>
-              <PillSelector items={marksTeachers.map((teacher) => ({ label: `${teacher.fullName} · ${teacher.loginEmail}`, value: teacher.id }))} label="Teacher Gmail" onChange={setMarksTeacherId} value={selectedMarksTeacherId} />
+              <Text style={styles.helper}>Choose a teacher login, class, subject, and examination term. The teacher can edit only this exact combination.</Text>
+              <PillSelector items={marksTeachers.map((teacher) => ({ label: `${teacher.fullName}${teacher.loginEmail ? ` · ${teacher.loginEmail}` : " · Individual Teacher ID"}`, value: teacher.id }))} label="Teacher" onChange={setMarksTeacherId} value={selectedMarksTeacherId} />
               <Text style={styles.selectorLabel}>Classes (select one or more)</Text>
               <View style={styles.chipWrap}>{CLASS_NUMBERS.map((value) => <Pressable key={value} onPress={() => toggleClass(value)} style={[styles.chip, selectedClassNumbers.includes(value) && styles.chipActive]}><Text style={[styles.chipText, selectedClassNumbers.includes(value) && styles.chipTextActive]}>{getClassLabel(value)}</Text></Pressable>)}</View>
               <PillSelector items={EXAM_TERMS.map((value) => ({ label: value, value }))} label="Examination term" onChange={setMarksTerm} value={marksTerm} />
               <Text style={styles.selectorLabel}>Subjects (select one or more)</Text>
               <View style={styles.chipWrap}>{marksSubjects.map((subject) => <Pressable key={subject.id} onPress={() => toggleSubject(subject.id)} style={[styles.chip, selectedMarksSubjectIds.includes(subject.id) && styles.chipActive]}><Text style={[styles.chipText, selectedMarksSubjectIds.includes(subject.id) && styles.chipTextActive]}>{getClassLabel(subject.classNumber)} · {subject.name}</Text></Pressable>)}</View>
               <AppButton disabled={!selectedMarksTeacherId || !selectedClassNumbers.length || !selectedMarksSubjectIds.length} icon="rule" label="Assign selected permissions" onPress={assignMarks} />
-              {!marksTeachers.length ? <Text style={styles.helper}>Add a Gmail-linked teacher above before assigning marks access.</Text> : null}
+              {!marksTeachers.length ? <Text style={styles.helper}>Create or link a Teacher ID login or Gmail account before assigning marks access.</Text> : null}
               {!marksSubjects.length ? <Text style={styles.helper}>Configure subjects for the selected class in Exams first.</Text> : null}
               <Text style={styles.assignmentTitle}>Current marks assignments</Text>
               {(state.marksPermissions ?? []).map((permission) => {
@@ -307,7 +307,7 @@ export default function StaffManagementScreen() {
             <View style={[schoolStyles.card, styles.formCard]}>
               <Text style={styles.formTitle}>Continuous assessment access</Text>
               <Text style={styles.helper}>Admin ले teacher लाई class, subject र term अनुसार assessment entry permission दिनुहोस्। यो exam marks permission भन्दा अलग छ।</Text>
-              <PillSelector items={assessmentTeachers.map((teacher) => ({ label: `${teacher.fullName} · ${teacher.loginEmail}`, value: teacher.id }))} label="Teacher Gmail" onChange={setAssessmentTeacherId} value={selectedAssessmentTeacherId} />
+              <PillSelector items={assessmentTeachers.map((teacher) => ({ label: `${teacher.fullName} · ${teacher.loginEmail}`, value: teacher.id }))} label="Teacher" onChange={setAssessmentTeacherId} value={selectedAssessmentTeacherId} />
               <Text style={styles.selectorLabel}>Assessment classes</Text>
               <View style={styles.chipWrap}>{([1, 2, 3, 4, 5] as SchoolClass[]).map((value) => <Pressable key={value} onPress={() => toggleAssessmentClass(value)} style={[styles.chip, assessmentClasses.includes(value) && styles.chipActive]}><Text style={[styles.chipText, assessmentClasses.includes(value) && styles.chipTextActive]}>{getClassLabel(value)}</Text></Pressable>)}</View>
               <PillSelector items={EXAM_TERMS.map((value) => ({ label: value, value }))} label="Assessment term" onChange={setAssessmentTerm} value={assessmentTerm} />
