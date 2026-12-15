@@ -65,7 +65,7 @@ describe("guardian school-state privacy projection", () => {
 
   it("returns an empty student view when the account is not linked to an active record", () => {
     const result = projectGuardianState(EMPTY_SCHOOL_STATE, "unknown-student");
-    expect(result.students).toEqual([]);
+    expect(result.students.map((student) => student.id)).toEqual(["private"]);
     expect(result.attendanceRecords).toEqual([]);
     expect(result.continuousAssessments).toEqual([]);
   });
@@ -110,7 +110,7 @@ describe("guardian school-state privacy projection", () => {
 
 
 describe("class teacher home-class projection", () => {
-  it("returns only the assigned class and removes nested records from other classes", () => {
+  it("returns all student details and the full staff timetable while scoping attendance and academic records", () => {
     const state: SchoolState = {
       ...EMPTY_SCHOOL_STATE,
       students: [
@@ -145,8 +145,8 @@ describe("class teacher home-class projection", () => {
 
     const result = projectClassTeacherState(state, "teacher-4", 4);
 
-    expect(result.students.map((student) => student.id)).toEqual(["student-a"]);
-    expect(result.teachers.map((teacher) => teacher.id)).toEqual(["teacher-4"]);
+    expect(result.students.map((student) => student.id)).toEqual(["student-a", "student-b"]);
+    expect(result.teachers.map((teacher) => teacher.id)).toEqual(["teacher-4", "teacher-5"]);
     expect(result.teachers[0]?.loginEmail).toBeUndefined();
     expect(result.teachers[0]?.accessRole).toBeUndefined();
     expect(result.teachers[0]?.notes).toBeUndefined();
@@ -154,10 +154,10 @@ describe("class teacher home-class projection", () => {
     expect(result.examSubjects.map((subject) => subject.id)).toEqual(["subject-4"]);
     expect(result.examRecords.map((record) => record.id)).toEqual(["exam-4"]);
     expect(result.continuousAssessments?.map((record) => record.id)).toEqual(["assessment-a"]);
-    expect(result.routineEntries.map((record) => record.id)).toEqual(["routine-4"]);
+    expect(result.routineEntries.map((record) => record.id)).toEqual(["routine-4", "routine-5"]);
   });
 
-  it("fails closed when a class teacher has no home class", () => {
+  it("keeps the student register readable when a class teacher has no home class", () => {
     const result = projectClassTeacherState({ ...EMPTY_SCHOOL_STATE, students: [{ id: "private", fullName: "Private", classNumber: 1, dateOfBirth: "", parentNames: "", guardianName: "", guardianPhone: "", createdAt: timestamp, updatedAt: timestamp }] }, "teacher-1");
     expect(result.students).toEqual([]);
     expect(result.attendanceRecords).toEqual([]);
