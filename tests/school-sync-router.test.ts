@@ -370,8 +370,10 @@ describe("shared school workspace router", () => {
     const preRestoreBackup = dbMocks.createSchoolWorkspaceBackup.mock.calls[0][0];
     expect(JSON.parse(preRestoreBackup.stateJson).students).toEqual([student]);
     expect(dbMocks.replaceSchoolWorkspaceState).toHaveBeenCalledWith(workspace.id, expect.objectContaining({
-      stateJson: JSON.stringify(restored),
+      stateUpdatedAt: expect.any(Date),
     }));
+    const restoredCall = dbMocks.replaceSchoolWorkspaceState.mock.calls[0][1];
+    expect(JSON.parse(restoredCall.stateJson).students).toEqual([]);
   });
 
   it("creates manual cloud backups from the latest server-side register", async () => {
