@@ -33,12 +33,6 @@ export async function apiCall<T>(endpoint: string, options: RequestInit = {}): P
       credentials: "include",
     });
 
-    const responseHeaders = Object.fromEntries(response.headers.entries());
-
-    // Check if Set-Cookie header is present (cookies are automatically handled in React Native)
-    const setCookie = response.headers.get("Set-Cookie");
-    if (setCookie) {
-    }
 
     if (!response.ok) {
       const errorText = await response.text();
