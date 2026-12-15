@@ -109,6 +109,10 @@ export default function ProxyScreen() {
       return;
     }
     const pending = absentTeacherLessons.filter((lesson) => !state.proxyAssignments.some((assignment) => assignment.date === date && assignment.classNumber === lesson.classNumber && assignment.period === lesson.period));
+    if (!pending.length) {
+      Alert.alert("Already assigned", "This teacher's scheduled periods already have proxy assignments for the selected date. Remove an existing assignment below before creating a replacement.");
+      return;
+    }
     const missing = pending.filter((lesson) => !coverSelections[rowKey(lesson)] && !manualNames[rowKey(lesson)]?.trim());
     if (missing.length) {
       Alert.alert("Choose all proxy teachers", `${missing.length} period${missing.length === 1 ? " is" : "s are"} still missing a proxy teacher. Select one in each row, or use manual override.`);
