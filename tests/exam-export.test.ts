@@ -2,6 +2,7 @@ import * as XLSX from "xlsx";
 import { describe, expect, it } from "vitest";
 
 import { buildClassLedgerExcelBase64, buildClassLedgerExcelHtml, buildStudentLedgerExcelBase64 } from "../lib/exam-export-builders";
+import { calculateWeightedExamResult } from "../lib/school-data";
 
 describe("student ledger Excel export", () => {
   it("includes subject full marks, obtained marks, percentage, grade, and result", () => {
@@ -80,5 +81,24 @@ describe("class-wise marks ledger Excel export", () => {
     expect(html).toContain("Class-wise Academic Marks Ledger");
     expect(html).toContain("background: #102A43");
     expect(html).toContain("@page { size: landscape");
+  });
+});
+
+
+describe("provisional class marksheet result", () => {
+  it("does not label an external-only Class 9 result as a final pass", () => {
+    const subject = { id: "science", classNumber: 9 as const, name: "Science", fullMarks: 100, passMarks: 35, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
+    const record = { id: "r-9", studentId: "s-9", classNumber: 9 as const, term: "First Term" as const, marks: {}, finalMarks: { science: 65 }, updatedAt: "2026-01-01T00:00:00.000Z" };
+    const result = calculateWeightedExamResult([subject], 9, record);
+    const base64 = buildClassLedgerExcelBase64({
+      schoolName: "Shree Saraswati Secondary School", schoolAddress: "Jhapa", classNumber: 9, term: "First Term",
+      subjects: [subject],
+      students: [{ id: "s-9", fullName: "Asha Rai", classNumber: 9, dateOfBirth: "2072-01-01", parentNames: "Parent", guardianName: "Guardian", guardianPhone: "9800000000", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }],
+      examRecords: [record],
+    });
+    const workbook = XLSX.read(base64, { type: "base64" });
+    const rows = XLSX.utils.sheet_to_json<string[]>(workbook.Sheets["Class 9"], { header: 1 });
+    expect(result.provisional).toBe(true);
+    expect(rows.some((row) => row.includes("Provisional - internal pending"))).toBe(true);
   });
 });

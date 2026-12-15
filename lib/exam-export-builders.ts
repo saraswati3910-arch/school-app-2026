@@ -63,7 +63,7 @@ export function buildStudentLedgerExcelBase64(report: StudentLedgerExport) {
         Number.isFinite(obtained) ? obtained : "Not entered",
         subjectResult.grade,
         subjectResult.gradePoint ?? "—",
-        Number.isFinite(obtained) ? (subjectResult.passed ? "Pass" : "Below pass mark") : "Pending",
+        Number.isFinite(obtained) ? (report.result.provisional ? "Provisional" : subjectResult.passed ? "Pass" : "Below pass mark") : "Pending",
       ];
     }),
     [],
@@ -71,7 +71,7 @@ export function buildStudentLedgerExcelBase64(report: StudentLedgerExport) {
     ["Percentage", report.result.percentage === null ? "Not calculated" : `${report.result.percentage}%`],
     ["Grade", report.result.grade],
     ["GPA", report.result.gpa === null ? "Not calculated" : report.result.gpa.toFixed(2)],
-    ["Result", report.result.enteredSubjects === report.subjects.length ? (report.result.passed ? "Pass" : "Needs review") : "Incomplete"],
+    ["Result", report.result.provisional ? "Provisional - internal pending" : report.result.enteredSubjects === report.subjects.length ? (report.result.passed ? "Pass" : "Needs review") : "Incomplete"],
   ];
   const sheet = XLSX.utils.aoa_to_sheet(rows);
   sheet["!cols"] = [{ wch: 46 }, { wch: 14 }, { wch: 14 }, { wch: 17 }, { wch: 10 }, { wch: 13 }, { wch: 19 }];
@@ -140,7 +140,7 @@ function escapeExcelHtml(value: string | number) {
 }
 
 function classResultLabel(result: ExamResult, subjectCount: number) {
-  return result.enteredSubjects === subjectCount ? (result.passed ? "Pass" : "Needs review") : "Incomplete";
+  return result.provisional ? "Provisional - internal pending" : result.enteredSubjects === subjectCount ? (result.passed ? "Pass" : "Needs review") : "Incomplete";
 }
 
 export function buildClassLedgerExcelHtml(report: ClassLedgerExport) {
