@@ -1,0 +1,1 @@
+-- Intentionally empty: snapshot 0006 contains no schema changes.
