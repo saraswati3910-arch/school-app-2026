@@ -23,7 +23,9 @@ export default function AttendanceScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ classNumber?: string }>();
   const [classNumber, setClassNumber] = useState<SchoolClass>(access.role === "attendance_class_teacher" && access.homeClass ? access.homeClass : 1);
-  const classOptions = access.role === "attendance_class_teacher" && access.homeClass ? [{ label: getClassLabel(access.homeClass), value: access.homeClass }] : CLASS_OPTIONS;
+  const classOptions = access.role === "attendance_class_teacher"
+    ? access.homeClass ? [{ label: getClassLabel(access.homeClass), value: access.homeClass }] : []
+    : CLASS_OPTIONS;
   const [date, setDate] = useState(getTodayKey());
   const [term, setTerm] = useState("Term 1");
   const [day, setDay] = useState<RoutineDay>("All days");
@@ -139,7 +141,9 @@ export default function AttendanceScreen() {
                 <Text style={schoolStyles.pageTitle}>Attendance</Text>
                 <Text style={schoolStyles.pageSubtitle}>Record regular attendance by class.</Text>
               </View>
-              <PillSelector items={classOptions} label="Class" onChange={setClassNumber} value={classNumber} />
+              {access.role === "attendance_class_teacher" && !access.homeClass
+                ? <View style={styles.accessNotice}><Text style={styles.accessNoticeTitle}>Home Class not assigned</Text><Text style={styles.accessNoticeText}>Ask the administrator to assign your teacher profile to a Home Class before recording attendance.</Text></View>
+                : <PillSelector items={classOptions} label="Class" onChange={setClassNumber} value={classNumber} /> }
               <Field autoCapitalize="none" label="Attendance date (B.S.)" onChangeText={setDate} placeholder="YYYY-MM-DD (B.S.)" value={date} />
               <PillSelector items={terms.map((item) => ({ label: item, value: item }))} label="Routine term" onChange={setTerm} value={term} />
               <PillSelector items={ROUTINE_DAYS.map((item) => ({ label: item, value: item }))} label="Routine day" onChange={setDay} value={day} />

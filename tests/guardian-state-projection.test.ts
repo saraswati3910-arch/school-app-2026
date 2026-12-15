@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectGuardianState, projectSharedGuardianState } from "../server/_core/guardian-projection";
+import { projectClassTeacherState, projectGuardianState, projectSharedGuardianState } from "../server/_core/guardian-projection";
 import { EMPTY_SCHOOL_STATE, type SchoolState } from "../lib/school-data";
 
 const timestamp = "2026-12-15T00:00:00.000Z";
@@ -105,5 +105,61 @@ describe("guardian school-state privacy projection", () => {
     expect(result.teachers[0]?.loginEmail).toBeUndefined();
     expect(result.teachers[0]?.accessRole).toBeUndefined();
     expect(result.teachers[0]?.notes).toBeUndefined();
+  });
+});
+
+
+describe("class teacher home-class projection", () => {
+  it("returns only the assigned class and removes nested records from other classes", () => {
+    const state: SchoolState = {
+      ...EMPTY_SCHOOL_STATE,
+      students: [
+        { id: "student-a", fullName: "Student A", classNumber: 4, dateOfBirth: "2078-01-01", parentNames: "Parent A", guardianName: "Guardian A", guardianPhone: "9800000001", createdAt: timestamp, updatedAt: timestamp },
+        { id: "student-b", fullName: "Student B", classNumber: 5, dateOfBirth: "2078-02-02", parentNames: "Parent B", guardianName: "Guardian B", guardianPhone: "9800000002", createdAt: timestamp, updatedAt: timestamp },
+      ],
+      teachers: [
+        { id: "teacher-4", fullName: "Teacher 4", subject: "Science", homeClass: 4, loginEmail: "teacher4@example.com", accessRole: "attendance_class_teacher", notes: "private", isAvailable: true, createdAt: timestamp, updatedAt: timestamp },
+        { id: "teacher-5", fullName: "Teacher 5", subject: "Math", homeClass: 5, isAvailable: true, createdAt: timestamp, updatedAt: timestamp },
+      ],
+      routineEntries: [
+        { id: "routine-4", classNumber: 4, term: "2083", day: "Sunday", period: "1", subject: "Science", teacherIds: ["teacher-4"], createdAt: timestamp, updatedAt: timestamp },
+        { id: "routine-5", classNumber: 5, term: "2083", day: "Sunday", period: "1", subject: "Math", teacherIds: ["teacher-5"], createdAt: timestamp, updatedAt: timestamp },
+      ],
+      attendanceRecords: [
+        { id: "attendance-4", date: "2026-12-15", classNumber: 4, marks: { "student-a": "present" }, updatedAt: timestamp },
+        { id: "attendance-5", date: "2026-12-15", classNumber: 5, marks: { "student-b": "absent" }, updatedAt: timestamp },
+      ],
+      examSubjects: [
+        { id: "subject-4", classNumber: 4, name: "Science", fullMarks: 100, passMarks: 35, createdAt: timestamp, updatedAt: timestamp },
+        { id: "subject-5", classNumber: 5, name: "Math", fullMarks: 100, passMarks: 35, createdAt: timestamp, updatedAt: timestamp },
+      ],
+      examRecords: [
+        { id: "exam-4", studentId: "student-a", classNumber: 4, term: "First Term", marks: { "subject-4": 80 }, updatedAt: timestamp },
+        { id: "exam-5", studentId: "student-b", classNumber: 5, term: "First Term", marks: { "subject-5": 90 }, updatedAt: timestamp },
+      ],
+      continuousAssessments: [
+        { id: "assessment-a", studentId: "student-a", classNumber: 4, framework: "grades-4-5", area: "Science", indicator: "Participation", rating: 3, phase: "regular", assessedDate: timestamp, createdAt: timestamp, updatedAt: timestamp },
+        { id: "assessment-b", studentId: "student-b", classNumber: 5, framework: "grades-4-5", area: "Math", indicator: "Participation", rating: 4, phase: "regular", assessedDate: timestamp, createdAt: timestamp, updatedAt: timestamp },
+      ],
+    };
+
+    const result = projectClassTeacherState(state, "teacher-4", 4);
+
+    expect(result.students.map((student) => student.id)).toEqual(["student-a"]);
+    expect(result.teachers.map((teacher) => teacher.id)).toEqual(["teacher-4"]);
+    expect(result.teachers[0]?.loginEmail).toBeUndefined();
+    expect(result.teachers[0]?.accessRole).toBeUndefined();
+    expect(result.teachers[0]?.notes).toBeUndefined();
+    expect(result.attendanceRecords.map((record) => record.id)).toEqual(["attendance-4"]);
+    expect(result.examSubjects.map((subject) => subject.id)).toEqual(["subject-4"]);
+    expect(result.examRecords.map((record) => record.id)).toEqual(["exam-4"]);
+    expect(result.continuousAssessments?.map((record) => record.id)).toEqual(["assessment-a"]);
+    expect(result.routineEntries.map((record) => record.id)).toEqual(["routine-4"]);
+  });
+
+  it("fails closed when a class teacher has no home class", () => {
+    const result = projectClassTeacherState({ ...EMPTY_SCHOOL_STATE, students: [{ id: "private", fullName: "Private", classNumber: 1, dateOfBirth: "", parentNames: "", guardianName: "", guardianPhone: "", createdAt: timestamp, updatedAt: timestamp }] }, "teacher-1");
+    expect(result.students).toEqual([]);
+    expect(result.attendanceRecords).toEqual([]);
   });
 });

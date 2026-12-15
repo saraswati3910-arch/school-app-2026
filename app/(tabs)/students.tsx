@@ -19,21 +19,37 @@ export default function StudentsScreen() {
   const { access, schoolIdentity, state, isLoading, addStudent, updateStudent, bulkUpdateStudents } = useSchoolData();
   const canManageHomeClass = Boolean(access.homeClass && (access.role === "class_teacher" || access.role === "attendance_class_teacher") && access.canEditStudentDetails(access.homeClass));
   const canAddStudents = access.canManageSchool || canManageHomeClass;
-  const [classFilter, setClassFilter] = useState<SchoolClass | "all">("all");
+  const isHomeClassTeacher = access.role === "class_teacher" || access.role === "attendance_class_teacher";
+  const classOptions = isHomeClassTeacher && access.homeClass
+    ? [{ label: getClassLabel(access.homeClass), value: access.homeClass }]
+    : isHomeClassTeacher ? [] : CLASS_OPTIONS;
+  const [classFilter, setClassFilter] = useState<SchoolClass | "all">(isHomeClassTeacher && access.homeClass ? access.homeClass : "all");
   const [query, setQuery] = useState("");
   const [formVisible, setFormVisible] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState<Student | undefined>();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkEditVisible, setBulkEditVisible] = useState(false);
 
+  useEffect(() => {
+    if (isHomeClassTeacher && access.homeClass !== undefined && classFilter !== access.homeClass) {
+      setClassFilter(access.homeClass);
+      setSelectedIds([]);
+    }
+    if (isHomeClassTeacher && access.homeClass === undefined && classFilter !== "all") {
+      setClassFilter("all");
+      setSelectedIds([]);
+    }
+  }, [access.homeClass, classFilter, isHomeClassTeacher]);
+
   const filteredStudents = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return state.students
       .filter((student) => student.isActive !== false)
+      .filter((student) => !isHomeClassTeacher || access.homeClass !== undefined && student.classNumber === access.homeClass)
       .filter((student) => classFilter === "all" || student.classNumber === classFilter)
       .filter((student) => !normalizedQuery || `${student.fullName} ${access.sharedGuest ? "" : `${student.guardianName} ${student.guardianPhone}`}`.toLowerCase().includes(normalizedQuery))
       .sort((left, right) => left.fullName.localeCompare(right.fullName));
-  }, [access.sharedGuest, classFilter, query, state.students]);
+  }, [access.homeClass, access.sharedGuest, classFilter, isHomeClassTeacher, query, state.students]);
 
   const editableStudents = filteredStudents.filter((student) => access.canEditStudentDetails(student.classNumber));
   const selectionMode = editableStudents.length > 0 && selectedIds.length > 0;
@@ -125,7 +141,7 @@ export default function StudentsScreen() {
               <View style={schoolStyles.rowBetween}>
                 <View style={styles.headerCopy}>
                   <Text style={schoolStyles.pageTitle}>Students</Text>
-                  <Text style={schoolStyles.pageSubtitle}>Family contacts for classes 1–10.</Text>
+                  <Text style={schoolStyles.pageSubtitle}>{isHomeClassTeacher ? access.homeClass ? `Family contacts for ${getClassLabel(access.homeClass)}.` : "Your Home Class access is not assigned yet." : "Family contacts for classes 1–10."}</Text>
                 </View>
                 {canAddStudents ? <View style={styles.headerActions}><AppButton compact icon="person-add" label="Add" onPress={openNew} />{access.canManageSchool ? <AppButton compact icon="upload-file" label="Import Excel" onPress={() => { void importStudents(); }} variant="outline" /> : null}</View> : null}
               </View>
@@ -141,7 +157,7 @@ export default function StudentsScreen() {
                   value={query}
                 />
               </View>
-              <PillSelector items={CLASS_OPTIONS} label="Class" onChange={setClassFilter} value={classFilter} />
+              {isHomeClassTeacher && !access.homeClass ? <View style={styles.accessNotice}><Text style={styles.accessNoticeTitle}>Home Class not assigned</Text><Text style={styles.accessNoticeText}>Ask the administrator to assign your teacher profile to a Home Class before managing students.</Text></View> : <PillSelector items={classOptions} label="Class" onChange={setClassFilter} value={classFilter} />}
               {editableStudents.length > 0 ? <View style={styles.bulkBar}><Text style={styles.bulkHint}>{selectionMode ? `${selectedIds.length} selected` : access.role === "class_teacher" || access.role === "attendance_class_teacher" ? `Edit ${access.teacherName ?? "your"} home-class details` : "Bulk edit missing details"}</Text><View style={styles.bulkActions}><AppButton compact icon={selectionMode ? "edit" : "check-box"} label={selectionMode ? "Edit selected" : "Select students"} onPress={() => selectionMode ? setBulkEditVisible(true) : setSelectedIds([editableStudents[0]!.id])} variant="secondary" />{editableStudents.length > 0 ? <AppButton compact label={selectedIds.length === editableStudents.length ? "Clear" : "Select editable"} onPress={selectVisible} variant="outline" /> : null}</View></View> : null}
               {access.canManageSchool ? <AppButton disabled={classFilter === "all" || isLoading} icon="file-download" label={classFilter === "all" ? "Choose a class to download Excel" : `Download ${getClassLabel(classFilter)} Excel`} onPress={() => void exportSelectedClass()} variant="secondary" /> : null}
               {access.canManageSchool ? <AppButton disabled={state.students.length === 0 || isLoading} icon="file-download" label="Download Classes 1–10 Excel" onPress={() => void exportAllClasses()} variant="secondary" /> : null}

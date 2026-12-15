@@ -100,9 +100,35 @@ describe("shared school workspace router", () => {
     await expect(caller.schoolStudents.archive({ studentId: otherStudent.id })).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
+  it("projects the shared workspace to only a class teacher's assigned home class", async () => {
+    const teacher = { id: "teacher-4", fullName: "Class Teacher", subject: "All", homeClass: 4, isAvailable: true, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
+    const students = [
+      { id: "student-4", fullName: "Student 4", classNumber: 4, dateOfBirth: "", parentNames: "", guardianName: "", guardianPhone: "", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" },
+      { id: "student-5", fullName: "Student 5", classNumber: 5, dateOfBirth: "", parentNames: "", guardianName: "", guardianPhone: "", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" },
+    ];
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("attendance_class_teacher", teacher.id));
+    dbMocks.getSchoolWorkspaceState.mockResolvedValue({
+      stateJson: JSON.stringify({ ...emptyState, teachers: [teacher], students }),
+      stateUpdatedAt,
+      workspaceId: workspace.id,
+    });
+    const caller = appRouter.createCaller(authenticatedContext());
+    const result = await caller.schoolSync.get();
+
+    expect(result.state?.students.map((student) => student.id)).toEqual(["student-4"]);
+    expect(result.state?.teachers.map((item) => item.id)).toEqual(["teacher-4"]);
+  });
+
   it("allows attendance class teachers to save attendance only for their own home class", async () => {
     const teacher = { id: "teacher-4", fullName: "Class Teacher", subject: "All", homeClass: 4, accessRole: "attendance_class_teacher" as const, isAvailable: true, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
-    const state = { ...emptyState, teachers: [teacher] };
+    const state = {
+      ...emptyState,
+      teachers: [teacher],
+      students: [
+        { id: "student-4", fullName: "Class 4 student", classNumber: 4, dateOfBirth: "", parentNames: "", guardianName: "", guardianPhone: "", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" },
+        { id: "student-5", fullName: "Class 5 student", classNumber: 5, dateOfBirth: "", parentNames: "", guardianName: "", guardianPhone: "", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" },
+      ],
+    };
     dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("attendance_class_teacher", teacher.id));
     dbMocks.getSchoolWorkspaceState.mockResolvedValue({ stateJson: JSON.stringify(state), stateUpdatedAt, workspaceId: workspace.id });
     dbMocks.listSchoolWorkspaceMembers.mockResolvedValue([]);
@@ -114,6 +140,10 @@ describe("shared school workspace router", () => {
 
     await expect(caller.schoolAttendance.save({
       classNumber: 5, date: "2026-12-15", term: "First Term", day: "All days", marks: { "student-4": "present" },
+    })).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    await expect(caller.schoolAttendance.save({
+      classNumber: 4, date: "2026-12-15", term: "First Term", day: "All days", marks: { "student-5": "present" },
     })).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
