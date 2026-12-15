@@ -213,7 +213,7 @@ export function registerGoogleAuthRoutes(app: Express) {
           }),
           expiresAt: new Date(Date.now() + 3 * 60 * 1000),
         });
-        return res.redirect(`manusadmin://oauth/callback?code=${encodeURIComponent(oneTimeCode)}`);
+        return res.redirect(`manusschoolclassadmin://oauth/callback?code=${encodeURIComponent(oneTimeCode)}`);
       }
 
       res.cookie(COOKIE_NAME, sessionToken, getSessionCookieOptions(req));
