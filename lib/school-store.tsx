@@ -289,28 +289,38 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
     stateRef.current = state;
   }, [state]);
 
+  const refreshSchoolAccess = schoolAccessQuery.refetch;
+  const refreshCloudSchool = cloudSchoolQuery.refetch;
+  const activeWorkspaceKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (isLoading) return;
     let mounted = true;
-    const refreshWorkspace = () => {
+    const refreshWorkspace = (workspaceKey: string | null) => {
+      // A workspace switch should clear the previous workspace's in-memory
+      // view. Ordinary component/query re-renders must never clear the register.
+      if (activeWorkspaceKeyRef.current === workspaceKey) return;
+      activeWorkspaceKeyRef.current = workspaceKey;
       stateRef.current = EMPTY_SCHOOL_STATE;
       setState(EMPTY_SCHOOL_STATE);
       lastSyncedFingerprint.current = "";
-      void schoolAccessQuery.refetch();
-      void cloudSchoolQuery.refetch();
+      void refreshSchoolAccess();
+      void refreshCloudSchool();
     };
-    void loadActiveWorkspaceKey().then(() => {
-      if (mounted) {
-        void schoolAccessQuery.refetch();
-        void cloudSchoolQuery.refetch();
-      }
+    void loadActiveWorkspaceKey().then((workspaceKey) => {
+      if (!mounted) return;
+      activeWorkspaceKeyRef.current = workspaceKey;
+      // Initial mount refreshes the server copy without wiping the locally
+      // restored register. The server response will reconcile it below.
+      void refreshSchoolAccess();
+      void refreshCloudSchool();
     });
     const unsubscribe = subscribeActiveWorkspace(refreshWorkspace);
     return () => {
       mounted = false;
       unsubscribe();
     };
-  }, [cloudSchoolQuery, isLoading, schoolAccessQuery]);
+  }, [isLoading, refreshCloudSchool, refreshSchoolAccess]);
 
   useEffect(() => {
     let isMounted = true;
