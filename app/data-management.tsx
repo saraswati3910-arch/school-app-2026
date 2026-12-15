@@ -5,6 +5,7 @@ import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, schoolStyles } from "@/components/school-ui";
 import { exportSchoolBackupFile, pickAndReadSchoolBackup } from "@/lib/school-backup";
 import { parseSchoolBackup } from "@/lib/school-backup-core";
+import { parseSchoolState } from "@/lib/school-data";
 import { useSchoolData } from "@/lib/school-store";
 import { trpc } from "@/lib/trpc";
 
@@ -37,7 +38,7 @@ export default function DataManagementScreen() {
           { text: "Cancel", style: "cancel" },
           { text: "Restore Cloud register", style: "destructive", onPress: () => {
             void restoreCloudBackup.mutateAsync({ state: restored }).then((result) => {
-              replaceState(result.state);
+              replaceState(parseSchoolState(result.state));
               void utils.schoolBackups.list.invalidate();
               Alert.alert("Restore complete", "The school register was restored to Cloud. The previous Cloud data was kept as a pre-restore backup.");
             }).catch((error) => Alert.alert("Restore failed", error instanceof Error ? error.message : "The backup could not be restored."));
