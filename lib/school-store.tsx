@@ -289,38 +289,44 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
     stateRef.current = state;
   }, [state]);
 
-  const refreshSchoolAccess = schoolAccessQuery.refetch;
-  const refreshCloudSchool = cloudSchoolQuery.refetch;
+  const refreshSchoolAccessRef = useRef(schoolAccessQuery.refetch);
+  const refreshCloudSchoolRef = useRef(cloudSchoolQuery.refetch);
+  refreshSchoolAccessRef.current = schoolAccessQuery.refetch;
+  refreshCloudSchoolRef.current = cloudSchoolQuery.refetch;
   const activeWorkspaceKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (isLoading) return;
     let mounted = true;
     const refreshWorkspace = (workspaceKey: string | null) => {
-      // A workspace switch should clear the previous workspace's in-memory
-      // view. Ordinary component/query re-renders must never clear the register.
-      if (activeWorkspaceKeyRef.current === workspaceKey) return;
+      const previousWorkspaceKey = activeWorkspaceKeyRef.current;
       activeWorkspaceKeyRef.current = workspaceKey;
-      stateRef.current = EMPTY_SCHOOL_STATE;
-      setState(EMPTY_SCHOOL_STATE);
-      lastSyncedFingerprint.current = "";
-      void refreshSchoolAccess();
-      void refreshCloudSchool();
+
+      // The first persisted workspace selection is initialization, not a
+      // switch. Never erase the restored school register for null -> key.
+      // Only a change from one known workspace to another resets the view.
+      if (previousWorkspaceKey !== null && previousWorkspaceKey !== workspaceKey) {
+        stateRef.current = EMPTY_SCHOOL_STATE;
+        setState(EMPTY_SCHOOL_STATE);
+        lastSyncedFingerprint.current = "";
+      }
+      void refreshSchoolAccessRef.current();
+      void refreshCloudSchoolRef.current();
     };
     void loadActiveWorkspaceKey().then((workspaceKey) => {
       if (!mounted) return;
-      activeWorkspaceKeyRef.current = workspaceKey;
-      // Initial mount refreshes the server copy without wiping the locally
-      // restored register. The server response will reconcile it below.
-      void refreshSchoolAccess();
-      void refreshCloudSchool();
+      // If a selection event arrived while storage was loading, keep the
+      // event's newer key rather than replacing it with the initial read.
+      if (activeWorkspaceKeyRef.current === null) activeWorkspaceKeyRef.current = workspaceKey;
+      void refreshSchoolAccessRef.current();
+      void refreshCloudSchoolRef.current();
     });
     const unsubscribe = subscribeActiveWorkspace(refreshWorkspace);
     return () => {
       mounted = false;
       unsubscribe();
     };
-  }, [isLoading, refreshCloudSchool, refreshSchoolAccess]);
+  }, [isLoading]);
 
   useEffect(() => {
     let isMounted = true;
