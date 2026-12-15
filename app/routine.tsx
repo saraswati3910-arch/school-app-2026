@@ -1,7 +1,8 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import * as ImagePicker from "expo-image-picker";
 
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, AppModal, Field, PillSelector, schoolStyles } from "@/components/school-ui";
@@ -9,10 +10,21 @@ import { ROUTINE_DAYS, ROUTINE_TERMS, ROUTINE_PERIODS, getRoutineForClass, getRo
 import { exportRoutineExcel, exportRoutinePdf } from "@/lib/routine-export";
 import { CLASS_NUMBERS, getClassLabel, type RoutineDay, type RoutineEntry, type SchoolClass } from "@/lib/school-data";
 import { useSchoolData } from "@/lib/school-store";
+import { trpc } from "@/lib/trpc";
 
 const CLASS_OPTIONS = CLASS_NUMBERS.map((classNumber) => ({ label: getClassLabel(classNumber), value: classNumber }));
 const DAY_OPTIONS = ROUTINE_DAYS.map((day) => ({ label: day, value: day }));
 const PERIOD_OPTIONS = ROUTINE_PERIODS.map((period) => ({ label: `P${period.id} · ${period.time}`, value: period.id }));
+
+type RoutineImageDraft = {
+  classNumber: SchoolClass;
+  day: RoutineDay;
+  period: string;
+  subject: string;
+  teacherIds: string[];
+  teacherNames: string[];
+  unmatchedTeacherNames: string[];
+};
 
 export default function RoutineScreen() {
   const router = useRouter();
@@ -22,6 +34,45 @@ export default function RoutineScreen() {
   const [day, setDay] = useState<RoutineDay>("All days");
   const [editorVisible, setEditorVisible] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState<RoutineEntry | undefined>();
+  const analyzeRoutineImage = trpc.schoolRoutine.analyzeImage.useMutation();
+  const [routineReviewVisible, setRoutineReviewVisible] = useState(false);
+  const [routineDrafts, setRoutineDrafts] = useState<RoutineImageDraft[]>([]);
+  const [routineImageUri, setRoutineImageUri] = useState("");
+  const [routineImportTerm, setRoutineImportTerm] = useState("Term 1");
+  const [ignoredRoutineRows, setIgnoredRoutineRows] = useState(0);
+
+  const importRoutineImage = async () => {
+    if (!access.canManageSchool || analyzeRoutineImage.isPending) return;
+    try {
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: false,
+        quality: 0.82,
+        base64: true,
+      });
+      if (picked.canceled || !picked.assets[0]) return;
+      const asset = picked.assets[0];
+      if (!asset.base64) throw new Error("फोटो पढ्न सकिएन। JPEG वा PNG तस्वीर छानेर फेरि प्रयास गर्नुहोस्।");
+      if (asset.base64.length > 4_800_000) throw new Error("फोटो धेरै ठूलो छ। Crop गरेर वा कम resolution को JPEG पठाउनुहोस्।");
+      const mimeType = asset.mimeType === "image/png" ? "image/png" : asset.mimeType === "image/webp" ? "image/webp" : "image/jpeg";
+      const result = await analyzeRoutineImage.mutateAsync({ mimeType, base64: asset.base64 });
+      setRoutineDrafts(result.entries.map((entry) => ({
+        classNumber: entry.classNumber as SchoolClass,
+        day: entry.day as RoutineDay,
+        period: entry.period,
+        subject: entry.subject,
+        teacherIds: entry.teacherIds,
+        teacherNames: entry.teacherNames,
+        unmatchedTeacherNames: entry.unmatchedTeacherNames,
+      })));
+      setRoutineImportTerm(result.term || term);
+      setIgnoredRoutineRows(result.ignoredRows);
+      setRoutineImageUri(asset.uri);
+      setRoutineReviewVisible(true);
+    } catch (error) {
+      Alert.alert("Routine पढ्न सकिएन", error instanceof Error ? error.message : "JPEG/PNG फोटो फेरि छानेर प्रयास गर्नुहोस्।");
+    }
+  };
   const terms = useMemo(() => Array.from(new Set([...ROUTINE_TERMS, ...state.routineEntries.map((entry) => entry.term)])), [state.routineEntries]);
   const lessons = useMemo(() => getRoutineForClass(state.routineEntries, classNumber, term, day), [classNumber, day, state.routineEntries, term]);
   const routineReport = useMemo(() => ({ schoolName: schoolIdentity.name, schoolAddress: schoolIdentity.address, classNumber, term, day, rows: lessons.map((lesson) => ({ period: lesson.period, time: getRoutinePeriod(lesson.period)?.time ?? "", subject: lesson.subject, teachers: lesson.teacherIds.map((teacherId) => state.teachers.find((teacher) => teacher.id === teacherId)?.fullName ?? "Removed teacher").join(" · ") })) }), [classNumber, day, lessons, schoolIdentity.address, schoolIdentity.name, state.teachers, term]);
@@ -60,6 +111,7 @@ export default function RoutineScreen() {
               </View>
               {day !== "All days" ? <View style={styles.overrideCard}><Text style={styles.overrideTitle}>{day} manual override</Text><Text style={styles.overrideText}>Save a period for this weekday to replace the All days period for the same class, term, and period. Proxy will follow this override.</Text></View> : null}
               {access.canManageSchool ? <AppButton icon="add" label={day === "All days" ? "Add base routine period" : `Add ${day} override`} onPress={openNew} /> : <View style={styles.readOnlyCard}><Text style={styles.readOnlyText}>Read-only access: timetable changes are available to the administrator only.</Text></View>}
+              {access.canManageSchool ? <AppButton disabled={analyzeRoutineImage.isPending} icon="image" label={analyzeRoutineImage.isPending ? "Reading timetable image…" : "Bulk import routine from JPEG"} onPress={() => void importRoutineImage()} variant="secondary" /> : null}
               <View style={styles.exportRow}><View style={styles.exportButton}><AppButton icon="table-view" label="Export Excel" onPress={() => { void exportRoutineExcel(routineReport).catch(() => Alert.alert("Excel export unavailable", "The class routine workbook could not be created or shared.")); }} variant="outline" /></View><View style={styles.exportButton}><AppButton icon="picture-as-pdf" label="Export PDF" onPress={() => { void exportRoutinePdf(routineReport).catch(() => Alert.alert("PDF export unavailable", "The class routine PDF could not be created or shared.")); }} variant="outline" /></View></View>
               {lessons.length ? <Text style={styles.sectionLabel}>SCHEDULED PERIODS</Text> : null}
             </View>
@@ -69,6 +121,17 @@ export default function RoutineScreen() {
         />
       </View>
       <RoutineEditor classNumber={classNumber} defaultDay={day} defaultTerm={term} entry={selectedEntry} onClose={() => setEditorVisible(false)} visible={editorVisible} />
+      <RoutineImageReviewModal
+        entries={routineDrafts}
+        teachers={state.teachers}
+        ignoredRows={ignoredRoutineRows}
+        imageUri={routineImageUri}
+        onClose={() => setRoutineReviewVisible(false)}
+        onSaved={() => { setRoutineReviewVisible(false); setClassNumber(routineDrafts[0]?.classNumber ?? classNumber); setTerm(routineImportTerm); setDay(routineDrafts[0]?.day ?? "All days"); }}
+        setEntries={setRoutineDrafts}
+        term={routineImportTerm}
+        visible={routineReviewVisible}
+      />
     </ScreenContainer>
   );
 }
@@ -145,8 +208,111 @@ function TeacherMultiSelect({ teachers, selectedIds, onChange }: { teachers: { i
   );
 }
 
+ 
+function RoutineImageReviewModal({ entries, setEntries, teachers, imageUri, ignoredRows, term, visible, onClose, onSaved }: {
+  entries: RoutineImageDraft[];
+  setEntries: (entries: RoutineImageDraft[]) => void;
+  teachers: { id: string; fullName: string }[];
+  imageUri: string;
+  ignoredRows: number;
+  term: string;
+  visible: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { saveRoutineEntriesBulk, state } = useSchoolData();
+  const [activeTerm, setActiveTerm] = useState(term);
+
+  useEffect(() => {
+    if (visible) setActiveTerm(term);
+  }, [term, visible]);
+
+  const updateEntry = (index: number, patch: Partial<RoutineImageDraft>) => {
+    setEntries(entries.map((entry, entryIndex) => entryIndex === index ? { ...entry, ...patch } : entry));
+  };
+
+  const save = () => {
+    if (!activeTerm.trim()) {
+      Alert.alert("Term आवश्यक छ", "Routine कुन Term को हो लेख्नुहोस्।");
+      return;
+    }
+    const incompleteIndex = entries.findIndex((entry) => !entry.subject.trim() || entry.teacherIds.length === 0);
+    if (incompleteIndex >= 0) {
+      Alert.alert("Teacher/Subject मिलाउनुहोस्", `क्रम संख्या ${incompleteIndex + 1} मा Subject वा Teacher छुटेको छ। सबै मिलाएर मात्र Save गर्नुहोस्।`);
+      return;
+    }
+    const withinImageKeys = new Set<string>();
+    const duplicate = entries.find((entry) => {
+      const key = `${entry.classNumber}|${entry.day}|${entry.period}`;
+      if (withinImageKeys.has(key)) return true;
+      withinImageKeys.add(key);
+      return false;
+    });
+    if (duplicate) {
+      Alert.alert("Duplicate period भेटियो", `${getClassLabel(duplicate.classNumber)}, ${duplicate.day}, Period ${duplicate.period} दोहोरिएको छ। Import अघि duplicate सच्याउनुहोस्।`);
+      return;
+    }
+    const existingKeys = new Set(state.routineEntries.map((entry) => `${entry.classNumber}|${entry.term}|${entry.day}|${entry.period}`));
+    const overwrites = entries.filter((entry) => existingKeys.has(`${entry.classNumber}|${activeTerm.trim()}|${entry.day}|${entry.period}`)).length;
+    Alert.alert(
+      "Routine Import पुष्टि गर्नुहोस्",
+      `${entries.length} वटा period save हुन्छन्। ${overwrites} वटा पुराना Class + Term + Day + Period entry replace हुनेछन्।`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Import & Save",
+          onPress: () => {
+            saveRoutineEntriesBulk(entries.map((entry) => ({
+              classNumber: entry.classNumber,
+              term: activeTerm.trim(),
+              day: entry.day,
+              period: entry.period,
+              subject: entry.subject.trim(),
+              teacherIds: entry.teacherIds,
+            })));
+            Alert.alert("Routine Import सफल", `${entries.length} वटा period सुरक्षित गरियो। अब Teacher/Class अनुसार Routine र Proxy मा प्रयोग हुन्छ।`);
+            onSaved();
+          },
+        },
+      ],
+    );
+  };
+
+  return (
+    <AppModal onClose={onClose} title={`Review timetable · ${entries.length} periods`} visible={visible}>
+      <ScrollView contentContainerStyle={schoolStyles.formContent} keyboardShouldPersistTaps="handled" style={schoolStyles.formScroll}>
+        <Text style={styles.importIntro}>AI ले JPEG बाट पढेको Routine जाँच्नुहोस्। कक्षा, दिन, Period, Subject र Teacher सच्याएर मात्र Save हुन्छ।</Text>
+        {imageUri ? <Image resizeMode="contain" source={{ uri: imageUri }} style={styles.importImage} /> : null}
+        <Field label="Term" onChangeText={setActiveTerm} placeholder="e.g. Term 1" value={activeTerm} />
+        {ignoredRows > 0 ? <View style={styles.importWarning}><Text style={styles.importWarningText}>{ignoredRows} वटा अस्पष्ट/अपूर्ण cell छुटाइएको छ। Original timetable सँग तुलना गर्नुहोस्।</Text></View> : null}
+        {entries.map((entry, index) => (
+          <View key={`${entry.classNumber}-${entry.day}-${entry.period}-${index}`} style={styles.importEntryCard}>
+            <Text style={styles.importEntryTitle}>Entry {index + 1}</Text>
+            <PillSelector items={CLASS_OPTIONS} label="Class" onChange={(value) => updateEntry(index, { classNumber: value })} value={entry.classNumber} />
+            <PillSelector items={DAY_OPTIONS} label="Day" onChange={(value) => updateEntry(index, { day: value })} value={entry.day} />
+            <PillSelector items={PERIOD_OPTIONS} label="Period" onChange={(value) => updateEntry(index, { period: value })} value={entry.period} />
+            <Field label="Subject" onChangeText={(value) => updateEntry(index, { subject: value })} value={entry.subject} />
+            {entry.unmatchedTeacherNames.length ? <View style={styles.importWarning}><Text style={styles.importWarningText}>नमिलेको नाम: {entry.unmatchedTeacherNames.join(", ")}। तलबाट सही Teacher छान्नुहोस्।</Text></View> : null}
+            <TeacherMultiSelect selectedIds={entry.teacherIds} teachers={teachers} onChange={(value) => updateEntry(index, { teacherIds: value })} />
+          </View>
+        ))}
+        <View style={schoolStyles.formActions}>
+          <AppButton icon="save" label={`Save all ${entries.length} periods`} onPress={save} />
+          <AppButton label="Cancel" onPress={onClose} variant="outline" />
+        </View>
+      </ScrollView>
+    </AppModal>
+  );
+}
+
 const styles = StyleSheet.create({
   header: { gap: 15, marginBottom: 2 },
+  importIntro: { color: "#334E68", fontSize: 13, lineHeight: 19, fontWeight: "600" },
+  importImage: { width: "100%", height: 170, backgroundColor: "#F3F7FC", borderRadius: 12 },
+  importEntryCard: { borderColor: "#D9E2EF", borderWidth: 1, borderRadius: 14, padding: 12, gap: 10 },
+  importEntryTitle: { color: "#1D4ED8", fontSize: 13, fontWeight: "800" },
+  importWarning: { backgroundColor: "#FFF7E6", borderColor: "#F6D79B", borderWidth: 1, borderRadius: 10, padding: 10 },
+  importWarningText: { color: "#7A4A00", fontSize: 12, lineHeight: 17, fontWeight: "700" },
   linkCard: { alignItems: "flex-start", backgroundColor: "#EAF7EE", borderRadius: 14, flexDirection: "row", gap: 10, padding: 13 },
   linkText: { color: "#166534", flex: 1, fontSize: 13, fontWeight: "600", lineHeight: 18 },
   overrideCard: { backgroundColor: "#FFF7E6", borderColor: "#F6D79B", borderRadius: 14, borderWidth: 1, gap: 4, padding: 13 },
