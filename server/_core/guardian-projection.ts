@@ -76,11 +76,10 @@ export function projectClassTeacherState(state: SchoolState, teacherId: string, 
   // Every teacher may view the complete student register. Class/subject
   // permissions are enforced separately for marks and continuous assessment.
   const studentIds = new Set(state.students.map((student) => student.id));
-  const classRoutines = homeClass === undefined
-    ? []
-    : state.routineEntries.filter((entry) => entry.classNumber === homeClass);
-  const teacherIds = new Set(classRoutines.flatMap((entry) => entry.teacherIds));
-  teacherIds.add(teacherId);
+  // Staff need the complete timetable to calculate proxy availability and avoid
+  // assigning a teacher who is already teaching elsewhere in the same period.
+  const classRoutines = state.routineEntries;
+  const teacherIds = new Set(state.teachers.map((teacher) => teacher.id));
   const promotionHistory = (state.promotionHistory ?? [])
     .map((record) => ({
       ...record,
@@ -102,9 +101,7 @@ export function projectClassTeacherState(state: SchoolState, teacherId: string, 
     // Return full student details for every class. Editing is still restricted
     // by the schoolStudents API to the teacher's assigned home class.
     students: state.students,
-    teachers: state.teachers
-      .filter((teacher) => teacherIds.has(teacher.id))
-      .map((teacher) => ({ ...teacher, loginEmail: undefined, accessRole: undefined, notes: undefined })),
+    teachers: state.teachers.map((teacher) => ({ ...teacher, loginEmail: undefined, accessRole: undefined, notes: undefined })),
     attendanceRecords: state.attendanceRecords
       .filter((record) => record.classNumber === homeClass)
       .map((record) => ({
@@ -115,7 +112,7 @@ export function projectClassTeacherState(state: SchoolState, teacherId: string, 
           : undefined,
         proxyAssignments: undefined,
       })),
-    proxyAssignments: state.proxyAssignments.filter((assignment) => assignment.classNumber === homeClass),
+    proxyAssignments: state.proxyAssignments,
     routineEntries: classRoutines,
     examSubjects: state.examSubjects.filter((subject) =>
       subject.classNumber === homeClass ||
