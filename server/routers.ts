@@ -324,6 +324,42 @@ async function requireWorkspaceAccess(ctx: { req: { header: (name: string) => st
   const request = ctx.req as { header?: (name: string) => string | undefined; headers?: Record<string, string | string[] | undefined> };
   const headerValue = typeof request.header === "function" ? request.header("x-school-workspace") : request.headers?.["x-school-workspace"];
   const selectedKey = Array.isArray(headerValue) ? headerValue[0] : headerValue;
+
+  // Resolve individual username/password accounts directly to their school
+  // workspace member. These accounts use school-account:<id>:<version>
+  // identities and do not have a Gmail membership row.
+  const schoolAccountMatch = /^school-account:(\\d+):(\\d+)$/.exec(ctx.user.openId);
+  if (schoolAccountMatch) {
+    const account = await db.getSchoolLoginAccountForSession(
+      Number(schoolAccountMatch[1]),
+      Number(schoolAccountMatch[2]),
+    );
+    if (!account) {
+      throw new TRPCError({ code: "UNAUTHORIZED", message: "This school account is disabled or its password was reset. Sign in again." });
+    }
+    if (selectedKey && selectedKey !== db.SCHOOL_WORKSPACE_SLUG) {
+      throw new TRPCError({ code: "FORBIDDEN", message: "This school login is limited to the primary school workspace." });
+    }
+    const workspace = await db.getSchoolWorkspaceBySlug();
+    if (!workspace || workspace.id !== account.workspaceId) {
+      throw new TRPCError({ code: "FORBIDDEN", message: "This account is not assigned to the active school workspace." });
+    }
+    const now = new Date();
+    return {
+      workspace,
+      member: {
+        id: -100000 - account.id,
+        workspaceId: account.workspaceId,
+        email: db.schoolLoginAccountEmail(account.id),
+        role: account.accountRole === "teacher" ? account.teacherAccessRole ?? "viewer" : "guardian",
+        teacherId: account.teacherId ?? null,
+        studentId: account.studentId ?? null,
+        createdAt: account.createdAt ?? now,
+        updatedAt: account.updatedAt ?? now,
+      },
+    } as WorkspaceAccess;
+  }
+
   const schoolRole = roleForOpenId(ctx.user.openId);
   if (schoolRole) {
     if (selectedKey && selectedKey !== db.SCHOOL_WORKSPACE_SLUG) throw new TRPCError({ code: "FORBIDDEN", message: "This school login is limited to the primary school workspace." });
