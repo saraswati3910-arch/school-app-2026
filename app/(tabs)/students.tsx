@@ -89,7 +89,7 @@ export default function StudentsScreen() {
       }
       const mismatchedClass = classFilter !== "all" ? rows.find((row) => row.classNumber !== classFilter) : undefined;
       if (mismatchedClass) {
-        Alert.alert("Wrong class workbook", `You selected ${getClassLabel(classFilter)} but the workbook also contains ${getClassLabel(mismatchedClass.classNumber)}. Choose All for a consolidated workbook or select the matching class.`);
+        Alert.alert("Wrong class workbook", `You selected ${getClassLabel(classFilter === "all" ? mismatchedClass.classNumber : classFilter)} but the workbook also contains ${getClassLabel(mismatchedClass.classNumber)}. Choose All for a consolidated workbook or select the matching class.`);
         return;
       }
       const invalidRowIndex = rows.findIndex((row) =>
