@@ -280,3 +280,34 @@ export const schoolAdminMessages = mysqlTable(
 );
 
 export type SchoolAdminMessage = typeof schoolAdminMessages.$inferSelect;
+
+
+/** Small school notice/homework files stored in TiDB when object storage is unavailable. */
+export const schoolFileBlobs = mysqlTable(
+  "school_file_blobs",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    storageKey: varchar("storage_key", { length: 512 }).notNull(),
+    contentBase64: mediumtext("content_base64").notNull(),
+    contentType: varchar("content_type", { length: 128 }).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("school_file_blob_key_unique").on(table.storageKey)],
+);
+
+/** One-time exchange codes keep long-lived mobile sessions out of deep-link URLs. */
+export const mobileOAuthCodes = mysqlTable(
+  "mobile_oauth_codes",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    codeHash: varchar("code_hash", { length: 64 }).notNull(),
+    sessionToken: mediumtext("session_token").notNull(),
+    userJson: mediumtext("user_json").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("mobile_oauth_code_hash_unique").on(table.codeHash),
+    index("mobile_oauth_code_expiry_index").on(table.expiresAt),
+  ],
+);

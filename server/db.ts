@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lt, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
   InsertUser,
@@ -14,6 +14,8 @@ import {
   schoolNotices,
   schoolWorkspaceMembers,
   schoolWorkspaceStates,
+  schoolFileBlobs,
+  mobileOAuthCodes,
   schoolWorkspaces,
   users,
 } from "../drizzle/schema";
@@ -692,4 +694,48 @@ export async function getUserByEmail(email: string) {
   }
 
   return result[0];
+}
+
+
+export async function createSchoolFileBlob(input: {
+  storageKey: string;
+  contentBase64: string;
+  contentType: string;
+}): Promise<void> {
+  const database = await getDb();
+  if (!database) throw new Error("Cloud database is not available");
+  await database.insert(schoolFileBlobs).values(input);
+}
+
+export async function getSchoolFileBlob(storageKey: string) {
+  const database = await getDb();
+  if (!database) return undefined;
+  const rows = await database.select().from(schoolFileBlobs).where(eq(schoolFileBlobs.storageKey, storageKey)).limit(1);
+  return rows[0];
+}
+
+export async function createMobileOAuthCode(input: {
+  codeHash: string;
+  sessionToken: string;
+  userJson: string;
+  expiresAt: Date;
+}): Promise<void> {
+  const database = await getDb();
+  if (!database) throw new Error("Cloud database is not available");
+  await database.delete(mobileOAuthCodes).where(lt(mobileOAuthCodes.expiresAt, new Date()));
+  await database.insert(mobileOAuthCodes).values(input);
+}
+
+export async function consumeMobileOAuthCode(codeHash: string) {
+  const database = await getDb();
+  if (!database) throw new Error("Cloud database is not available");
+  return database.transaction(async (tx) => {
+    const rows = await tx.select().from(mobileOAuthCodes)
+      .where(and(eq(mobileOAuthCodes.codeHash, codeHash), gt(mobileOAuthCodes.expiresAt, new Date())))
+      .for("update").limit(1);
+    const code = rows[0];
+    if (!code) return undefined;
+    await tx.delete(mobileOAuthCodes).where(eq(mobileOAuthCodes.id, code.id));
+    return code;
+  });
 }
