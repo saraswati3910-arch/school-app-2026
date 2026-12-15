@@ -1020,7 +1020,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
           throw new Error("You are not assigned to enter assessment for this class, subject, and examination term.");
         }
         const timestamp = now();
-        const existing = (stateRef.current.continuousAssessments ?? []).find((record) => record.studentId === input.studentId && record.area === input.area && record.indicator === input.indicator && record.phase === input.phase && record.assessedDate === input.assessedDate && (record.term ?? "Yearly") === (input.term ?? "Yearly"));
+        const existing = (stateRef.current.continuousAssessments ?? []).find((record) => record.studentId === input.studentId && record.classNumber === input.classNumber && record.framework === input.framework && record.area === input.area && (record.lesson ?? "") === (input.lesson ?? "") && record.indicator === input.indicator && record.phase === input.phase && record.assessedDate === input.assessedDate && (record.term ?? "Yearly") === (input.term ?? "Yearly"));
         const nextRecord: ContinuousAssessmentRecord = { ...input, id: existing?.id ?? makeId("assessment"), createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp };
         commit((previous) => ({
           ...previous,
