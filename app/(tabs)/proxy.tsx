@@ -18,7 +18,7 @@ type ManualNames = Record<string, string>;
 export default function ProxyScreen() {
   const router = useRouter();
   const { access, state, saveProxyAssignments, removeProxyAssignmentSecure } = useSchoolData();
-  const canManageTeacherProxy = ["attendance_teacher", "class_teacher", "attendance_class_teacher"].includes(access.role) && Boolean(access.teacherId);
+  const canManageTeacherProxy = ["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"].includes(access.role) && Boolean(access.teacherId);
   const canManageProxy = access.canManageSchool || canManageTeacherProxy;
   const selectableAbsentTeachers = state.teachers;
   const [date, setDate] = useState(getTodayKey());
