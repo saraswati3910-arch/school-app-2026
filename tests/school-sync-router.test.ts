@@ -100,7 +100,7 @@ describe("shared school workspace router", () => {
     await expect(caller.schoolStudents.archive({ studentId: otherStudent.id })).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
-  it("projects the shared workspace to only a class teacher's assigned home class", async () => {
+  it("projects all student details and staff-visible timetable data to class teachers", async () => {
     const teacher = { id: "teacher-4", fullName: "Class Teacher", subject: "All", homeClass: 4, isAvailable: true, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
     const students = [
       { id: "student-4", fullName: "Student 4", classNumber: 4, dateOfBirth: "", parentNames: "", guardianName: "", guardianPhone: "", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" },
@@ -115,7 +115,7 @@ describe("shared school workspace router", () => {
     const caller = appRouter.createCaller(authenticatedContext());
     const result = await caller.schoolSync.get();
 
-    expect(result.state?.students.map((student) => student.id)).toEqual(["student-4"]);
+    expect(result.state?.students.map((student) => student.id)).toEqual(["student-4", "student-5"]);
     expect(result.state?.teachers.map((item) => item.id)).toEqual(["teacher-4"]);
   });
 
