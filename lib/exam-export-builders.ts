@@ -108,7 +108,7 @@ export function buildClassLedgerExcelBase64(report: ClassLedgerExport) {
         result.percentage === null ? "Not calculated" : `${result.percentage}%`,
         result.grade,
         result.gpa === null ? "Not calculated" : result.gpa.toFixed(2),
-        result.enteredSubjects === report.subjects.length ? (result.passed ? "Pass" : "Needs review") : "Incomplete",
+        result.provisional ? "Provisional - internal pending" : result.enteredSubjects === report.subjects.length ? (result.passed ? "Pass" : "Needs review") : "Incomplete",
       ];
     }),
     [],
