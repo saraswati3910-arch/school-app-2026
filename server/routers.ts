@@ -938,7 +938,7 @@ export const appRouter = router({
         if (!allowed) throw new TRPCError({ code: "FORBIDDEN", message: "You are not assigned to enter assessment for this class, subject, and examination term." });
       }
       const timestamp = new Date().toISOString();
-      const existing = existingState.continuousAssessments?.find((record) => record.studentId === input.studentId && record.area === input.area && record.indicator === input.indicator && record.phase === input.phase && record.assessedDate === input.assessedDate && (record.term ?? "Yearly") === (input.term ?? "Yearly"));
+      const existing = existingState.continuousAssessments?.find((record) => record.studentId === input.studentId && record.classNumber === input.classNumber && record.framework === input.framework && record.area === input.area && (record.lesson ?? "") === (input.lesson ?? "") && record.indicator === input.indicator && record.phase === input.phase && record.assessedDate === input.assessedDate && (record.term ?? "Yearly") === (input.term ?? "Yearly"));
       const record = { ...input, id: existing?.id ?? `assessment-${crypto.randomUUID()}`, createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp };
       const nextState = { ...existingState, continuousAssessments: existing ? (existingState.continuousAssessments ?? []).map((item) => item.id === existing.id ? record : item) : [...(existingState.continuousAssessments ?? []), record] };
       const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
