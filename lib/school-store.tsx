@@ -402,10 +402,10 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
     setIsSyncing(true);
     setSyncError(null);
     try {
-      const accessResponse = await schoolAccessQuery.refetch({ throwOnError: true });
+      const accessResponse = await schoolAccessQuery.refetch({ throwOnError: true, cancelRefetch: false });
       const role = accessResponse.data?.role;
       if (!role) throw new Error("School workspace access has not been assigned.");
-      const response = await cloudSchoolQuery.refetch({ throwOnError: true });
+      const response = await cloudSchoolQuery.refetch({ throwOnError: true, cancelRefetch: false });
       const localState = stateRef.current;
       const remoteState = response.data?.state ? parseSchoolState(response.data.state) : null;
       const mergedState = role === "admin" && remoteState ? mergeSchoolStates(localState, remoteState) : remoteState ?? localState;
@@ -431,6 +431,14 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
       automaticRetryAt.current = 0;
       automaticRetryDelay.current = 2000;
     } catch (error) {
+      const cancellation = error as { name?: string; message?: string };
+      const cancellationName = cancellation?.name?.toLowerCase() ?? "";
+      const cancellationMessage = cancellation?.message?.toLowerCase() ?? "";
+      if (cancellationName.includes("cancel") || cancellationName === "aborterror" || cancellationMessage.includes("cancelled") || cancellationMessage.includes("canceled")) {
+        // A query may be cancelled when the screen changes or the app backgrounds.
+        // Keep local data and let the next foreground/polling sync retry quietly.
+        return;
+      }
       automaticRetryAt.current = Date.now() + automaticRetryDelay.current;
       automaticRetryDelay.current = Math.min(automaticRetryDelay.current * 2, 60_000);
       const message = error instanceof Error ? error.message : "Cloud sync could not be completed.";
