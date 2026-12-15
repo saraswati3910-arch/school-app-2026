@@ -90,7 +90,7 @@ export default function StudentsScreen() {
       const invalidRowIndex = rows.findIndex((row) =>
         !row.fullName.trim() ||
         !row.dateOfBirth.trim() ||
-        !/^\\d{4}-\\d{2}-\\d{2}$/.test(row.dateOfBirth.trim()) ||
+        !/^\d{4}-\\d{2}-\\d{2}$/.test(row.dateOfBirth.trim()) ||
         !row.parentNames.trim() ||
         !row.guardianName.trim() ||
         !row.guardianPhone.trim()
