@@ -6,10 +6,15 @@ import { AppButton, schoolStyles } from "@/components/school-ui";
 import { exportSchoolBackupFile, pickAndReadSchoolBackup } from "@/lib/school-backup";
 import { parseSchoolBackup } from "@/lib/school-backup-core";
 import { useSchoolData } from "@/lib/school-store";
+import { trpc } from "@/lib/trpc";
 
 export default function DataManagementScreen() {
   const router = useRouter();
   const { access, replaceState, schoolIdentity, state } = useSchoolData();
+  const backups = trpc.schoolBackups.list.useQuery(undefined, { enabled: access.isAdministrator, refetchInterval: 30000, retry: false });
+  const utils = trpc.useUtils();
+  const createCloudBackup = trpc.schoolBackups.create.useMutation();
+  const restoreCloudBackup = trpc.schoolBackups.restore.useMutation();
 
   const exportBackup = async () => {
     try {
@@ -20,22 +25,55 @@ export default function DataManagementScreen() {
     }
   };
 
-  const restoreBackup = async () => {
+  const restoreFileBackup = async () => {
     try {
       const raw = await pickAndReadSchoolBackup();
       if (!raw) return;
       const restored = parseSchoolBackup(raw);
       Alert.alert(
-        "Replace this device's register?",
-        `This will replace the local register with ${restored.students.length} students, ${restored.teachers.length} teachers, and ${restored.attendanceRecords.length} attendance records. Cloud sync will reconcile it after confirmation.`,
+        "Restore this school register?",
+        `The validated backup contains ${restored.students.length} students, ${restored.teachers.length} teachers, and ${restored.attendanceRecords.length} attendance records. The current Cloud register will first be saved as a safety backup, then this file will replace it.`,
         [
           { text: "Cancel", style: "cancel" },
-          { text: "Restore", style: "destructive", onPress: () => { replaceState(restored); Alert.alert("Restore complete", "The school register was restored on this device."); } },
+          { text: "Restore Cloud register", style: "destructive", onPress: () => {
+            void restoreCloudBackup.mutateAsync({ state: restored }).then((result) => {
+              replaceState(result.state);
+              void utils.schoolBackups.list.invalidate();
+              Alert.alert("Restore complete", "The school register was restored to Cloud. The previous Cloud data was kept as a pre-restore backup.");
+            }).catch((error) => Alert.alert("Restore failed", error instanceof Error ? error.message : "The backup could not be restored."));
+          } },
         ],
       );
     } catch (error) {
       Alert.alert("Restore failed", error instanceof Error ? error.message : "The backup could not be restored.");
     }
+  };
+
+  const makeCloudBackup = async () => {
+    try {
+      const result = await createCloudBackup.mutateAsync({ state });
+      await utils.schoolBackups.list.invalidate();
+      Alert.alert("Cloud backup saved", `Backup #${result.id} was saved securely in the school workspace.`);
+    } catch (error) {
+      Alert.alert("Backup failed", error instanceof Error ? error.message : "The cloud backup could not be created.");
+    }
+  };
+
+  const restoreSavedBackup = (id: number, createdAt: Date | string, backupType: string) => {
+    Alert.alert(
+      "Restore saved Cloud backup?",
+      `Restore the ${backupType} backup from ${new Date(createdAt).toLocaleString()}? The current Cloud register will first be preserved as a pre-restore backup.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Restore", style: "destructive", onPress: () => {
+          void restoreCloudBackup.mutateAsync({ backupId: id }).then((result) => {
+            replaceState(result.state);
+            void utils.schoolBackups.list.invalidate();
+            Alert.alert("Restore complete", "The selected Cloud backup has been restored.");
+          }).catch((error) => Alert.alert("Restore failed", error instanceof Error ? error.message : "The backup could not be restored."));
+        } },
+      ],
+    );
   };
 
   return (
@@ -56,13 +94,28 @@ export default function DataManagementScreen() {
             </View>
             <View style={schoolStyles.card}>
               <Text style={styles.cardTitle}>Export a backup</Text>
-              <Text style={styles.cardText}>Creates a validated JSON backup of students, staff, attendance, routines, proxy assignments, subjects, marks, and sync history.</Text>
+              <Text style={styles.cardText}>Download an offline JSON copy of students, staff, attendance, routines, proxy assignments, subjects, marks, and assessment records. Keep it private.</Text>
               <AppButton icon="file-download" label="Download school backup" onPress={() => void exportBackup()} />
             </View>
             <View style={schoolStyles.card}>
+              <Text style={styles.cardTitle}>Cloud backup</Text>
+              <Text style={styles.cardText}>Save an encrypted-by-access-control snapshot in the school database. A safety snapshot is also created automatically before the first register write after 24 hours, when existing school records are present.</Text>
+              <AppButton icon="cloud-upload" label={createCloudBackup.isPending ? "Saving cloud backup…" : "Create cloud backup now"} onPress={() => void makeCloudBackup()} />
+              <Text style={styles.listTitle}>Recent Cloud backups</Text>
+              {(backups.data ?? []).length === 0 ? <Text style={styles.cardText}>No Cloud backups are recorded yet.</Text> : (backups.data ?? []).map((item) => (
+                <View key={item.id} style={styles.backupRow}>
+                  <View style={styles.backupCopy}>
+                    <Text style={styles.backupTitle}>#{item.id} · {item.backupType.replace("-", " ")}</Text>
+                    <Text style={styles.backupDate}>{new Date(item.createdAt).toLocaleString()} · {item.createdByEmail}</Text>
+                  </View>
+                  <AppButton compact icon="restore" label="Restore" onPress={() => restoreSavedBackup(item.id, item.createdAt, item.backupType)} variant="secondary" />
+                </View>
+              ))}
+            </View>
+            <View style={schoolStyles.card}>
               <Text style={styles.cardTitle}>Restore a backup</Text>
-              <Text style={styles.cardText}>Choose a backup file from this device. The app validates it and asks for confirmation before replacing local records.</Text>
-              <AppButton icon="restore" label="Restore school backup" onPress={() => void restoreBackup()} variant="secondary" />
+              <Text style={styles.cardText}>Choose a backup file from this device. It is validated first, then the current Cloud register is saved before the selected file replaces it.</Text>
+              <AppButton icon="restore" label="Restore school backup" onPress={() => void restoreFileBackup()} variant="secondary" />
             </View>
           </>
         )}
@@ -73,6 +126,11 @@ export default function DataManagementScreen() {
 
 const styles = StyleSheet.create({
   header: { gap: 8, marginBottom: 8 },
+  listTitle: { color: "#334E68", fontSize: 12, fontWeight: "800", marginTop: 14, marginBottom: 7 },
+  backupRow: { alignItems: "center", flexDirection: "row", gap: 8, borderTopWidth: 1, borderTopColor: "#E7EDF6", paddingVertical: 10 },
+  backupCopy: { flex: 1 },
+  backupTitle: { color: "#102A43", fontSize: 12, fontWeight: "800" },
+  backupDate: { color: "#62738C", fontSize: 10, lineHeight: 14, marginTop: 3 },
   cardTitle: { color: "#102A43", fontSize: 16, lineHeight: 21, fontWeight: "800" },
   cardText: { color: "#486581", fontSize: 13, lineHeight: 19, marginBottom: 14, marginTop: 5 },
   notice: { backgroundColor: "#FFF7E6", borderColor: "#F6D58B", borderRadius: 16, borderWidth: 1, padding: 15 },
