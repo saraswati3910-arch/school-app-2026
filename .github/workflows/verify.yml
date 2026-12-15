@@ -1,0 +1,51 @@
+name: Verify school app
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check
+        run: pnpm check
+
+      - name: Run tests
+        run: pnpm test
+        env:
+          JWT_SECRET: ci-only-session-signing-secret-keep-out-of-production
+          GOOGLE_CLIENT_SECRET: ci-only-google-client-secret-not-real
+          SCHOOL_ADMIN_USERNAME: ci-admin
+          SCHOOL_ADMIN_PASSWORD: ci-admin-password
+          SCHOOL_TEACHER_USERNAME: ci-teacher
+          SCHOOL_TEACHER_PASSWORD: ci-teacher-password
+          SCHOOL_GUARDIAN_USERNAME: ci-guardian
+          SCHOOL_GUARDIAN_PASSWORD: ci-guardian-password
+
+      - name: Build production web app and API
+        run: pnpm build
+        env:
+          EXPO_PUBLIC_API_BASE_URL: https://school-app-2026.onrender.com

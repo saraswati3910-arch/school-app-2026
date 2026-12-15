@@ -11,6 +11,21 @@ const GOOGLE_STATE_TTL_MS = 10 * 60 * 1000;
 
 type GoogleOAuthPlatform = "web" | "mobile";
 
+/**
+ * Verify callback state according to the platform's available browser context.
+ * Web OAuth must return the same short-lived, HttpOnly state cookie set before
+ * redirecting to Google. Native OAuth uses a signed state and a one-time code,
+ * so it deliberately does not depend on a browser cookie.
+ */
+export function isGoogleOAuthCallbackStateValid(
+  platform: GoogleOAuthPlatform | null,
+  state: string,
+  savedState?: string,
+): boolean {
+  if (!platform || !state) return false;
+  return platform === "mobile" || savedState === state;
+}
+
 function createGoogleOAuthState(platform: GoogleOAuthPlatform): string {
   const payload = Buffer.from(
     JSON.stringify({
@@ -128,7 +143,7 @@ export function registerGoogleAuthRoutes(app: Express) {
       const state = String(req.query.state || "");
       const savedState = readCookie(req, "google_oauth_state");
       const oauthPlatform = state ? verifyGoogleOAuthState(state) : null;
-      const cookieMismatch = oauthPlatform === "web" && Boolean(savedState && savedState !== state);
+      const callbackStateValid = isGoogleOAuthCallbackStateValid(oauthPlatform, state, savedState);
 
       res.clearCookie("google_oauth_state", {
         httpOnly: true,
@@ -137,16 +152,15 @@ export function registerGoogleAuthRoutes(app: Express) {
         path: "/",
       });
 
-      // The signed state protects the OAuth callback even when a mobile browser
-      // does not return the short-lived cookie. When the cookie is present, it
-      // must also match, preserving the stronger browser-session check.
-      if (!code || !state || !oauthPlatform || cookieMismatch) {
+      // Browser callbacks must prove they originated from the browser that
+      // started sign-in. Native callbacks use signed state plus a one-time code.
+      if (!code || !callbackStateValid) {
         console.warn("[Google OAuth] State verification failed", {
           hasCode: Boolean(code),
           hasState: Boolean(state),
           hasStateCookie: Boolean(savedState),
           signedStateIsValid: Boolean(oauthPlatform),
-          cookieMismatch,
+          callbackStateValid,
         });
         return res.status(400).send("Google login verification failed");
       }
@@ -219,7 +233,7 @@ export function registerGoogleAuthRoutes(app: Express) {
       res.cookie(COOKIE_NAME, sessionToken, getSessionCookieOptions(req));
       return res.redirect("/");
     } catch (error) {
-      console.error("Google login failed:", error);
+      console.error("[Google OAuth] Login failed:", error instanceof Error ? error.message : "Unknown error");
       return res.status(500).send("Google login failed. Please try again.");
     }
   });
@@ -238,7 +252,7 @@ export function registerGoogleAuthRoutes(app: Express) {
       }
       return res.json({ sessionToken: consumed.sessionToken, user: JSON.parse(consumed.userJson) });
     } catch (error) {
-      console.error("[Google OAuth] Mobile code exchange failed:", error);
+      console.error("[Google OAuth] Mobile code exchange failed:", error instanceof Error ? error.message : "Unknown error");
       return res.status(500).json({ error: "Could not complete mobile Google login" });
     }
   });
