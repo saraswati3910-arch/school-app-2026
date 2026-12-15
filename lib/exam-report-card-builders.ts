@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 import type { StudentLedgerExport } from "@/lib/exam-export-builders";
-import { calculateSubjectGrade, calculateWeightedExamResult, getWeightedSubjectMark } from "./school-data";
+import { calculateInternalTotal, calculateSubjectGrade, calculateWeightedExamResult, getWeightedSubjectMark } from "./school-data";
 import { SCHOOL_LOGO_JPEG_BASE64 } from "./school-logo-base64";
 
 function printable(value: string) {
@@ -56,7 +56,7 @@ export async function buildStudentReportCardPdfBase64(report: StudentLedgerExpor
   const logo = await embedSchoolLogo(document, report.schoolMetadata?.logoUrl);
   const principalSignature = await embedSignature(document, report.schoolMetadata?.principalSignatureUrl);
   const classTeacherSignature = await embedSignature(document, report.schoolMetadata?.classTeacherSignatureUrl);
-  const achievementPathway = report.student.classNumber >= 1 && report.student.classNumber <= 5;
+  const achievementPathway = report.student.classNumber >= 1 && report.student.classNumber <= 5 && !Object.keys(report.record?.marks ?? {}).length && !Object.keys(report.record?.externalMarks ?? {}).length;
   const metadata = report.schoolMetadata;
   const pageWidth = 595;
   const pageHeight = 842;
@@ -136,7 +136,7 @@ export async function buildStudentReportCardPdfBase64(report: StudentLedgerExpor
     tableHeader();
     report.subjects.forEach((subject, index) => {
       if (cursor < 116) nextPage();
-      const obtained = report.student.classNumber >= 6 ? getWeightedSubjectMark(subject, report.student.classNumber, report.record) : report.marks[subject.id];
+      const obtained = getWeightedSubjectMark(subject, report.student.classNumber, report.record ?? { marks: report.marks });
       const entered = Number.isFinite(obtained);
       const subjectResult = calculateSubjectGrade(subject, obtained);
       text(`${index + 1}. ${subject.name}`, margin + 8, cursor - 2, 9);
@@ -165,9 +165,9 @@ export async function buildStudentReportCardPdfBase64(report: StudentLedgerExpor
     text(`Percentage: ${report.result.percentage === null ? "—" : `${report.result.percentage}%`}`, 205, cursor - 34, 10, true);
     text(`Grade: ${report.result.grade}`, 365, cursor - 34, 10, true);
     text(`GPA: ${report.result.gpa === null ? "—" : report.result.gpa.toFixed(2)}`, 460, cursor - 34, 10, true);
-    const status = report.result.enteredSubjects === report.subjects.length ? (report.result.passed ? "PASS" : "REVIEW REQUIRED") : "INCOMPLETE · COMPONENTS PENDING";
-    text(`Result: ${status}`, margin + 10, cursor - 55, 9, true, status === "PASS" ? [0.08, 0.5, 0.24] : [0.71, 0.33, 0.04]);
-    text(report.student.classNumber <= 8 ? "Pathway: 50% internal + 50% external; missing components remain pending." : "Pathway: 25% internal + 75% final exam; missing components remain pending.", margin + 10, cursor - 70, 7, false, [0.29, 0.40, 0.51]);
+    const status = report.result.provisional ? "PROVISIONAL · INTERNAL EVALUATION PENDING" : report.result.enteredSubjects === report.subjects.length ? (report.result.passed ? "PASS" : "REVIEW REQUIRED") : "INCOMPLETE · SUBJECT MARKS PENDING";
+    text(`Result: ${status}`, margin + 10, cursor - 55, 8, true, status === "PASS" ? [0.08, 0.5, 0.24] : [0.71, 0.33, 0.04]);
+    text(report.student.classNumber <= 5 ? "External-only report: marks entered out of 50 and converted to a percentage." : report.student.classNumber <= 8 ? "Total = internal 50 + external 50. External-only output is provisional." : "Total = internal 25 + external/final 75. External-only output is provisional.", margin + 10, cursor - 70, 7, false, [0.29, 0.40, 0.51]);
     text(`Principal: ${metadata?.principalName ?? ""} · Class teacher: ${metadata?.classTeacherName ?? ""}`, margin + 10, cursor - 83, 7, false, [0.29, 0.40, 0.51]);
   }
   cursor -= 112;
@@ -182,5 +182,54 @@ export async function buildStudentReportCardPdfBase64(report: StudentLedgerExpor
   text("Signature", 448, cursor - 40, 8, false, [0.38, 0.45, 0.55]);
   text("Generated from the Shree Saraswati Secondary School academic register", margin, 28, 8, false, [0.38, 0.45, 0.55]);
 
+  return document.saveAsBase64();
+}
+
+
+export async function buildInternalEvaluationSheetPdfBase64(report: StudentLedgerExport) {
+  if (report.student.classNumber < 6 || report.student.classNumber > 10) throw new Error("Internal evaluation sheets are available for Classes 6–10.");
+  const document = await PDFDocument.create();
+  const regular = await document.embedFont(StandardFonts.Helvetica);
+  const bold = await document.embedFont(StandardFonts.HelveticaBold);
+  const logo = await embedSchoolLogo(document, report.schoolMetadata?.logoUrl);
+  const page = document.addPage([595, 842]);
+  const margin = 38;
+  const text = (value: string, x: number, y: number, size: number, isBold = false, color = rgb(0.06, 0.16, 0.26)) => page.drawText(printable(value).slice(0, 95), { x, y, size, font: isBold ? bold : regular, color });
+  const isBasic = report.student.classNumber <= 8;
+  const internalFull = isBasic ? 50 : 25;
+  const columnX = isBasic ? [225, 284, 342, 400, 490] : [270, 360, 450, 500];
+  const headings = isBasic ? ["Particip./4", "Practical/20", "Project/16", "Term exam/10", "Total/50"] : ["Particip./3", "Project/16", "Term exam/6", "Total/25"];
+  page.drawImage(logo, { x: margin, y: 770, width: 46, height: 46 });
+  text(report.schoolName, margin + 58, 800, 15, true);
+  text(report.schoolAddress, margin + 58, 783, 9);
+  text("INTERNAL EVALUATION AVERAGE SHEET", margin, 742, 14, true);
+  text(`Student: ${report.student.fullName}`, margin, 719, 10, true);
+  text(`Class: ${report.student.classNumber}   Exam: ${report.term}`, 355, 719, 9, true);
+  text(`Academic year: ${report.schoolMetadata?.academicYear ?? "—"}`, margin, 701, 8);
+  page.drawRectangle({ x: margin, y: 668, width: 519, height: 23, color: rgb(0.06, 0.16, 0.26) });
+  text("Subject", margin + 7, 676, 8, true, rgb(1, 1, 1));
+  headings.forEach((heading, index) => text(heading, columnX[index], 676, 7, true, rgb(1, 1, 1)));
+  let y = 649;
+  const subjectTotals: number[] = [];
+  report.subjects.forEach((subject) => {
+    const record = report.record;
+    const participation = record?.participationMarks?.[subject.id];
+    const practical = record?.practicalMarks?.[subject.id];
+    const project = record?.projectMarks?.[subject.id];
+    const internalExam = record?.internalExamMarks?.[subject.id];
+    const total = record ? calculateInternalTotal(record, subject.id, report.student.classNumber) : undefined;
+    if (typeof total === "number" && Number.isFinite(total)) subjectTotals.push(total);
+    const values = isBasic ? [participation, practical, project, internalExam, total] : [participation, project, internalExam, total];
+    text(subject.name, margin + 7, y, 8);
+    values.forEach((value, index) => text(typeof value === "number" && Number.isFinite(value) ? value.toFixed(1).replace(/\\.0$/, "") : "—", columnX[index], y, 8, index === values.length - 1));
+    page.drawLine({ start: { x: margin, y: y - 7 }, end: { x: 557, y: y - 7 }, thickness: 0.5, color: rgb(0.84, 0.88, 0.93) });
+    y -= 25;
+  });
+  const average = subjectTotals.length ? Math.round((subjectTotals.reduce((sum, value) => sum + value, 0) / subjectTotals.length) * 100) / 100 : undefined;
+  page.drawRectangle({ x: margin, y: y - 54, width: 519, height: 47, color: rgb(0.95, 0.97, 1) });
+  text(`Internal evaluation average: ${average === undefined ? "Pending" : average.toFixed(2)} / ${internalFull}`, margin + 10, y - 24, 11, true);
+  text(`Subjects with complete internal components: ${subjectTotals.length} / ${report.subjects.length}`, margin + 10, y - 40, 8);
+  text("Average is calculated only from subjects with all required CDC internal components recorded.", margin, 55, 8);
+  text(`Class teacher: ${report.schoolMetadata?.classTeacherName ?? ""}     Principal: ${report.schoolMetadata?.principalName ?? ""}`, margin, 35, 8);
   return document.saveAsBase64();
 }

@@ -427,8 +427,7 @@ export function calculateInternalTotal(record: WeightedExamComponents, subjectId
     : [record.participationMarks?.[subjectId], record.projectMarks?.[subjectId], record.internalExamMarks?.[subjectId]];
   if (parts.every((value) => Number.isFinite(value))) return Math.round((parts as number[]).reduce((a, b) => a + b, 0) * 100) / 100;
   if (Number.isFinite(record.internalMarks?.[subjectId])) return record.internalMarks![subjectId];
-  const legacyParts = [record.participationMarks?.[subjectId], record.projectMarks?.[subjectId], record.practicalMarks?.[subjectId]];
-  return legacyParts.every((value) => Number.isFinite(value)) ? Math.round((legacyParts as number[]).reduce((a, b) => a + b, 0) * 100) / 100 : undefined;
+  return undefined;
 }
 
 export function getWeightedSubjectMark(subject: ExamSubject, classNumber: SchoolClass, record?: WeightedExamComponents) {

@@ -54,7 +54,7 @@ export function buildStudentLedgerExcelBase64(report: StudentLedgerExport) {
     ["Subject", "Full marks", "Pass marks", "Obtained marks", "Grade", "Grade point", "Status"],
     ...report.subjects.map((subject) => {
       const entered = report.marks[subject.id];
-      const obtained = report.student.classNumber >= 6 ? getWeightedSubjectMark(subject, report.student.classNumber, report.record) : entered;
+      const obtained = getWeightedSubjectMark(subject, report.student.classNumber, report.record ?? { marks: report.marks });
       const subjectResult = calculateSubjectGrade(subject, obtained);
       return [
         subject.name,

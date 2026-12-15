@@ -113,3 +113,22 @@ export async function exportClassMarksheetsPdf(reports: StudentLedgerExport[]) {
   if (!(await Sharing.isAvailableAsync())) throw new Error("PDF sharing is not available on this device.");
   await Sharing.shareAsync(uri, { dialogTitle: "Save or share class marksheets", mimeType: "application/pdf" });
 }
+
+
+export async function exportStudentInternalEvaluationPdf(report: StudentLedgerExport) {
+  if (report.student.classNumber < 6 || report.student.classNumber > 10) throw new Error("Internal evaluation sheets are available for Classes 6–10.");
+  const { buildInternalEvaluationSheetPdfBase64 } = await import("@/lib/exam-report-card-builders");
+  const fileName = `internal-evaluation-class-${report.student.classNumber}-${safeFilePart(report.student.fullName)}-${safeFilePart(report.term)}.pdf`;
+  const base64 = await buildInternalEvaluationSheetPdfBase64(report);
+  const mimeType = "application/pdf";
+  if (Platform.OS === "web") {
+    const blob = new Blob([base64ToBytes(base64)], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a"); link.href = url; link.download = fileName;
+    document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url); return;
+  }
+  const uri = `${FileSystem.cacheDirectory}${fileName}`;
+  await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
+  if (!(await Sharing.isAvailableAsync())) throw new Error("PDF sharing is not available on this device.");
+  await Sharing.shareAsync(uri, { dialogTitle: "Save or share internal evaluation average sheet", mimeType });
+}

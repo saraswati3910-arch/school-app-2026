@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { AppButton, EmptyState, Field, PillSelector, schoolStyles } from "@/components/school-ui";
-import { exportStudentLedgerExcel, exportStudentReportCardPdf } from "@/lib/exam-export";
+import { exportStudentInternalEvaluationPdf, exportStudentLedgerExcel, exportStudentReportCardPdf } from "@/lib/exam-export";
 import { EXAM_TERMS, calculateExamResult, calculateWeightedExamResult, calculateSubjectGrade, getExamRecord, type ExamTerm } from "@/lib/school-data";
 import { buildTermComparison } from "@/lib/exam-export-builders";
 import { useSchoolData } from "@/lib/school-store";
@@ -31,9 +31,7 @@ export default function StudentLedgerScreen() {
 
   const numericMarks = useMemo(() => Object.fromEntries(Object.entries(draftMarks).filter(([, value]) => value.trim() !== "" && Number.isFinite(Number(value))).map(([id, value]) => [id, Number(value)])), [draftMarks]);
   const comparison = student ? buildTermComparison(subjects, student.classNumber, state.examRecords.filter((record) => record.studentId === student.id)) : undefined;
-  const result = student?.classNumber && student.classNumber >= 6
-    ? calculateWeightedExamResult(subjects, student.classNumber, existing)
-    : calculateExamResult(subjects, numericMarks);
+  const result = student ? calculateWeightedExamResult(subjects, student.classNumber, existing ?? { marks: numericMarks }) : calculateExamResult(subjects, numericMarks);
   const save = () => {
     if (!access.canManageSchool) {
       Alert.alert("Marks are read-only", "Only the school administrator can enter or update examination marks.");
@@ -68,6 +66,14 @@ export default function StudentLedgerScreen() {
       });
     } catch (error) {
       Alert.alert("Excel download could not start", error instanceof Error ? error.message : "Please try again.");
+    }
+  };
+  const downloadInternalPdf = async () => {
+    if (!student || student.classNumber < 6) return;
+    try {
+      await exportStudentInternalEvaluationPdf({ schoolName: schoolIdentity.name, schoolAddress: schoolIdentity.address, student, term, subjects, marks: numericMarks, result, record: existing, schoolMetadata: schoolIdentity });
+    } catch (error) {
+      Alert.alert("Internal evaluation sheet unavailable", error instanceof Error ? error.message : "Please try again.");
     }
   };
   const downloadPdf = async () => {
@@ -118,7 +124,7 @@ export default function StudentLedgerScreen() {
             <View style={[schoolStyles.card, styles.resultCard]}>
               <Text style={styles.resultTitle}>Automatic result</Text>
               <View style={styles.resultStats}><ResultStat label="Total" value={result.enteredSubjects ? `${result.obtainedMarks}/${result.fullMarks}` : "—"} /><ResultStat label="Percent" value={result.percentage === null ? "—" : `${result.percentage}%`} /><ResultStat label="Grade" value={result.grade} /><ResultStat label="GPA" value={result.gpa === null ? "—" : result.gpa.toFixed(2)} /></View>
-              <Text style={[styles.resultStatus, result.enteredSubjects === subjects.length && result.passed ? styles.resultPass : styles.resultPending]}>{result.enteredSubjects === subjects.length ? (result.passed ? "Pass" : "Check failed subjects") : `${result.enteredSubjects}/${subjects.length} subjects entered`}</Text>
+              <Text style={[styles.resultStatus, result.provisional ? styles.resultPending : result.enteredSubjects === subjects.length && result.passed ? styles.resultPass : styles.resultPending]}>{result.provisional ? "Provisional result — internal evaluation pending" : result.enteredSubjects === subjects.length ? (result.passed ? "Pass" : "Check failed subjects") : `${result.enteredSubjects}/${subjects.length} subjects entered`}</Text>
             </View>
             <Text style={styles.entryTitle}>Enter obtained marks</Text>
             <Text style={styles.entryHint}>{access.canManageSchool ? `The full marks and pass marks are set from the Class ${student.classNumber} subject configuration.` : "Read-only access: view results or download reports; the administrator manages marks."}</Text>
@@ -128,7 +134,7 @@ export default function StudentLedgerScreen() {
           const subjectResult = calculateSubjectGrade(item, numericMarks[item.id]);
           return <View style={[schoolStyles.card, styles.markRow]}><View style={styles.markCopy}><Text style={schoolStyles.itemTitle}>{item.name}</Text><Text style={schoolStyles.itemSubtitle}>Full {item.fullMarks} · Pass {item.passMarks}</Text>{subjectResult.gradePoint !== null ? <Text style={styles.subjectGrade}>Grade {subjectResult.grade} · GP {subjectResult.gradePoint.toFixed(1)}</Text> : null}</View><View style={styles.markInput}><Field editable={access.canManageSchool} keyboardType="decimal-pad" label="Obtained" onChangeText={(value) => setDraftMarks((previous) => ({ ...previous, [item.id]: value }))} placeholder="—" value={draftMarks[item.id] ?? ""} /></View></View>;
         }}
-        ListFooterComponent={subjects.length ? <View style={styles.footer}>{access.canManageSchool ? <AppButton icon="save" label={`Save ${term} marks`} onPress={save} /> : null}<AppButton icon="picture-as-pdf" label="Print Marksheet / GPA Sheet" onPress={() => void downloadPdf()} variant="secondary" /><AppButton icon="download" label="Download ledger Excel" onPress={() => void downloadExcel()} variant="success" /></View> : null}
+        ListFooterComponent={subjects.length ? <View style={styles.footer}>{access.canManageSchool ? <AppButton icon="save" label={`Save ${term} marks`} onPress={save} /> : null}<AppButton icon="picture-as-pdf" label="Print Marksheet / GPA Sheet" onPress={() => void downloadPdf()} variant="secondary" />{student.classNumber >= 6 ? <AppButton icon="assessment" label="Print Internal Evaluation Average Sheet" onPress={() => void downloadInternalPdf()} variant="outline" /> : null}<AppButton icon="download" label="Download ledger Excel" onPress={() => void downloadExcel()} variant="success" /></View> : null}
         showsVerticalScrollIndicator={false}
       />
     </View>
