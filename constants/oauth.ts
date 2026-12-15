@@ -36,7 +36,7 @@ export function getApiBaseUrl(): string {
   // domain after the app has been published.
   if (ReactNative.Platform.OS === "web" && typeof window !== "undefined" && window.location) {
     const { protocol, hostname, origin } = window.location;
-    if (hostname.endsWith(".manus.space")) return origin;
+    if (hostname.endsWith(".manus.space") || hostname.endsWith(".onrender.com")) return origin;
 
     // In preview, the API runs through the paired 3000 sandbox hostname.
     // Pattern: 8081-sandboxid.region.domain -> 3000-sandboxid.region.domain
