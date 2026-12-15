@@ -57,7 +57,7 @@ export default function LeaveRequestsScreen() {
 
   const submit = async () => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
-      Alert.alert("Check dates", "Use YYYY-MM-DD format, for example 2083-09-01 in B.S. date fields is not supported here; enter the matching calendar date as YYYY-MM-DD.");
+      Alert.alert("Check dates", "Use B.S. date format YYYY-MM-DD, for example 2083-09-01.");
       return;
     }
     if (endDate < startDate) {
@@ -123,10 +123,10 @@ export default function LeaveRequestsScreen() {
                 </Pressable>
               ))}
             </View>
-            <Text style={styles.fieldLabel}>Start date (YYYY-MM-DD)</Text>
-            <TextInput accessibilityLabel="Leave start date" autoCapitalize="none" onChangeText={setStartDate} placeholder="2026-12-20" style={styles.input} value={startDate} />
-            <Text style={styles.fieldLabel}>End date (YYYY-MM-DD)</Text>
-            <TextInput accessibilityLabel="Leave end date" autoCapitalize="none" onChangeText={setEndDate} placeholder="2026-12-20" style={styles.input} value={endDate} />
+            <Text style={styles.fieldLabel}>Start date (B.S. YYYY-MM-DD)</Text>
+            <TextInput accessibilityLabel="Leave start date" autoCapitalize="none" onChangeText={setStartDate} placeholder="2083-09-01" style={styles.input} value={startDate} />
+            <Text style={styles.fieldLabel}>End date (B.S. YYYY-MM-DD)</Text>
+            <TextInput accessibilityLabel="Leave end date" autoCapitalize="none" onChangeText={setEndDate} placeholder="2083-09-01" style={styles.input} value={endDate} />
             <Text style={styles.fieldLabel}>Reason</Text>
             <TextInput accessibilityLabel="Leave reason" multiline onChangeText={setReason} placeholder="Write the reason for your leave" style={[styles.input, styles.reasonInput]} textAlignVertical="top" value={reason} />
             <AppButton icon="send" label={create.isPending ? "Sending…" : "Submit leave request"} onPress={() => void submit()} />
