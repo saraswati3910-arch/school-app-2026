@@ -199,7 +199,12 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
   const { user, isAuthenticated, loading: authLoading } = useAuth();
   const cloudSchoolQuery = trpc.schoolSync.get.useQuery(undefined, {
     enabled: isAuthenticated && !isLoading,
-    refetchOnWindowFocus: false,
+    // Keep every signed-in device aligned with the shared school workspace.
+    // Background polling pauses when the app is not active; focus/resume refreshes it.
+    refetchInterval: 8000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    retry: false,
   });
   const cloudSchoolUpsert = trpc.schoolSync.upsert.useMutation();
   const workspaceIdentityUpdate = trpc.schoolWorkspaces.updateIdentity.useMutation();
@@ -463,6 +468,35 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
     },
     [accessRole, isAdministrator, isAuthenticated, isSharedGuest, schoolAccessQuery.data?.teacherId, state.teachers],
   );
+
+  // Apply updates written by other signed-in devices to this device's local view.
+  // Admins merge by each record's updatedAt so concurrent/offline edits are retained;
+  // restricted staff/guardian accounts take the server-projected workspace state.
+  useEffect(() => {
+    const role = schoolAccessQuery.data?.role;
+    const remoteValue = cloudSchoolQuery.data?.state;
+    if (!isAuthenticated || isLoading || !role || !remoteValue || syncInProgress.current) return;
+
+    const remoteState = parseSchoolState(remoteValue);
+    const localState = stateRef.current;
+    const nextState = role === "admin"
+      ? mergeSchoolStates(localState, remoteState)
+      : remoteState;
+
+    if (getSchoolStateFingerprint(nextState) === getSchoolStateFingerprint(localState)) return;
+
+    stateRef.current = nextState;
+    setState(nextState);
+    void AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(nextState)).catch((error) => {
+      console.warn("[School sync] Could not cache refreshed cloud state locally:", error);
+    });
+  }, [
+    cloudSchoolQuery.data,
+    cloudSchoolQuery.dataUpdatedAt,
+    isAuthenticated,
+    isLoading,
+    schoolAccessQuery.data?.role,
+  ]);
 
   useEffect(() => {
     if (!isAuthenticated) {
