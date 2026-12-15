@@ -1010,13 +1010,13 @@ export const appRouter = router({
           proxyAssignments: nextAssignments,
           attendanceRecords: existingState.attendanceRecords.map((record) => {
             if (record.date !== input.date) return record;
-            const classAssignments = nextAssignments.filter((assignment) =>
-              assignment.date === record.date && assignment.classNumber === record.classNumber,
-            );
-            if (!classAssignments.length) return record;
             const replacedSlots = new Set(input.assignments
               .filter((item) => item.classNumber === record.classNumber)
               .map((item) => item.period));
+            if (!replacedSlots.size) return record;
+            const classAssignments = nextAssignments.filter((assignment) =>
+              assignment.date === record.date && assignment.classNumber === record.classNumber && replacedSlots.has(assignment.period),
+            );
             return {
               ...record,
               proxyAssignments: [
