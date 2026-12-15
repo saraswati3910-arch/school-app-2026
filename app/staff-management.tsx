@@ -307,7 +307,7 @@ export default function StaffManagementScreen() {
             <View style={[schoolStyles.card, styles.formCard]}>
               <Text style={styles.formTitle}>Continuous assessment access</Text>
               <Text style={styles.helper}>Admin ले teacher लाई class, subject र term अनुसार assessment entry permission दिनुहोस्। यो exam marks permission भन्दा अलग छ।</Text>
-              <PillSelector items={assessmentTeachers.map((teacher) => ({ label: `${teacher.fullName} · ${teacher.loginEmail}`, value: teacher.id }))} label="Teacher" onChange={setAssessmentTeacherId} value={selectedAssessmentTeacherId} />
+              <PillSelector items={assessmentTeachers.map((teacher) => ({ label: `${teacher.fullName}${teacher.loginEmail ? ` · ${teacher.loginEmail}` : " · Individual Teacher ID"}`, value: teacher.id }))} label="Teacher" onChange={setAssessmentTeacherId} value={selectedAssessmentTeacherId} />
               <Text style={styles.selectorLabel}>Assessment classes</Text>
               <View style={styles.chipWrap}>{([1, 2, 3, 4, 5] as SchoolClass[]).map((value) => <Pressable key={value} onPress={() => toggleAssessmentClass(value)} style={[styles.chip, assessmentClasses.includes(value) && styles.chipActive]}><Text style={[styles.chipText, assessmentClasses.includes(value) && styles.chipTextActive]}>{getClassLabel(value)}</Text></Pressable>)}</View>
               <PillSelector items={EXAM_TERMS.map((value) => ({ label: value, value }))} label="Assessment term" onChange={setAssessmentTerm} value={assessmentTerm} />
