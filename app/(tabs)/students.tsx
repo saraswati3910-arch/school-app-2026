@@ -51,10 +51,6 @@ export default function StudentsScreen() {
       return;
     }
     const classStudents = state.students.filter((student) => student.classNumber === classFilter);
-    if (classStudents.length === 0) {
-      Alert.alert("No students found", `${getClassLabel(classFilter)} has no saved student details to export.`);
-      return;
-    }
     try {
       await exportClassStudentDetailsExcel({
         schoolName: schoolIdentity.name,
@@ -69,10 +65,6 @@ export default function StudentsScreen() {
 
   const exportAllClasses = async () => {
     if (!access.canManageSchool) return;
-    if (state.students.length === 0) {
-      Alert.alert("No students found", "There are no saved student details to export.");
-      return;
-    }
     try {
       await exportConsolidatedStudentDetailsExcel({ schoolName: schoolIdentity.name, schoolAddress: schoolIdentity.address, students: state.students });
     } catch (error) {
@@ -97,10 +89,20 @@ export default function StudentsScreen() {
       if (!rows) return;
       let added = 0;
       let updated = 0;
-      rows.forEach((row) => {
-        const existing = state.students.find((student) => studentImportKey(student) === studentImportKey(row));
-        if (existing) { updateStudent(existing.id, row); updated += 1; } else { addStudent(row); added += 1; }
-      });
+      const knownStudents = new Map(state.students.map((student) => [studentImportKey(student), student]));
+      for (const row of rows) {
+        const key = studentImportKey(row);
+        const existing = knownStudents.get(key);
+        if (existing) {
+          updateStudent(existing.id, row);
+          updated += 1;
+        } else {
+          await addStudent(row);
+          added += 1;
+          // Prevent duplicate inserts when the same student occurs twice in one workbook.
+          knownStudents.set(key, { ...row, id: `import-pending-${added}`, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+        }
+      }
       Alert.alert("Student import complete", `${added} added and ${updated} updated. Existing records were matched by student name and class.`);
     } catch (error) {
       Alert.alert("Student import failed", error instanceof Error ? error.message : "Use the exported student Excel format and try again.");
@@ -148,9 +150,9 @@ export default function StudentsScreen() {
               {isHomeClassTeacher && !access.homeClass ? <View style={styles.accessNotice}><Text style={styles.accessNoticeTitle}>Home Class not assigned</Text><Text style={styles.accessNoticeText}>You can view the full student register. Ask the administrator to assign a Home Class before adding or editing student details.</Text></View> : null}
               <PillSelector items={classOptions} label="Class" onChange={(value) => { setClassFilter(value); setSelectedIds([]); }} value={classFilter} />
               {editableStudents.length > 0 ? <View style={styles.bulkBar}><Text style={styles.bulkHint}>{selectionMode ? `${selectedIds.length} selected` : access.role === "class_teacher" || access.role === "attendance_class_teacher" ? `Edit ${access.teacherName ?? "your"} home-class details` : "Bulk edit missing details"}</Text><View style={styles.bulkActions}><AppButton compact icon={selectionMode ? "edit" : "check-box"} label={selectionMode ? "Edit selected" : "Select students"} onPress={() => selectionMode ? setBulkEditVisible(true) : setSelectedIds([editableStudents[0]!.id])} variant="secondary" />{editableStudents.length > 0 ? <AppButton compact label={selectedIds.length === editableStudents.length ? "Clear" : "Select editable"} onPress={selectVisible} variant="outline" /> : null}</View></View> : null}
-              {access.canManageSchool ? <AppButton disabled={classFilter === "all" || isLoading} icon="file-download" label={classFilter === "all" ? "Choose a class to download Excel" : `Download ${getClassLabel(classFilter)} Excel`} onPress={() => void exportSelectedClass()} variant="secondary" /> : null}
-              {access.canManageSchool ? <AppButton disabled={state.students.length === 0 || isLoading} icon="file-download" label="Download Classes 1–10 Excel" onPress={() => void exportAllClasses()} variant="secondary" /> : null}
-              {access.canManageSchool && classFilter === "all" ? <Text style={styles.exportHint}>Choose one class to download its complete student details in Excel format.</Text> : null}
+              {access.canManageSchool ? <AppButton disabled={classFilter === "all" || isLoading} icon="file-download" label={classFilter === "all" ? "Choose a class for Excel template" : `Download ${getClassLabel(classFilter)} Excel template`} onPress={() => void exportSelectedClass()} variant="secondary" /> : null}
+              {access.canManageSchool ? <AppButton disabled={isLoading} icon="file-download" label="Download all classes Excel template" onPress={() => void exportAllClasses()} variant="secondary" /> : null}
+              {access.canManageSchool && classFilter === "all" ? <Text style={styles.exportHint}>Choose one class to download its student list/template. Fill the Excel rows and import it back.</Text> : null}
               <Text style={styles.resultText}>{isLoading ? "Loading register…" : `${filteredStudents.length} student${filteredStudents.length === 1 ? "" : "s"} shown`}</Text>
             </View>
           }
