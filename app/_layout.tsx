@@ -95,6 +95,7 @@ export default function RootLayout() {
               <Stack.Screen name="admin-messages" />
               <Stack.Screen name="notifications" />
               <Stack.Screen name="notices" />
+              <Stack.Screen name="leave-requests" />
               <Stack.Screen name="oauth/callback" />
             </Stack>
             <NoticeAlert />
