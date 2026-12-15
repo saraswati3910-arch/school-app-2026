@@ -81,12 +81,17 @@ export default function StudentsScreen() {
   const importStudents = async () => {
     if (!access.canManageSchool) return;
     try {
-      if (classFilter === "all") {
-        Alert.alert("Choose the workbook class", "Select Nursery, KG, or a specific class before importing a workbook that does not contain a Class column.");
+      const rows = await pickStudentWorkbook(classFilter === "all" ? undefined : classFilter);
+      if (!rows) return;
+      if (!rows.length) {
+        Alert.alert("No valid student rows", "The selected workbook has no student names or valid class numbers. Use a class-wise template or the Classes 1–10 workbook with its separate class sheets.");
         return;
       }
-      const rows = await pickStudentWorkbook(classFilter);
-      if (!rows) return;
+      const mismatchedClass = classFilter !== "all" ? rows.find((row) => row.classNumber !== classFilter) : undefined;
+      if (mismatchedClass) {
+        Alert.alert("Wrong class workbook", `You selected ${getClassLabel(classFilter)} but the workbook also contains ${getClassLabel(mismatchedClass.classNumber)}. Choose All for a consolidated workbook or select the matching class.`);
+        return;
+      }
       const invalidRowIndex = rows.findIndex((row) =>
         !row.fullName.trim() ||
         !row.dateOfBirth.trim() ||
