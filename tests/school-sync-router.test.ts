@@ -365,8 +365,10 @@ describe("shared school workspace router", () => {
     expect(dbMocks.createSchoolWorkspaceBackup).toHaveBeenCalledWith(expect.objectContaining({
       workspaceId: workspace.id,
       backupType: "pre-restore",
-      stateJson: JSON.stringify(currentState),
+      createdByEmail: "member@gmail.com",
     }));
+    const preRestoreBackup = dbMocks.createSchoolWorkspaceBackup.mock.calls[0][0];
+    expect(JSON.parse(preRestoreBackup.stateJson).students).toEqual([student]);
     expect(dbMocks.replaceSchoolWorkspaceState).toHaveBeenCalledWith(workspace.id, expect.objectContaining({
       stateJson: JSON.stringify(restored),
     }));
