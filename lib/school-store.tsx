@@ -942,6 +942,8 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
           classNumber,
           term,
           marks,
+          externalMarks: {},
+          finalMarks: {},
           ...components,
           updatedAt: now(),
         };
