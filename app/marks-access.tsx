@@ -36,7 +36,7 @@ export default function MarksAccessScreen() {
 
   const assign = () => {
     if (!selectedTeacherId || !selectedSubjectId) {
-      Alert.alert("Choose teacher and subject", "Add a Gmail to the teacher record and configure a subject before assigning marks access.");
+      Alert.alert("Choose teacher and subject", "Link a Teacher ID login or Gmail to the teacher record and configure a subject first.");
       return;
     }
     assignMarksPermission({ teacherId: selectedTeacherId, classNumber, subjectId: selectedSubjectId, term });
@@ -67,7 +67,7 @@ export default function MarksAccessScreen() {
     renderItem={({ item }) => {
       const teacher = state.teachers.find((value) => value.id === item.teacherId);
       const subject = state.examSubjects.find((value) => value.id === item.subjectId);
-      return <View style={[schoolStyles.card, styles.row]}><View style={styles.copy}><Text style={schoolStyles.itemTitle}>{teacher?.fullName ?? "Removed teacher"}</Text><Text style={schoolStyles.itemSubtitle}>{teacher?.loginEmail ?? "Gmail not linked"} · Class {item.classNumber} · {subject?.name ?? "Removed subject"} · {item.term}</Text></View><AppButton compact icon="delete-outline" label="Remove" onPress={() => removeMarksPermission(item.id)} variant="danger" /></View>;
+      return <View style={[schoolStyles.card, styles.row]}><View style={styles.copy}><Text style={schoolStyles.itemTitle}>{teacher?.fullName ?? "Removed teacher"}</Text><Text style={schoolStyles.itemSubtitle}>{teacher?.loginEmail ?? "Individual Teacher ID"} · Class {item.classNumber} · {subject?.name ?? "Removed subject"} · {item.term}</Text></View><AppButton compact icon="delete-outline" label="Remove" onPress={() => removeMarksPermission(item.id)} variant="danger" /></View>;
     }}
   /></View></ScreenContainer>;
 }
