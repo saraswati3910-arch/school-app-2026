@@ -47,10 +47,14 @@ export default function GuestLoginScreen() {
       if (rememberMe) await Auth.setGuestCredentials({ username: username.trim(), password });
       else await Auth.clearGuestCredentials();
       await setActiveWorkspaceKey("shree-saraswati-secondary-school");
-      if (loginRole === "teacher") setTeacherBinding(true);
+      // School-issued username/password accounts already carry their linked
+      // teacher profile and permissions. Only the legacy shared Teacher login
+      // needs the separate Gmail-binding step.
+      const needsLegacyTeacherBinding = loginRole === "teacher" && result.user.loginMethod !== "school-username";
+      if (needsLegacyTeacherBinding) setTeacherBinding(true);
       await Auth.setSessionToken(result.sessionToken);
       await Auth.setUserInfo({ ...result.user, lastSignedIn: new Date(result.user.lastSignedIn) });
-      if (loginRole === "teacher") {
+      if (needsLegacyTeacherBinding) {
         return;
       }
       router.replace("/(tabs)");
