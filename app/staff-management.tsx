@@ -58,7 +58,21 @@ export default function StaffManagementScreen() {
   const loginStudentOptions = state.students.filter((student) => student.isActive !== false).slice().sort((a, b) => a.fullName.localeCompare(b.fullName)).map((student) => ({ label: `${student.fullName} · ${getClassLabel(student.classNumber)}`, value: student.id }));
   const selectedAccountTeacherId = state.teachers.some((teacher) => teacher.id === accountTeacherId) ? accountTeacherId : state.teachers[0]?.id ?? "";
   const selectedAccountStudentId = state.students.some((student) => student.id === accountStudentId && student.isActive !== false) ? accountStudentId : loginStudentOptions[0]?.value ?? "";
-  const marksTeachers = useMemo(() => state.teachers.filter((teacher) => teacher.loginEmail).sort((a, b) => a.fullName.localeCompare(b.fullName)), [state.teachers]);
+  // Include teachers linked to individual username/password accounts as well
+  // as Gmail-linked teachers, so Admin can grant marks and assessment access
+  // to either kind of teacher login.
+  const activeLoginTeacherIds = useMemo(
+    () => new Set(loginAccounts
+      .filter((account) => account.accountRole === "teacher" && account.isActive === 1 && Boolean(account.teacherId))
+      .map((account) => account.teacherId as string)),
+    [loginAccounts],
+  );
+  const marksTeachers = useMemo(
+    () => state.teachers
+      .filter((teacher) => Boolean(teacher.loginEmail) || activeLoginTeacherIds.has(teacher.id))
+      .sort((a, b) => a.fullName.localeCompare(b.fullName)),
+    [activeLoginTeacherIds, state.teachers],
+  );
   const marksSubjects = useMemo(() => state.examSubjects.filter((subject) => selectedClassNumbers.includes(subject.classNumber)).sort((a, b) => a.classNumber - b.classNumber || a.name.localeCompare(b.name)), [selectedClassNumbers, state.examSubjects]);
   const selectedMarksTeacherId = marksTeachers.some((teacher) => teacher.id === marksTeacherId) ? marksTeacherId : marksTeachers[0]?.id ?? "";
   const selectedMarksSubjectIds = selectedSubjectIds.filter((subjectId) => marksSubjects.some((subject) => subject.id === subjectId));
