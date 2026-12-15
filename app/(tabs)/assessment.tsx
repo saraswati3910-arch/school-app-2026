@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, AppModal, EmptyState, Field, PillSelector, SectionTitle, schoolStyles } from "@/components/school-ui";
-import { assessmentAverageGrade, calculateSubjectAchievementGrades, exportClassAssessmentAverageExcel, getFinalAssessedOutcomes, printAssessmentReport, printBulkAssessmentReports, printBulkStudentSubjectGradeSheets, printClassAssessmentAverageSummary, printMonthlyAssessmentSummary, printStudentSubjectGradeSheet } from "@/lib/assessment-export";
+import { assessmentAverageGrade, exportClassAssessmentAverageExcel, getFinalAssessedOutcomes, printAssessmentReport, printBulkAssessmentReports, printBulkStudentSubjectGradeSheets, printClassAssessmentAverageSummary, printMonthlyAssessmentSummary, printStudentSubjectGradeSheet } from "@/lib/assessment-export";
 import { CDC_CUSTOM_LESSON, CDC_CUSTOM_OUTCOME, CDC_FRAMEWORK_DESCRIPTIONS, CDC_FRAMEWORK_LABELS, getCdcLessons, getCdcOutcomes } from "@/lib/cdc-curriculum";
 import { ASSESSMENT_AREAS_1_3, ASSESSMENT_AREAS_4_5, ASSESSMENT_INDICATORS_1_3, ASSESSMENT_INDICATORS_4_5, ASSESSMENT_RATING_LABELS, CLASS_NUMBERS, EXAM_TERMS, getClassLabel, getTodayKey, type AssessmentFramework, type AssessmentPhase, type AssessmentRating, type ExamTerm, type SchoolClass, type Student } from "@/lib/school-data";
 import { useSchoolData } from "@/lib/school-store";
