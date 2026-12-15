@@ -180,6 +180,7 @@ export type ExamRecord = {
   participationMarks?: Record<string, number>;
   projectMarks?: Record<string, number>;
   practicalMarks?: Record<string, number>;
+  projectPracticalMarks?: Record<string, number>;
   internalExamMarks?: Record<string, number>;
   updatedAt: string;
 };
@@ -407,14 +408,22 @@ export function calculateSubjectGrade(subject: ExamSubject, mark: number | undef
   };
 }
 
-export type ExamMarksComponent = "internal" | "participation" | "project" | "practical" | "internalExam" | "external" | "final";
-export type WeightedExamComponents = Pick<ExamRecord, "marks" | "internalMarks" | "externalMarks" | "finalMarks" | "participationMarks" | "projectMarks" | "practicalMarks" | "internalExamMarks">;
+export type ExamMarksComponent = "internal" | "participation" | "project" | "practical" | "projectPractical" | "internalExam" | "external" | "final";
+export type WeightedExamComponents = Pick<ExamRecord, "marks" | "internalMarks" | "externalMarks" | "finalMarks" | "participationMarks" | "projectMarks" | "practicalMarks" | "projectPracticalMarks" | "internalExamMarks">;
 
-export function getExamComponentMax(classNumber: SchoolClass, component: ExamMarksComponent) {
+/** CDC uses a 20+16 split for language, mathematics and science activities;
+ * several other subjects record their 36-mark project/practical work together. */
+export function usesSplitInternalEvaluation(subjectName: string) {
+  return /nepali|english|mathematics|science/i.test(subjectName);
+}
+
+export function getExamComponentMax(classNumber: SchoolClass, component: ExamMarksComponent, subjectName = "") {
+  const splitActivity = usesSplitInternalEvaluation(subjectName);
   if (component === "participation") return classNumber <= 8 ? 4 : 3;
-  if (component === "project") return 16;
-  if (component === "practical") return classNumber <= 8 ? 20 : 0;
-  if (component === "internalExam") return classNumber <= 8 ? 10 : 6;
+  if (component === "project") return classNumber >= 9 ? 16 : classNumber >= 6 && splitActivity ? 16 : 0;
+  if (component === "practical") return classNumber >= 6 && classNumber <= 8 && splitActivity ? 20 : 0;
+  if (component === "projectPractical") return classNumber >= 6 && classNumber <= 8 && !splitActivity ? 36 : 0;
+  if (component === "internalExam") return classNumber >= 6 && classNumber <= 8 ? 10 : classNumber >= 9 ? 6 : 0;
   if (component === "internal") return classNumber <= 8 ? 50 : 25;
   if (component === "external") return classNumber <= 8 ? 50 : 0;
   if (component === "final") return classNumber >= 9 ? 75 : 0;
@@ -422,12 +431,19 @@ export function getExamComponentMax(classNumber: SchoolClass, component: ExamMar
 }
 
 export function calculateInternalTotal(record: WeightedExamComponents, subjectId: string, classNumber: SchoolClass = 8) {
-  const parts = classNumber <= 8
-    ? [record.participationMarks?.[subjectId], record.practicalMarks?.[subjectId], record.projectMarks?.[subjectId], record.internalExamMarks?.[subjectId]]
-    : [record.participationMarks?.[subjectId], record.projectMarks?.[subjectId], record.internalExamMarks?.[subjectId]];
-  if (parts.some((value) => Number.isFinite(value))) {
-    return parts.every((value) => Number.isFinite(value))
-      ? Math.round((parts as number[]).reduce((a, b) => a + b, 0) * 100) / 100
+  const participation = record.participationMarks?.[subjectId];
+  const internalExam = record.internalExamMarks?.[subjectId];
+  const splitStarted = Number.isFinite(record.practicalMarks?.[subjectId]) || Number.isFinite(record.projectMarks?.[subjectId]);
+  const combined = record.projectPracticalMarks?.[subjectId];
+  const activityParts = classNumber <= 8 && Number.isFinite(combined)
+    ? [participation, combined, internalExam]
+    : classNumber <= 8
+      ? [participation, record.practicalMarks?.[subjectId], record.projectMarks?.[subjectId], internalExam]
+      : [participation, record.projectMarks?.[subjectId], internalExam];
+
+  if (activityParts.some((value) => Number.isFinite(value)) || (classNumber <= 8 && splitStarted)) {
+    return activityParts.every((value) => Number.isFinite(value))
+      ? Math.round((activityParts as number[]).reduce((a, b) => a + b, 0) * 100) / 100
       : undefined;
   }
   if (Number.isFinite(record.internalMarks?.[subjectId])) return record.internalMarks![subjectId];

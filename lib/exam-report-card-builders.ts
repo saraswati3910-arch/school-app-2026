@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 import type { StudentLedgerExport } from "@/lib/exam-export-builders";
-import { calculateInternalTotal, calculateSubjectGrade, calculateWeightedExamResult, getWeightedSubjectMark } from "./school-data";
+import { calculateInternalTotal, calculateSubjectGrade, calculateWeightedExamResult, getWeightedSubjectMark, usesSplitInternalEvaluation } from "./school-data";
 import { SCHOOL_LOGO_JPEG_BASE64 } from "./school-logo-base64";
 
 function printable(value: string) {
@@ -197,8 +197,8 @@ export async function buildInternalEvaluationSheetPdfBase64(report: StudentLedge
   const text = (value: string, x: number, y: number, size: number, isBold = false, color = rgb(0.06, 0.16, 0.26)) => page.drawText(printable(value).slice(0, 95), { x, y, size, font: isBold ? bold : regular, color });
   const isBasic = report.student.classNumber <= 8;
   const internalFull = isBasic ? 50 : 25;
-  const columnX = isBasic ? [225, 284, 342, 400, 490] : [270, 360, 450, 500];
-  const headings = isBasic ? ["Particip./4", "Practical/20", "Project/16", "Term exam/10", "Total/50"] : ["Particip./3", "Project/16", "Term exam/6", "Total/25"];
+  const columnX = isBasic ? [225, 290, 355, 425, 505] : [270, 360, 450, 500];
+  const headings = isBasic ? ["Particip./4", "Activity A", "Activity B", "Term exam/10", "Total/50"] : ["Particip./3", "Project/16", "Term exam/6", "Total/25"];
   page.drawImage(logo, { x: margin, y: 770, width: 46, height: 46 });
   text(report.schoolName, margin + 58, 800, 15, true);
   text(report.schoolAddress, margin + 58, 783, 9);
@@ -216,10 +216,14 @@ export async function buildInternalEvaluationSheetPdfBase64(report: StudentLedge
     const participation = record?.participationMarks?.[subject.id];
     const practical = record?.practicalMarks?.[subject.id];
     const project = record?.projectMarks?.[subject.id];
+    const combinedProjectPractical = record?.projectPracticalMarks?.[subject.id];
     const internalExam = record?.internalExamMarks?.[subject.id];
     const total = record ? calculateInternalTotal(record, subject.id, report.student.classNumber) : undefined;
     if (typeof total === "number" && Number.isFinite(total)) subjectTotals.push(total);
-    const values = isBasic ? [participation, practical, project, internalExam, total] : [participation, project, internalExam, total];
+    const splitActivities = usesSplitInternalEvaluation(subject.name);
+    const activityA = isBasic ? splitActivities ? practical : combinedProjectPractical : project;
+    const activityB = isBasic && splitActivities ? project : undefined;
+    const values = isBasic ? [participation, activityA, activityB, internalExam, total] : [participation, project, internalExam, total];
     text(subject.name, margin + 7, y, 8);
     values.forEach((value, index) => text(typeof value === "number" && Number.isFinite(value) ? value.toFixed(1).replace(/\\.0$/, "") : "—", columnX[index], y, 8, index === values.length - 1));
     page.drawLine({ start: { x: margin, y: y - 7 }, end: { x: 557, y: y - 7 }, thickness: 0.5, color: rgb(0.84, 0.88, 0.93) });
@@ -229,7 +233,7 @@ export async function buildInternalEvaluationSheetPdfBase64(report: StudentLedge
   page.drawRectangle({ x: margin, y: y - 54, width: 519, height: 47, color: rgb(0.95, 0.97, 1) });
   text(`Internal evaluation average: ${average === undefined ? "Pending" : average.toFixed(2)} / ${internalFull}`, margin + 10, y - 24, 11, true);
   text(`Subjects with complete internal components: ${subjectTotals.length} / ${report.subjects.length}`, margin + 10, y - 40, 8);
-  text("Average is calculated only from subjects with all required CDC internal components recorded.", margin, 55, 8);
+  text("Activity A/B follow the selected subject rubric. Language: listening-speaking / reading-writing; Maths/Science: practical-task / project; other subjects: combined project-practical.", margin, 55, 7);
   text(`Class teacher: ${report.schoolMetadata?.classTeacherName ?? ""}     Principal: ${report.schoolMetadata?.principalName ?? ""}`, margin, 35, 8);
   return document.saveAsBase64();
 }

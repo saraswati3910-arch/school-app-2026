@@ -155,6 +155,7 @@ const examRecord = z.object({
   participationMarks: z.record(z.string().min(1).max(96), z.number().min(0).max(1000)).optional(),
   projectMarks: z.record(z.string().min(1).max(96), z.number().min(0).max(1000)).optional(),
   practicalMarks: z.record(z.string().min(1).max(96), z.number().min(0).max(1000)).optional(),
+  projectPracticalMarks: z.record(z.string().min(1).max(96), z.number().min(0).max(1000)).optional(),
   internalExamMarks: z.record(z.string().min(1).max(96), z.number().min(0).max(1000)).optional(),
   updatedAt: timestampText,
 });
@@ -249,7 +250,7 @@ const schoolMarksSave = z.object({
   classNumber: schoolClass,
   term: z.enum(["First Term", "Second Term", "Yearly"]),
   subjectId: z.string().min(1).max(96),
-  component: z.enum(["internal", "participation", "project", "practical", "internalExam", "external", "final"]).default("external"),
+  component: z.enum(["internal", "participation", "project", "practical", "projectPractical", "internalExam", "external", "final"]).default("external"),
   marksByStudent: z.record(z.string().min(1).max(96), z.number().min(0).max(1000).nullable()),
 });
 const schoolAttendanceSave = z.object({
@@ -884,7 +885,7 @@ export const appRouter = router({
         const allowed = Boolean(teacher && existingState.marksPermissions?.some((permission) => permission.teacherId === teacher.id && permission.classNumber === input.classNumber && permission.subjectId === input.subjectId && permission.term === input.term));
         if (!allowed) throw new TRPCError({ code: "FORBIDDEN", message: "You are not assigned to enter marks for this class, subject, and examination term." });
       }
-      const componentMax = getExamComponentMax(input.classNumber as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10, input.component);
+      const componentMax = getExamComponentMax(input.classNumber as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10, input.component, subject.name);
       if (componentMax <= 0) throw new TRPCError({ code: "BAD_REQUEST", message: "This marks component is not available for the selected class." });
       Object.values(input.marksByStudent).forEach((mark) => {
         if (mark !== null && mark > componentMax) throw new TRPCError({ code: "BAD_REQUEST", message: `Marks cannot exceed ${componentMax} for ${input.component}.` });
@@ -894,22 +895,25 @@ export const appRouter = router({
       const nextRecords = existingState.examRecords.map((record) => {
         if (record.classNumber !== input.classNumber || record.term !== input.term || !classStudentIds.has(record.studentId) || !(record.studentId in input.marksByStudent)) return record;
         const mark = input.marksByStudent[record.studentId];
-        const field = input.component === "internal" ? "internalMarks" : input.component === "participation" ? "participationMarks" : input.component === "project" ? "projectMarks" : input.component === "practical" ? "practicalMarks" : input.component === "internalExam" ? "internalExamMarks" : input.component === "final" ? "finalMarks" : "externalMarks";
+        const field = input.component === "internal" ? "internalMarks" : input.component === "participation" ? "participationMarks" : input.component === "project" ? "projectMarks" : input.component === "practical" ? "practicalMarks" : input.component === "projectPractical" ? "projectPracticalMarks" : input.component === "internalExam" ? "internalExamMarks" : input.component === "final" ? "finalMarks" : "externalMarks";
         const nextComponent = { ...(record[field] ?? {}) };
         if (mark === null) delete nextComponent[input.subjectId]; else nextComponent[input.subjectId] = mark;
         const nextRecord = { ...record, [field]: nextComponent, ...(input.component === "external" ? { marks: { ...record.marks, ...(mark === null ? {} : { [input.subjectId]: mark }) } } : {}), updatedAt: new Date().toISOString() };
-        if (["participation", "project", "practical", "internalExam"].includes(input.component)) {
-          const parts = input.classNumber <= 8
-            ? [nextRecord.participationMarks?.[input.subjectId], nextRecord.practicalMarks?.[input.subjectId], nextRecord.projectMarks?.[input.subjectId], nextRecord.internalExamMarks?.[input.subjectId]]
-            : [nextRecord.participationMarks?.[input.subjectId], nextRecord.projectMarks?.[input.subjectId], nextRecord.internalExamMarks?.[input.subjectId]];
-          if (parts.every((value) => Number.isFinite(value))) nextRecord.internalMarks = { ...(nextRecord.internalMarks ?? {}), [input.subjectId]: parts.reduce<number>((a, b) => a + (b ?? 0), 0) };
+        if (["participation", "project", "practical", "projectPractical", "internalExam"].includes(input.component)) {
+          const combined = nextRecord.projectPracticalMarks?.[input.subjectId];
+          const activityParts = input.classNumber <= 8 && Number.isFinite(combined)
+            ? [nextRecord.participationMarks?.[input.subjectId], combined, nextRecord.internalExamMarks?.[input.subjectId]]
+            : input.classNumber <= 8
+              ? [nextRecord.participationMarks?.[input.subjectId], nextRecord.practicalMarks?.[input.subjectId], nextRecord.projectMarks?.[input.subjectId], nextRecord.internalExamMarks?.[input.subjectId]]
+              : [nextRecord.participationMarks?.[input.subjectId], nextRecord.projectMarks?.[input.subjectId], nextRecord.internalExamMarks?.[input.subjectId]];
+          if (activityParts.every((value) => Number.isFinite(value))) nextRecord.internalMarks = { ...(nextRecord.internalMarks ?? {}), [input.subjectId]: activityParts.reduce<number>((a, b) => a + (b ?? 0), 0) };
         }
         return nextRecord;
       });
       const existingIds = new Set(nextRecords.filter((record) => record.classNumber === input.classNumber && record.term === input.term).map((record) => record.studentId));
       Object.entries(input.marksByStudent).forEach(([studentId, mark]) => {
         if (!classStudentIds.has(studentId) || existingIds.has(studentId) || mark === null) return;
-        const field = input.component === "internal" ? "internalMarks" : input.component === "participation" ? "participationMarks" : input.component === "project" ? "projectMarks" : input.component === "practical" ? "practicalMarks" : input.component === "internalExam" ? "internalExamMarks" : input.component === "final" ? "finalMarks" : "externalMarks";
+        const field = input.component === "internal" ? "internalMarks" : input.component === "participation" ? "participationMarks" : input.component === "project" ? "projectMarks" : input.component === "practical" ? "practicalMarks" : input.component === "projectPractical" ? "projectPracticalMarks" : input.component === "internalExam" ? "internalExamMarks" : input.component === "final" ? "finalMarks" : "externalMarks";
         nextRecords.push({ id: `exam-record-${crypto.randomUUID()}`, studentId, classNumber, term: input.term, marks: input.component === "external" ? { [input.subjectId]: mark } : {}, [field]: { [input.subjectId]: mark }, updatedAt: new Date().toISOString() });
       });
       const nextState = { ...existingState, examRecords: nextRecords };

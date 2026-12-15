@@ -5,12 +5,13 @@ import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "r
 
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, EmptyState, PillSelector, SectionTitle, schoolStyles } from "@/components/school-ui";
-import { CLASS_NUMBERS, EXAM_TERMS, getExamComponentMax, getExamRecord, isSchoolClass, type ExamMarksComponent, type ExamTerm, type SchoolClass } from "@/lib/school-data";
+import { CLASS_NUMBERS, EXAM_TERMS, getExamComponentMax, getExamRecord, isSchoolClass, usesSplitInternalEvaluation, type ExamMarksComponent, type ExamTerm, type SchoolClass } from "@/lib/school-data";
 import { useSchoolData } from "@/lib/school-store";
 
 const CLASS_OPTIONS = CLASS_NUMBERS.map((classNumber) => ({ label: `Class ${classNumber}`, value: classNumber }));
 const TERM_OPTIONS = EXAM_TERMS.map((term) => ({ label: term, value: term }));
-const COMPONENT_OPTIONS_6_8 = [{ label: "Participation (4)", value: "participation" as const }, { label: "Practical work (20)", value: "practical" as const }, { label: "Project work (16)", value: "project" as const }, { label: "Internal / trimester exam (10)", value: "internalExam" as const }, { label: "External exam (50)", value: "external" as const }];
+const COMPONENT_OPTIONS_6_8_SPLIT = [{ label: "Participation (4)", value: "participation" as const }, { label: "Activity / skills (20)", value: "practical" as const }, { label: "Activity / skills (16)", value: "project" as const }, { label: "Internal / trimester exam (10)", value: "internalExam" as const }, { label: "External exam (50)", value: "external" as const }];
+const COMPONENT_OPTIONS_6_8_COMBINED = [{ label: "Participation (4)", value: "participation" as const }, { label: "Project / practical work (36)", value: "projectPractical" as const }, { label: "Internal / trimester exam (10)", value: "internalExam" as const }, { label: "External exam (50)", value: "external" as const }];
 const COMPONENT_OPTIONS_9_10 = [{ label: "Participation (3)", value: "participation" as const }, { label: "Project / practical work (16)", value: "project" as const }, { label: "Internal / trimester exam (6)", value: "internalExam" as const }, { label: "External / final exam (75)", value: "final" as const }];
 
 export default function SubjectMarksScreen() {
@@ -23,10 +24,12 @@ export default function SubjectMarksScreen() {
   const [subjectId, setSubjectId] = useState(params.subjectId ?? "");
   const requestedComponent = params.component as ExamMarksComponent;
   const initialComponent: ExamMarksComponent = isSchoolClass(routeClass) && routeClass >= 6 ? "participation" : "external";
-  const [component, setComponent] = useState<ExamMarksComponent>(["internal", "participation", "project", "practical", "internalExam", "external", "final"].includes(requestedComponent) ? requestedComponent : initialComponent);
+  const [component, setComponent] = useState<ExamMarksComponent>(["internal", "participation", "project", "practical", "projectPractical", "internalExam", "external", "final"].includes(requestedComponent) ? requestedComponent : initialComponent);
   const previousClass = useRef(classNumber);
   const subjects = useMemo(() => state.examSubjects.filter((subject) => subject.classNumber === classNumber).sort((left, right) => left.name.localeCompare(right.name)), [classNumber, state.examSubjects]);
   const subject = subjects.find((item) => item.id === subjectId) ?? subjects[0];
+  const usesSplitComponents = Boolean(subject && usesSplitInternalEvaluation(subject.name));
+  const components6to8 = usesSplitComponents ? COMPONENT_OPTIONS_6_8_SPLIT : COMPONENT_OPTIONS_6_8_COMBINED;
   const students = useMemo(() => state.students.filter((student) => student.isActive !== false && student.classNumber === classNumber).sort((left, right) => left.fullName.localeCompare(right.fullName)), [classNumber, state.students]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
 
@@ -42,19 +45,26 @@ export default function SubjectMarksScreen() {
   }, [classNumber]);
 
   useEffect(() => {
+    if (classNumber >= 6 && classNumber <= 8 && subject) {
+      const allowed = components6to8.some((option) => option.value === component);
+      if (!allowed) setComponent("participation");
+    }
+  }, [classNumber, component, components6to8, subject]);
+
+  useEffect(() => {
     if (!subject) {
       setDrafts({});
       return;
     }
     setDrafts(Object.fromEntries(students.map((student) => {
-      const saved = (() => { const record = getExamRecord(state.examRecords, student.id, term); return component === "internal" ? record?.internalMarks?.[subject.id] : component === "participation" ? record?.participationMarks?.[subject.id] : component === "project" ? record?.projectMarks?.[subject.id] : component === "practical" ? record?.practicalMarks?.[subject.id] : component === "internalExam" ? record?.internalExamMarks?.[subject.id] : component === "final" ? record?.finalMarks?.[subject.id] : (record?.externalMarks?.[subject.id] ?? record?.marks[subject.id]); })();
+      const saved = (() => { const record = getExamRecord(state.examRecords, student.id, term); return component === "internal" ? record?.internalMarks?.[subject.id] : component === "participation" ? record?.participationMarks?.[subject.id] : component === "project" ? record?.projectMarks?.[subject.id] : component === "practical" ? record?.practicalMarks?.[subject.id] : component === "projectPractical" ? record?.projectPracticalMarks?.[subject.id] : component === "internalExam" ? record?.internalExamMarks?.[subject.id] : component === "final" ? record?.finalMarks?.[subject.id] : (record?.externalMarks?.[subject.id] ?? record?.marks[subject.id]); })();
       return [student.id, saved === undefined ? "" : String(saved)];
     })));
   }, [state.examRecords, students, subject, term, component]);
 
   const canEdit = Boolean(subject && access.canEditMarks(classNumber, term, subject.id));
   const enteredCount = students.filter((student) => drafts[student.id]?.trim() !== "").length;
-  const componentMax = getExamComponentMax(classNumber, component);
+  const componentMax = getExamComponentMax(classNumber, component, subject?.name ?? "");
   const save = async () => {
     if (!canEdit) {
       Alert.alert("Marks are read-only", "The administrator has not assigned this Gmail to this class, subject, and examination term.");
@@ -101,8 +111,8 @@ export default function SubjectMarksScreen() {
               <PillSelector items={CLASS_OPTIONS} label="Class" onChange={setClassNumber} value={classNumber} />
               <PillSelector items={TERM_OPTIONS} label="Examination" onChange={setTerm} value={term} />
               {classNumber >= 6 ? <>
-                <View style={styles.internalNotice}><MaterialIcons color="#1D4ED8" name="info-outline" size={18} /><Text style={styles.internalNoticeText}>{classNumber <= 8 ? "Class 6–8: participation 4 + practical 20 + project 16 + trimester exam 10 = internal 50; external 50." : "Class 9–10: participation 3 + project/practical 16 + trimester exam 6 = internal 25; external/final 75."}</Text></View>
-                <PillSelector items={classNumber <= 8 ? COMPONENT_OPTIONS_6_8 : COMPONENT_OPTIONS_9_10} label="Marks component" onChange={setComponent} value={component} />
+                <View style={styles.internalNotice}><MaterialIcons color="#1D4ED8" name="info-outline" size={18} /><Text style={styles.internalNoticeText}>{classNumber <= 8 ? usesSplitComponents ? "Internal 50: participation 4 + subject skills / practical 20 + subject activity / project 16 + terminal exam 10. External 50." : "Internal 50: participation 4 + combined project / practical work 36 + terminal exam 10. External 50." : "Internal 25: participation 3 + project / practical work 16 + terminal exam 6. External / final 75."}</Text></View>
+                <PillSelector items={classNumber <= 8 ? components6to8 : COMPONENT_OPTIONS_9_10} label="Marks component" onChange={setComponent} value={component} />
               </> : <View style={styles.internalNotice}><Text style={styles.internalNoticeText}>Classes 1–5: enter external marks out of 50. The external-only result is available.</Text></View>}
               {subjects.length ? <PillSelector items={subjects.map((item) => ({ label: item.name.split("(")[0].trim(), value: item.id }))} label="Subject" onChange={setSubjectId} value={subject?.id ?? ""} /> : null}
               {subject ? <View style={[schoolStyles.card, styles.subjectBanner]}><View><Text style={styles.subjectBannerTitle}>{subject.name}</Text><Text style={styles.subjectBannerText}>This component: {componentMax} marks · Overall: {subject.fullMarks} · Pass marks: {subject.passMarks}</Text></View><View style={styles.entryBadge}><Text style={styles.entryBadgeText}>{enteredCount}/{students.length}</Text><Text style={styles.entryBadgeCaption}>{component === "external" || component === "final" ? "entered" : "internal"}</Text></View></View> : <EmptyState icon="menu-book" title="Set up subjects first" message="Go back to Exams and use Add or edit subjects for this class." />}
