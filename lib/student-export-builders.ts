@@ -20,17 +20,17 @@ export function buildClassStudentDetailsExcelBase64(report: ClassStudentDetailsE
     ["Total students", students.length],
     [],
     ["S.N.", "Student name", "Class", "Date of birth (B.S.)", "Parent name(s)", "Guardian name", "Guardian phone", "Address", "Notes"],
-    ...students.map((student, index) => [
+    ...(students.length ? students.map((student, index) => [
       index + 1,
       student.fullName,
       getClassLabel(student.classNumber),
-      student.dateOfBirth || "—",
-      student.parentNames || "—",
-      student.guardianName || "—",
-      student.guardianPhone || "—",
-      student.address || "—",
-      student.notes || "—",
-    ]),
+      student.dateOfBirth || "",
+      student.parentNames || "",
+      student.guardianName || "",
+      student.guardianPhone || "",
+      student.address || "",
+      student.notes || "",
+    ]) : [[1, "", getClassLabel(report.classNumber), "", "", "", "", "", ""]]),
   ];
   const sheet = XLSX.utils.aoa_to_sheet(rows);
   sheet["!cols"] = [
@@ -62,12 +62,12 @@ const STUDENT_DETAILS_HEADERS = ["S.N.", "Student name", "Class", "Date of birth
 const STUDENT_DETAILS_WIDTHS = [{ wch: 7 }, { wch: 30 }, { wch: 10 }, { wch: 19 }, { wch: 31 }, { wch: 25 }, { wch: 20 }, { wch: 34 }, { wch: 32 }];
 
 function studentDetailRow(student: Student, index: number) {
-  return [index + 1, student.fullName, getClassLabel(student.classNumber), student.dateOfBirth || "—", student.parentNames || "—", student.guardianName || "—", student.guardianPhone || "—", student.address || "—", student.notes || "—"];
+  return [index + 1, student.fullName, getClassLabel(student.classNumber), student.dateOfBirth || "", student.parentNames || "", student.guardianName || "", student.guardianPhone || "", student.address || "", student.notes || ""];
 }
 
 function createStudentDetailsSheet(schoolName: string, schoolAddress: string, classNumber: SchoolClass, students: Student[]) {
   const sortedStudents = [...students].sort((left, right) => left.fullName.localeCompare(right.fullName));
-  const rows = [[schoolName], [schoolAddress], [], ["Student Details Register"], ["Class", getClassLabel(classNumber)], ["Total students", sortedStudents.length], [], STUDENT_DETAILS_HEADERS, ...sortedStudents.map(studentDetailRow)];
+  const rows = [[schoolName], [schoolAddress], [], ["Student Details Register — fill one student per row below"], ["Class", getClassLabel(classNumber)], ["Total students", sortedStudents.length], [], STUDENT_DETAILS_HEADERS, ...(sortedStudents.length ? sortedStudents.map(studentDetailRow) : [[1, "", getClassLabel(classNumber), "", "", "", "", "", ""]])];
   const sheet = XLSX.utils.aoa_to_sheet(rows);
   sheet["!cols"] = STUDENT_DETAILS_WIDTHS;
   sheet["!rows"] = [{ hpt: 22 }, { hpt: 18 }, { hpt: 7 }, { hpt: 24 }];
