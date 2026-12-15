@@ -21,6 +21,17 @@ const dbMocks = vi.hoisted(() => ({
   createSchoolAdminMessage: vi.fn(),
   listSchoolAdminMessages: vi.fn(),
   markSchoolAdminMessageRead: vi.fn(),
+  createSchoolAuditLog: vi.fn(),
+  listSchoolAuditLogs: vi.fn(),
+  createSchoolLeaveRequest: vi.fn(),
+  listSchoolLeaveRequests: vi.fn(),
+  getSchoolLeaveRequest: vi.fn(),
+  reviewSchoolLeaveRequest: vi.fn(),
+  cancelSchoolLeaveRequest: vi.fn(),
+  createSchoolWorkspaceBackup: vi.fn(),
+  listSchoolWorkspaceBackups: vi.fn(),
+  getSchoolWorkspaceBackup: vi.fn(),
+  replaceSchoolWorkspaceState: vi.fn(),
 }));
 
 const storageMocks = vi.hoisted(() => ({ storagePut: vi.fn(), storageGetSignedUrl: vi.fn() }));
@@ -68,6 +79,17 @@ describe("shared school workspace router", () => {
     dbMocks.createSchoolAdminMessage.mockReset();
     dbMocks.listSchoolAdminMessages.mockReset();
     dbMocks.markSchoolAdminMessageRead.mockReset();
+    dbMocks.createSchoolAuditLog.mockReset();
+    dbMocks.listSchoolAuditLogs.mockReset();
+    dbMocks.createSchoolLeaveRequest.mockReset();
+    dbMocks.listSchoolLeaveRequests.mockReset();
+    dbMocks.getSchoolLeaveRequest.mockReset();
+    dbMocks.reviewSchoolLeaveRequest.mockReset();
+    dbMocks.cancelSchoolLeaveRequest.mockReset();
+    dbMocks.createSchoolWorkspaceBackup.mockReset();
+    dbMocks.listSchoolWorkspaceBackups.mockReset();
+    dbMocks.getSchoolWorkspaceBackup.mockReset();
+    dbMocks.replaceSchoolWorkspaceState.mockReset();
     storageMocks.storagePut.mockReset();
     storageMocks.storageGetSignedUrl.mockReset();
     dbMocks.getSchoolWorkspaceState.mockResolvedValue(undefined);
@@ -284,4 +306,76 @@ describe("shared school workspace router", () => {
     await expect(caller.schoolAttendance.save({ classNumber: 4, date: "2083-05-10", term: "Term 2", day: "Tuesday", marks })).resolves.toMatchObject({ record: { classNumber: 4, date: "2083-05-10", marks } });
     await expect(caller.schoolAttendance.save({ classNumber: 4, date: "2083-05-11", term: "Term 1", day: "All days", marks })).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
+  it("allows a linked teacher to request leave and blocks overlapping pending or approved dates", async () => {
+    const teacher = { id: "teacher-2", fullName: "Teacher Two", subject: "Science", isAvailable: true, createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() };
+    const leave = { id: 14, workspaceId: workspace.id, teacherId: teacher.id, teacherName: teacher.fullName, teacherEmail: "member@gmail.com", leaveType: "casual", startDate: "2083-09-01", endDate: "2083-09-02", reason: "Family matter", status: "pending", reviewerEmail: null, reviewNote: null, createdAt: new Date(), updatedAt: new Date() };
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("attendance_teacher", teacher.id));
+    dbMocks.getSchoolWorkspaceState.mockResolvedValue({ stateJson: JSON.stringify({ ...emptyState, teachers: [teacher] }), stateUpdatedAt, workspaceId: workspace.id });
+    dbMocks.listSchoolLeaveRequests.mockResolvedValue([]);
+    dbMocks.createSchoolLeaveRequest.mockResolvedValue(leave);
+    dbMocks.createSchoolAuditLog.mockResolvedValue({ id: 1, createdAt: new Date() });
+    const caller = appRouter.createCaller(authenticatedContext());
+
+    await expect(caller.schoolLeave.create({ leaveType: "casual", startDate: "2083-09-01", endDate: "2083-09-02", reason: "Family matter" }))
+      .resolves.toMatchObject({ id: 14, teacherId: teacher.id, status: "pending" });
+    expect(dbMocks.createSchoolLeaveRequest).toHaveBeenCalledWith(expect.objectContaining({
+      workspaceId: workspace.id,
+      teacherId: teacher.id,
+      teacherEmail: "member@gmail.com",
+      startDate: "2083-09-01",
+      endDate: "2083-09-02",
+    }));
+
+    dbMocks.listSchoolLeaveRequests.mockResolvedValue([leave]);
+    await expect(caller.schoolLeave.create({ leaveType: "personal", startDate: "2083-09-02", endDate: "2083-09-03", reason: "Another event" }))
+      .rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("lets administrators approve a pending teacher leave request", async () => {
+    const leave = { id: 15, workspaceId: workspace.id, teacherId: "teacher-2", teacherName: "Teacher Two", teacherEmail: "teacher@gmail.com", leaveType: "sick", startDate: "2083-09-03", endDate: "2083-09-03", reason: "Illness", status: "pending", reviewerEmail: null, reviewNote: null, createdAt: new Date(), updatedAt: new Date() };
+    const approved = { ...leave, status: "approved", reviewerEmail: "member@gmail.com", reviewNote: "Approved", updatedAt: new Date() };
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("admin"));
+    dbMocks.getSchoolLeaveRequest.mockResolvedValue(leave);
+    dbMocks.reviewSchoolLeaveRequest.mockResolvedValue(approved);
+    dbMocks.createSchoolAuditLog.mockResolvedValue({ id: 2, createdAt: new Date() });
+    const caller = appRouter.createCaller(authenticatedContext());
+
+    await expect(caller.schoolLeave.review({ id: leave.id, status: "approved", reviewNote: "Approved" }))
+      .resolves.toMatchObject({ id: leave.id, status: "approved", reviewerEmail: "member@gmail.com" });
+  });
+
+  it("preserves the current register before an exact administrator backup restore", async () => {
+    const student = { id: "student-current", fullName: "Current Pupil", classNumber: 4, dateOfBirth: "2075-01-01", parentNames: "Parent", guardianName: "Guardian", guardianPhone: "9800000000", createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString(), isActive: true };
+    const currentState = { ...emptyState, students: [student] };
+    const existingRecord = { workspaceId: workspace.id, stateJson: JSON.stringify(currentState), stateUpdatedAt };
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("admin"));
+    dbMocks.getSchoolWorkspaceState.mockResolvedValue(existingRecord);
+    dbMocks.createSchoolWorkspaceBackup.mockResolvedValue({ id: 88, createdAt: new Date(), backupType: "pre-restore" });
+    dbMocks.replaceSchoolWorkspaceState.mockImplementation(async (_workspaceId, input) => ({
+      workspaceId: workspace.id,
+      stateJson: input.stateJson,
+      stateUpdatedAt: input.stateUpdatedAt,
+    }));
+    dbMocks.createSchoolAuditLog.mockResolvedValue({ id: 3, createdAt: new Date() });
+    const caller = appRouter.createCaller(authenticatedContext());
+
+    const restored = { ...emptyState, students: [] };
+    const result = await caller.schoolBackups.restore({ state: restored });
+    expect(result.state.students).toEqual([]);
+    expect(dbMocks.createSchoolWorkspaceBackup).toHaveBeenCalledWith(expect.objectContaining({
+      workspaceId: workspace.id,
+      backupType: "pre-restore",
+      stateJson: JSON.stringify(currentState),
+    }));
+    expect(dbMocks.replaceSchoolWorkspaceState).toHaveBeenCalledWith(workspace.id, expect.objectContaining({
+      stateJson: JSON.stringify(restored),
+    }));
+  });
+
+  it("keeps the durable audit trail administrator-only", async () => {
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("viewer", "teacher-2"));
+    const caller = appRouter.createCaller(authenticatedContext());
+    await expect(caller.schoolAudit.list({ limit: 50 })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
 });
