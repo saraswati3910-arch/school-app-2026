@@ -19,8 +19,9 @@ export default function ActivityLogScreen() {
     category: item.entityType,
   }));
   const legacyEntries = (state.activityEntries ?? []).map((item) => ({ ...item, category: item.category }));
+  const timestampValue = (value: string | Date) => value instanceof Date ? value.getTime() : Date.parse(value);
   const entries = [...durableEntries, ...legacyEntries]
-    .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
+    .sort((left, right) => timestampValue(right.createdAt) - timestampValue(left.createdAt))
     .filter((item, index, all) => all.findIndex((candidate) => candidate.id === item.id) === index);
   return <ScreenContainer><View style={schoolStyles.page}><FlatList
     contentContainerStyle={schoolStyles.listContent}
@@ -28,7 +29,7 @@ export default function ActivityLogScreen() {
     keyExtractor={(item) => item.id}
     ListEmptyComponent={access.isAdministrator ? <EmptyState icon="history" title="No recorded changes" message="Important student, teacher, attendance, promotion and restore actions will appear here." /> : <View style={styles.notice}><Text style={styles.noticeTitle}>Administrator access required</Text><Text style={styles.noticeText}>Activity history is visible only to the school administrator.</Text></View>}
     ListHeaderComponent={<View style={styles.header}><AppButton compact icon="arrow-back" label="Back" onPress={() => router.back()} variant="secondary" /><Text style={schoolStyles.pageTitle}>Activity history</Text><Text style={schoolStyles.pageSubtitle}>Server-side history of important staff actions, attendance, assessment, proxy, backups and leave decisions.</Text></View>}
-    renderItem={({ item }) => <View style={[schoolStyles.card, styles.entry]}><View style={styles.entryCopy}><Text style={styles.message}>{item.message}</Text><Text style={styles.detail}>{new Date(item.createdAt).toLocaleString()} {item.actorEmail ? `· ${item.actorEmail}` : ""}</Text></View><View style={styles.category}><Text style={styles.categoryText}>{String(item.category).replace("-", " ")}</Text></View></View>}
+    renderItem={({ item }) => <View style={[schoolStyles.card, styles.entry]}><View style={styles.entryCopy}><Text style={styles.message}>{item.message}</Text><Text style={styles.detail}>{new Date(timestampValue(item.createdAt)).toLocaleString()} {item.actorEmail ? `· ${item.actorEmail}` : ""}</Text></View><View style={styles.category}><Text style={styles.categoryText}>{String(item.category).replace("-", " ")}</Text></View></View>}
   /></View></ScreenContainer>;
 }
 
