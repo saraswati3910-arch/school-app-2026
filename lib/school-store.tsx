@@ -79,6 +79,7 @@ type SchoolDataContextValue = {
   saveAttendance: (classNumber: SchoolClass, date: string, marks: Record<string, AttendanceStatus>, routine?: { term: string; day: RoutineDay }, absenceReasons?: Record<string, string>) => Promise<AttendanceRecord>;
   mergeCloudAttendance: (records: AttendanceRecord[]) => void;
   saveRoutineEntry: (input: RoutineEntryInput) => void;
+  saveRoutineEntriesBulk: (inputs: RoutineEntryInput[]) => void;
   deleteRoutineEntry: (id: string) => void;
   addProxyAssignment: (input: ProxyAssignmentInput) => void;
   deleteProxyAssignment: (id: string) => void;
@@ -907,6 +908,44 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
             activityEntries: appendActivity(previous, {
               category: "routine",
               message: `${existing ? "Updated" : "Added"} routine for Class ${input.classNumber}, Period ${input.period} (${input.term}, ${input.day}).`,
+              actorEmail: user?.email ?? undefined,
+            }),
+          };
+        }),
+      saveRoutineEntriesBulk: (inputs) =>
+        commit((previous) => {
+          const routineEntries = [...previous.routineEntries];
+          let added = 0;
+          let updated = 0;
+          for (const input of inputs) {
+            const index = routineEntries.findIndex((entry) =>
+              entry.classNumber === input.classNumber &&
+              entry.term === input.term &&
+              entry.day === input.day &&
+              entry.period === input.period,
+            );
+            const existing = index >= 0 ? routineEntries[index] : undefined;
+            const timestamp = now();
+            const nextEntry: RoutineEntry = {
+              ...input,
+              id: existing?.id ?? makeId("routine"),
+              createdAt: existing?.createdAt ?? timestamp,
+              updatedAt: timestamp,
+            };
+            if (index >= 0) {
+              routineEntries[index] = nextEntry;
+              updated += 1;
+            } else {
+              routineEntries.push(nextEntry);
+              added += 1;
+            }
+          }
+          return {
+            ...previous,
+            routineEntries,
+            activityEntries: appendActivity(previous, {
+              category: "routine",
+              message: `Bulk imported ${inputs.length} routine periods (${added} new, ${updated} updated).`,
               actorEmail: user?.email ?? undefined,
             }),
           };
