@@ -1,4 +1,5 @@
 import { useRouter } from "expo-router";
+import Constants from "expo-constants";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
@@ -18,6 +19,10 @@ export default function HelpScreen() {
   const router = useRouter();
   return <ScreenContainer><ScrollView contentContainerStyle={schoolStyles.formContent}>
     <View style={styles.header}><AppButton compact icon="arrow-back" label="Back" onPress={() => router.back()} variant="secondary" /><Text style={schoolStyles.pageTitle}>प्रयोग सहायता</Text><Text style={schoolStyles.pageSubtitle}>School register चलाउनका लागि छोटो नेपाली मार्गदर्शन।</Text></View>
+    <View style={schoolStyles.card}>
+      <Text style={styles.title}>App version</Text>
+      <Text style={styles.text}>Version {Constants.expoConfig?.version ?? "1.1.0"} · Android APK. New releases are installed over the previous version using the same app signing key. School records remain in the shared Cloud register.</Text>
+    </View>
     {guides.map((guide) => <View key={guide.title} style={schoolStyles.card}><Text style={styles.title}>{guide.title}</Text><Text style={styles.text}>{guide.text}</Text></View>)}
   </ScrollView></ScreenContainer>;
 }
