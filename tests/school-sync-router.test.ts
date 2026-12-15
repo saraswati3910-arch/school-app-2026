@@ -35,7 +35,7 @@ const workspace = { id: 24, workspaceKey: "shree-saraswati-secondary-school", sc
 const emptyState = { students: [], teachers: [], attendanceRecords: [], proxyAssignments: [], routineEntries: [], examSubjects: [], examRecords: [] };
 const stateUpdatedAt = new Date("2026-08-27T09:00:00.000Z");
 
-function access(role: "admin" | "viewer" | "attendance_teacher", teacherId?: string) {
+function access(role: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher", teacherId?: string) {
   return { workspace, member: { id: 1, workspaceId: workspace.id, email: "member@gmail.com", role, teacherId: teacherId ?? null, createdAt: new Date(), updatedAt: new Date() } };
 }
 
@@ -75,6 +75,45 @@ describe("shared school workspace router", () => {
     dbMocks.upsertSchoolWorkspaceState.mockImplementation(async (_workspaceId, input) => ({ workspaceId: workspace.id, stateJson: input.stateJson, stateUpdatedAt: input.stateUpdatedAt, createdAt: new Date(), updatedAt: new Date() }));
     dbMocks.listSchoolNoticeDevices.mockResolvedValue([]);
     dbMocks.listSchoolNoticeDevicesForAudience.mockResolvedValue([]);
+  });
+
+  it("limits an attendance class teacher to creating and archiving students in their home class", async () => {
+    const teacher = { id: "teacher-4", fullName: "Class Teacher", subject: "All", homeClass: 4, accessRole: "attendance_class_teacher" as const, isAvailable: true, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
+    const homeStudent = { id: "student-home", fullName: "Asha Rai", classNumber: 4, dateOfBirth: "2074-01-01", parentNames: "Parent", guardianName: "Guardian", guardianPhone: "9800000000", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", isActive: true };
+    const otherStudent = { ...homeStudent, id: "student-other", fullName: "Bina Rai", classNumber: 5 };
+    const state = { ...emptyState, teachers: [teacher], students: [homeStudent, otherStudent] };
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("attendance_class_teacher", teacher.id));
+    dbMocks.getSchoolWorkspaceState.mockResolvedValue({ stateJson: JSON.stringify(state), stateUpdatedAt, workspaceId: workspace.id });
+    const caller = appRouter.createCaller(authenticatedContext());
+
+    await expect(caller.schoolStudents.create({
+      fullName: "New Pupil", classNumber: 4, dateOfBirth: "2075-02-02", parentNames: "Parent", guardianName: "Guardian", guardianPhone: "9811111111",
+    })).resolves.toMatchObject({ student: { fullName: "New Pupil", classNumber: 4, isActive: true } });
+
+    await expect(caller.schoolStudents.create({
+      fullName: "Outside Class", classNumber: 5, dateOfBirth: "2075-02-02", parentNames: "Parent", guardianName: "Guardian", guardianPhone: "9811111112",
+    })).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    await expect(caller.schoolStudents.archive({ studentId: homeStudent.id })).resolves.toMatchObject({
+      state: { students: expect.arrayContaining([expect.objectContaining({ id: homeStudent.id, isActive: false })]) },
+    });
+    await expect(caller.schoolStudents.archive({ studentId: otherStudent.id })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("allows attendance class teachers to save attendance only for their own home class", async () => {
+    const teacher = { id: "teacher-4", fullName: "Class Teacher", subject: "All", homeClass: 4, accessRole: "attendance_class_teacher" as const, isAvailable: true, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
+    const state = { ...emptyState, teachers: [teacher] };
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("attendance_class_teacher", teacher.id));
+    dbMocks.getSchoolWorkspaceState.mockResolvedValue({ stateJson: JSON.stringify(state), stateUpdatedAt, workspaceId: workspace.id });
+    const caller = appRouter.createCaller(authenticatedContext());
+
+    await expect(caller.schoolAttendance.save({
+      classNumber: 4, date: "2026-12-15", term: "First Term", day: "All days", marks: { "student-4": "present" },
+    })).resolves.toMatchObject({ record: { classNumber: 4, marks: { "student-4": "present" } } });
+
+    await expect(caller.schoolAttendance.save({
+      classNumber: 5, date: "2026-12-15", term: "First Term", day: "All days", marks: { "student-4": "present" },
+    })).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
   it("exposes administrator workspace access for the configured initial Gmail", async () => {
