@@ -65,3 +65,11 @@ describe("CDC internal and external exam results", () => {
     expect([getExamComponentMax(9, "participation"), getExamComponentMax(9, "project"), getExamComponentMax(9, "internalExam"), getExamComponentMax(9, "final")]).toEqual([3, 16, 6, 75]);
   });
 });
+
+
+describe("internal evaluation completion", () => {
+  it("does not use a stale legacy internal total when one of the new CDC components is missing", () => {
+    const record = { marks: {}, internalMarks: { nepali: 45 }, participationMarks: { nepali: 4 }, practicalMarks: { nepali: 20 }, projectMarks: { nepali: 16 } };
+    expect(calculateInternalTotal(record, "nepali", 6)).toBeUndefined();
+  });
+});

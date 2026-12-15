@@ -1,7 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 
-import { buildStudentReportCardPdfBase64 } from "../lib/exam-report-card-builders";
+import { buildInternalEvaluationSheetPdfBase64, buildStudentReportCardPdfBase64 } from "../lib/exam-report-card-builders";
 
 describe("student report card PDF", () => {
   it("creates a readable report card with term result data", async () => {
@@ -20,6 +20,25 @@ describe("student report card PDF", () => {
     });
     const document = await PDFDocument.load(Buffer.from(base64, "base64"));
 
+    expect(document.getPageCount()).toBe(1);
+    expect(base64.length).toBeGreaterThan(1000);
+  });
+});
+
+
+describe("internal evaluation average sheet PDF", () => {
+  it("creates a student-wise Class 6 internal component and average sheet", async () => {
+    const base64 = await buildInternalEvaluationSheetPdfBase64({
+      schoolName: "Shree Saraswati Secondary School",
+      schoolAddress: "Jhapa",
+      student: { id: "s-6", fullName: "Asha Rai", classNumber: 6, dateOfBirth: "2074-01-01", parentNames: "Parent", guardianName: "Guardian", guardianPhone: "9800000000", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" },
+      term: "First Term",
+      subjects: [{ id: "science", classNumber: 6, name: "Science", fullMarks: 100, passMarks: 35, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }],
+      marks: {},
+      result: { obtainedMarks: 0, fullMarks: 0, percentage: null, grade: "—", gpa: null, passed: false, enteredSubjects: 0 },
+      record: { id: "r-6", studentId: "s-6", classNumber: 6, term: "First Term", marks: {}, participationMarks: { science: 4 }, practicalMarks: { science: 18 }, projectMarks: { science: 16 }, internalExamMarks: { science: 9 }, updatedAt: "2026-01-01T00:00:00.000Z" },
+    });
+    const document = await PDFDocument.load(Buffer.from(base64, "base64"));
     expect(document.getPageCount()).toBe(1);
     expect(base64.length).toBeGreaterThan(1000);
   });

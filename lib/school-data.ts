@@ -425,7 +425,11 @@ export function calculateInternalTotal(record: WeightedExamComponents, subjectId
   const parts = classNumber <= 8
     ? [record.participationMarks?.[subjectId], record.practicalMarks?.[subjectId], record.projectMarks?.[subjectId], record.internalExamMarks?.[subjectId]]
     : [record.participationMarks?.[subjectId], record.projectMarks?.[subjectId], record.internalExamMarks?.[subjectId]];
-  if (parts.every((value) => Number.isFinite(value))) return Math.round((parts as number[]).reduce((a, b) => a + b, 0) * 100) / 100;
+  if (parts.some((value) => Number.isFinite(value))) {
+    return parts.every((value) => Number.isFinite(value))
+      ? Math.round((parts as number[]).reduce((a, b) => a + b, 0) * 100) / 100
+      : undefined;
+  }
   if (Number.isFinite(record.internalMarks?.[subjectId])) return record.internalMarks![subjectId];
   return undefined;
 }

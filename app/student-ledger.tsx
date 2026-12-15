@@ -5,7 +5,7 @@ import { Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native
 
 import { AppButton, EmptyState, Field, PillSelector, schoolStyles } from "@/components/school-ui";
 import { exportStudentInternalEvaluationPdf, exportStudentLedgerExcel, exportStudentReportCardPdf } from "@/lib/exam-export";
-import { EXAM_TERMS, calculateExamResult, calculateWeightedExamResult, calculateSubjectGrade, getExamRecord, type ExamTerm } from "@/lib/school-data";
+import { EXAM_TERMS, calculateExamResult, calculateWeightedExamResult, calculateSubjectGrade, getExamRecord, getWeightedSubjectMark, type ExamTerm } from "@/lib/school-data";
 import { buildTermComparison } from "@/lib/exam-export-builders";
 import { useSchoolData } from "@/lib/school-store";
 
@@ -131,8 +131,9 @@ export default function StudentLedgerScreen() {
           </View>
         }
         renderItem={({ item }) => {
-          const subjectResult = calculateSubjectGrade(item, numericMarks[item.id]);
-          return <View style={[schoolStyles.card, styles.markRow]}><View style={styles.markCopy}><Text style={schoolStyles.itemTitle}>{item.name}</Text><Text style={schoolStyles.itemSubtitle}>Full {item.fullMarks} · Pass {item.passMarks}</Text>{subjectResult.gradePoint !== null ? <Text style={styles.subjectGrade}>Grade {subjectResult.grade} · GP {subjectResult.gradePoint.toFixed(1)}</Text> : null}</View><View style={styles.markInput}><Field editable={access.canManageSchool} keyboardType="decimal-pad" label="Obtained" onChangeText={(value) => setDraftMarks((previous) => ({ ...previous, [item.id]: value }))} placeholder="—" value={draftMarks[item.id] ?? ""} /></View></View>;
+          const obtainedMark = getWeightedSubjectMark(item, student.classNumber, existing ?? { marks: numericMarks });
+          const subjectResult = calculateSubjectGrade(item, obtainedMark);
+          return <View style={[schoolStyles.card, styles.markRow]}><View style={styles.markCopy}><Text style={schoolStyles.itemTitle}>{item.name}</Text><Text style={schoolStyles.itemSubtitle}>Full {item.fullMarks} · Pass {item.passMarks} · Obtained {obtainedMark === undefined ? "—" : obtainedMark}</Text>{subjectResult.gradePoint !== null ? <Text style={styles.subjectGrade}>Grade {subjectResult.grade} · GP {subjectResult.gradePoint.toFixed(1)}</Text> : null}</View><View style={styles.markInput}><Field editable={access.canManageSchool} keyboardType="decimal-pad" label="Obtained" onChangeText={(value) => setDraftMarks((previous) => ({ ...previous, [item.id]: value }))} placeholder="—" value={draftMarks[item.id] ?? ""} /></View></View>;
         }}
         ListFooterComponent={subjects.length ? <View style={styles.footer}>{access.canManageSchool ? <AppButton icon="save" label={`Save ${term} marks`} onPress={save} /> : null}<AppButton icon="picture-as-pdf" label="Print Marksheet / GPA Sheet" onPress={() => void downloadPdf()} variant="secondary" />{student.classNumber >= 6 ? <AppButton icon="assessment" label="Print Internal Evaluation Average Sheet" onPress={() => void downloadInternalPdf()} variant="outline" /> : null}<AppButton icon="download" label="Download ledger Excel" onPress={() => void downloadExcel()} variant="success" /></View> : null}
         showsVerticalScrollIndicator={false}
