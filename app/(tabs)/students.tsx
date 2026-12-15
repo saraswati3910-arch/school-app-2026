@@ -356,4 +356,7 @@ const styles = StyleSheet.create({
   bulkInfo: { alignItems: "flex-start", backgroundColor: "#E7EFFD", borderRadius: 13, flexDirection: "row", gap: 9, padding: 12 },
   bulkInfoText: { color: "#274C77", flex: 1, fontSize: 12, lineHeight: 17 },
   lockedClass: { backgroundColor: "#EEF2FF", borderColor: "#C7D2FE", borderRadius: 10, borderWidth: 1, color: "#3730A3", fontSize: 13, fontWeight: "800", padding: 11 },
+  accessNotice: { backgroundColor: "#FFF7E6", borderColor: "#F6D79B", borderRadius: 14, borderWidth: 1, gap: 4, padding: 12 },
+  accessNoticeTitle: { color: "#7A4A00", fontSize: 13, fontWeight: "800" },
+  accessNoticeText: { color: "#7A4A00", fontSize: 12, lineHeight: 17 },
 });
