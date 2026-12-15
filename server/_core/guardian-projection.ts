@@ -65,12 +65,18 @@ export function projectClassTeacherState(state: SchoolState, teacherId: string, 
     return { ...EMPTY_SCHOOL_STATE, schoolIdentity: state.schoolIdentity, academicYear: state.academicYear };
   }
 
-  const classStudents = state.students.filter((student) => student.classNumber === homeClass);
+  const marksPermissions = (state.marksPermissions ?? []).filter((item) => item.teacherId === teacherId);
+  const assessmentPermissions = (state.assessmentPermissions ?? []).filter((item) => item.teacherId === teacherId);
+  const permittedClasses = new Set<SchoolClass>([
+    homeClass,
+    ...marksPermissions.map((item) => item.classNumber),
+    ...assessmentPermissions.map((item) => item.classNumber),
+  ]);
+  const classStudents = state.students.filter((student) => permittedClasses.has(student.classNumber));
   const studentIds = new Set(classStudents.map((student) => student.id));
   const classRoutines = state.routineEntries.filter((entry) => entry.classNumber === homeClass);
   const teacherIds = new Set(classRoutines.flatMap((entry) => entry.teacherIds));
   teacherIds.add(teacherId);
-
   const promotionHistory = (state.promotionHistory ?? [])
     .map((record) => ({
       ...record,
@@ -83,10 +89,21 @@ export function projectClassTeacherState(state: SchoolState, teacherId: string, 
       record.retainedStudentIds.length > 0 ||
       record.graduatingStudentIds.length > 0,
     );
+  const assignedSubjectIds = new Set(marksPermissions.map((item) => item.subjectId));
+  const filterMarks = (marks?: Record<string, number>, allowedSubjectIds?: Set<string>) =>
+    marks ? Object.fromEntries(Object.entries(marks).filter(([id]) => allowedSubjectIds?.has(id))) : undefined;
 
   return {
     ...state,
-    students: classStudents,
+    students: classStudents.map((student) => student.classNumber === homeClass ? student : ({
+      ...student,
+      dateOfBirth: "",
+      parentNames: "",
+      guardianName: "",
+      guardianPhone: "",
+      address: undefined,
+      notes: undefined,
+    })),
     teachers: state.teachers
       .filter((teacher) => teacherIds.has(teacher.id))
       .map((teacher) => ({ ...teacher, loginEmail: undefined, accessRole: undefined, notes: undefined })),
@@ -102,14 +119,52 @@ export function projectClassTeacherState(state: SchoolState, teacherId: string, 
       })),
     proxyAssignments: state.proxyAssignments.filter((assignment) => assignment.classNumber === homeClass),
     routineEntries: classRoutines,
-    examSubjects: state.examSubjects.filter((subject) => subject.classNumber === homeClass),
-    examRecords: state.examRecords.filter((record) => record.classNumber === homeClass && studentIds.has(record.studentId)),
-    continuousAssessments: (state.continuousAssessments ?? []).filter((record) => record.classNumber === homeClass && studentIds.has(record.studentId)),
-    marksPermissions: (state.marksPermissions ?? []).filter((permission) => permission.teacherId === teacherId && permission.classNumber === homeClass),
-    assessmentPermissions: (state.assessmentPermissions ?? []).filter((permission) => permission.teacherId === teacherId && permission.classNumber === homeClass),
+    examSubjects: state.examSubjects.filter((subject) =>
+      subject.classNumber === homeClass ||
+      (assignedSubjectIds.has(subject.id) && marksPermissions.some((permission) =>
+        permission.classNumber === subject.classNumber && permission.subjectId === subject.id,
+      )),
+    ),
+    examRecords: state.examRecords
+      .filter((record) => {
+        if (record.classNumber === homeClass) return studentIds.has(record.studentId);
+        if (!studentIds.has(record.studentId)) return false;
+        return marksPermissions.some((permission) =>
+          permission.classNumber === record.classNumber && permission.term === record.term,
+        );
+      })
+      .map((record) => {
+        if (record.classNumber === homeClass) return record;
+        const allowedSubjectIds = new Set(marksPermissions
+          .filter((permission) => permission.classNumber === record.classNumber && permission.term === record.term)
+          .map((permission) => permission.subjectId));
+        return {
+          ...record,
+          marks: filterMarks(record.marks, allowedSubjectIds) ?? {},
+          internalMarks: filterMarks(record.internalMarks, allowedSubjectIds),
+          externalMarks: filterMarks(record.externalMarks, allowedSubjectIds),
+          finalMarks: filterMarks(record.finalMarks, allowedSubjectIds),
+          participationMarks: filterMarks(record.participationMarks, allowedSubjectIds),
+          projectMarks: filterMarks(record.projectMarks, allowedSubjectIds),
+          practicalMarks: filterMarks(record.practicalMarks, allowedSubjectIds),
+          projectPracticalMarks: filterMarks(record.projectPracticalMarks, allowedSubjectIds),
+          internalExamMarks: filterMarks(record.internalExamMarks, allowedSubjectIds),
+        };
+      }),
+    continuousAssessments: (state.continuousAssessments ?? []).filter((record) =>
+      record.classNumber === homeClass
+        ? studentIds.has(record.studentId)
+        : studentIds.has(record.studentId) && assessmentPermissions.some((permission) =>
+          permission.classNumber === record.classNumber &&
+          permission.subject === record.area &&
+          permission.term === (record.term ?? "Yearly"),
+        ),
+    ),
+    marksPermissions,
+    assessmentPermissions,
     promotionHistory,
     activityEntries: [],
-    syncTombstones: (state.syncTombstones ?? []).filter((tombstone) => tombstone.entityType === "student" && studentIds.has(tombstone.recordId)),
+    syncTombstones: (state.syncTombstones ?? []).filter((item) => item.entityType === "student" && studentIds.has(item.recordId)),
   };
 }
 
