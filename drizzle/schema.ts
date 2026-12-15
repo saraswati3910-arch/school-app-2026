@@ -110,6 +110,33 @@ export const schoolWorkspaceMembers = mysqlTable(
   (table) => [uniqueIndex("school_workspace_member_email_unique").on(table.workspaceId, table.email)],
 );
 
+/** Individually managed teacher and guardian username/password accounts. Passwords are scrypt hashes only. */
+export const schoolLoginAccounts = mysqlTable(
+  "school_login_accounts",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    username: varchar("username", { length: 40 }).notNull(),
+    displayName: varchar("display_name", { length: 255 }).notNull(),
+    accountRole: mysqlEnum("account_role", ["teacher", "guardian"]).notNull(),
+    passwordHash: varchar("password_hash", { length: 128 }).notNull(),
+    passwordSalt: varchar("password_salt", { length: 64 }).notNull(),
+    teacherId: varchar("teacher_id", { length: 96 }),
+    studentId: varchar("student_id", { length: 96 }),
+    teacherAccessRole: mysqlEnum("teacher_access_role", ["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"]).default("viewer").notNull(),
+    isActive: int("is_active").default(1).notNull(),
+    sessionVersion: int("session_version").default(1).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("school_login_account_workspace_username_unique").on(table.workspaceId, table.username),
+    index("school_login_account_workspace_active_index").on(table.workspaceId, table.isActive),
+  ],
+);
+
+export type SchoolLoginAccount = typeof schoolLoginAccounts.$inferSelect;
+
 /** Successful school sign-ins, visible only to administrators of the workspace. */
 export const schoolLoginActivities = mysqlTable(
   "school_login_activities",

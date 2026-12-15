@@ -1,4 +1,5 @@
 import { and, desc, eq, gt, inArray, isNull, lt, or } from "drizzle-orm";
+import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
   InsertUser,
@@ -7,6 +8,7 @@ import {
   schoolHomework,
   schoolHomeworkAttachments,
   schoolLoginActivities,
+  schoolLoginAccounts,
   schoolGuardianRequests,
   schoolAdminMessages,
   schoolNoticeAttachments,
@@ -25,6 +27,7 @@ import type {
   SchoolHomework,
   SchoolHomeworkAttachment,
   SchoolLoginActivity,
+  SchoolLoginAccount,
   SchoolGuardianRequest,
   SchoolAdminMessage,
   SchoolNotice,
@@ -205,6 +208,172 @@ export async function upsertCloudSchoolState(
   const stored = await getCloudSchoolState(ownerOpenId);
   if (!stored) throw new Error("Cloud school state could not be saved");
   return stored;
+}
+
+export function schoolLoginAccountEmail(id: number) {
+  return `school-login-${id}@school.local`;
+}
+
+function hashSchoolPassword(password: string, salt: string) {
+  return scryptSync(password, salt, 64).toString("hex");
+}
+
+function verifySchoolPassword(password: string, salt: string, expectedHash: string) {
+  try {
+    const actual = Buffer.from(hashSchoolPassword(password, salt), "hex");
+    const expected = Buffer.from(expectedHash, "hex");
+    return actual.length === expected.length && timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
+
+export async function authenticateSchoolLoginAccount(workspaceId: number, username: string, password: string) {
+  const database = await getDb();
+  if (!database) return undefined;
+  const normalizedUsername = username.trim().toLowerCase();
+  const rows = await database.select().from(schoolLoginAccounts).where(
+    and(eq(schoolLoginAccounts.workspaceId, workspaceId), eq(schoolLoginAccounts.username, normalizedUsername)),
+  ).limit(1);
+  const account = rows[0];
+  if (!account || account.isActive !== 1 || !verifySchoolPassword(password, account.passwordSalt, account.passwordHash)) return undefined;
+  return account;
+}
+
+export async function getSchoolLoginAccountForSession(id: number, sessionVersion: number) {
+  const database = await getDb();
+  if (!database) return undefined;
+  const rows = await database.select().from(schoolLoginAccounts).where(eq(schoolLoginAccounts.id, id)).limit(1);
+  const account = rows[0];
+  if (!account || account.isActive !== 1 || account.sessionVersion !== sessionVersion) return undefined;
+  return account;
+}
+
+export async function listSchoolLoginAccounts(workspaceId: number) {
+  const database = await getDb();
+  if (!database) return [];
+  return database.select({
+    id: schoolLoginAccounts.id,
+    username: schoolLoginAccounts.username,
+    displayName: schoolLoginAccounts.displayName,
+    accountRole: schoolLoginAccounts.accountRole,
+    teacherId: schoolLoginAccounts.teacherId,
+    studentId: schoolLoginAccounts.studentId,
+    teacherAccessRole: schoolLoginAccounts.teacherAccessRole,
+    isActive: schoolLoginAccounts.isActive,
+    createdAt: schoolLoginAccounts.createdAt,
+    updatedAt: schoolLoginAccounts.updatedAt,
+  }).from(schoolLoginAccounts).where(eq(schoolLoginAccounts.workspaceId, workspaceId)).orderBy(desc(schoolLoginAccounts.createdAt));
+}
+
+export async function createSchoolLoginAccount(input: {
+  workspaceId: number;
+  username: string;
+  password: string;
+  displayName: string;
+  accountRole: "teacher" | "guardian";
+  teacherId?: string;
+  studentId?: string;
+  teacherAccessRole?: "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher";
+}) {
+  const database = await getDb();
+  if (!database) throw new Error("Cloud database is not available");
+  const username = input.username.trim().toLowerCase();
+  const passwordSalt = randomBytes(16).toString("hex");
+  const passwordHash = hashSchoolPassword(input.password, passwordSalt);
+  return database.transaction(async (tx) => {
+    const existing = await tx.select({ id: schoolLoginAccounts.id }).from(schoolLoginAccounts).where(
+      and(eq(schoolLoginAccounts.workspaceId, input.workspaceId), eq(schoolLoginAccounts.username, username)),
+    ).limit(1);
+    if (existing[0]) throw new Error("This username is already in use. Choose another username.");
+    const inserted = await tx.insert(schoolLoginAccounts).values({
+      workspaceId: input.workspaceId,
+      username,
+      displayName: input.displayName.trim(),
+      accountRole: input.accountRole,
+      passwordHash,
+      passwordSalt,
+      teacherId: input.accountRole === "teacher" ? input.teacherId ?? null : null,
+      studentId: input.accountRole === "guardian" ? input.studentId ?? null : null,
+      teacherAccessRole: input.accountRole === "teacher" ? input.teacherAccessRole ?? "viewer" : "viewer",
+    });
+    const id = Number(inserted[0].insertId);
+    const memberEmail = schoolLoginAccountEmail(id);
+    await tx.insert(schoolWorkspaceMembers).values({
+      workspaceId: input.workspaceId,
+      email: memberEmail,
+      role: input.accountRole === "guardian" ? "guardian" : input.teacherAccessRole ?? "viewer",
+      teacherId: input.accountRole === "teacher" ? input.teacherId ?? null : null,
+      studentId: input.accountRole === "guardian" ? input.studentId ?? null : null,
+    });
+    const rows = await tx.select({
+      id: schoolLoginAccounts.id,
+      username: schoolLoginAccounts.username,
+      displayName: schoolLoginAccounts.displayName,
+      accountRole: schoolLoginAccounts.accountRole,
+      teacherId: schoolLoginAccounts.teacherId,
+      studentId: schoolLoginAccounts.studentId,
+      teacherAccessRole: schoolLoginAccounts.teacherAccessRole,
+      isActive: schoolLoginAccounts.isActive,
+      createdAt: schoolLoginAccounts.createdAt,
+      updatedAt: schoolLoginAccounts.updatedAt,
+    }).from(schoolLoginAccounts).where(eq(schoolLoginAccounts.id, id)).limit(1);
+    if (!rows[0]) throw new Error("The school login account could not be created.");
+    return rows[0];
+  });
+}
+
+export async function updateSchoolLoginAccount(input: {
+  workspaceId: number;
+  id: number;
+  username: string;
+  password?: string;
+}) {
+  const database = await getDb();
+  if (!database) throw new Error("Cloud database is not available");
+  const username = input.username.trim().toLowerCase();
+  const rows = await database.select().from(schoolLoginAccounts).where(
+    and(eq(schoolLoginAccounts.workspaceId, input.workspaceId), eq(schoolLoginAccounts.id, input.id)),
+  ).limit(1);
+  const current = rows[0];
+  if (!current) throw new Error("Account not found.");
+  const all = await database.select({ id: schoolLoginAccounts.id, username: schoolLoginAccounts.username }).from(schoolLoginAccounts)
+    .where(eq(schoolLoginAccounts.workspaceId, input.workspaceId));
+  if (all.some((item) => item.id !== input.id && item.username === username)) {
+    throw new Error("This username is already in use. Choose another username.");
+  }
+  const passwordCredentials = input.password
+    ? (() => {
+        const passwordSalt = randomBytes(16).toString("hex");
+        return { passwordSalt, passwordHash: hashSchoolPassword(input.password, passwordSalt) };
+      })()
+    : {};
+  await database.update(schoolLoginAccounts).set({
+    username,
+    sessionVersion: current.sessionVersion + 1,
+    updatedAt: new Date(),
+    ...passwordCredentials,
+  }).where(
+    and(eq(schoolLoginAccounts.workspaceId, input.workspaceId), eq(schoolLoginAccounts.id, input.id)),
+  );
+  const updated = await listSchoolLoginAccounts(input.workspaceId);
+  return updated.find((account) => account.id === input.id);
+}
+
+export async function setSchoolLoginAccountActive(workspaceId: number, id: number, active: boolean) {
+  const database = await getDb();
+  if (!database) throw new Error("Cloud database is not available");
+  const rows = await database.select({ sessionVersion: schoolLoginAccounts.sessionVersion }).from(schoolLoginAccounts).where(
+    and(eq(schoolLoginAccounts.workspaceId, workspaceId), eq(schoolLoginAccounts.id, id)),
+  ).limit(1);
+  if (!rows[0]) throw new Error("Account not found.");
+  await database.update(schoolLoginAccounts).set({
+    isActive: active ? 1 : 0,
+    sessionVersion: rows[0].sessionVersion + 1,
+    updatedAt: new Date(),
+  }).where(and(eq(schoolLoginAccounts.workspaceId, workspaceId), eq(schoolLoginAccounts.id, id)));
+  const updated = await listSchoolLoginAccounts(workspaceId);
+  return updated.find((account) => account.id === id);
 }
 
 export async function listSchoolWorkspacesForEmail(email: string): Promise<Array<{ workspace: SchoolWorkspace; member: SchoolWorkspaceMember }>> {

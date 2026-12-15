@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, EmptyState, Field, PillSelector, schoolStyles } from "@/components/school-ui";
@@ -21,6 +21,20 @@ export default function StaffManagementScreen() {
   const { access, state, assignMarksPermissionsBulk, removeMarksPermission, assignAssessmentPermissionsBulk, removeAssessmentPermission } = useSchoolData();
   const utils = trpc.useUtils();
   const membersQuery = trpc.schoolAccess.members.useQuery(undefined, { enabled: access.isAdministrator, retry: false });
+  const loginAccountsQuery = trpc.schoolAccess.loginAccounts.useQuery(undefined, { enabled: access.isAdministrator, retry: false });
+  const createLoginAccount = trpc.schoolAccess.createLoginAccount.useMutation({ onSuccess: () => void utils.schoolAccess.loginAccounts.invalidate() });
+  const updateLoginAccount = trpc.schoolAccess.updateLoginAccount.useMutation({ onSuccess: () => void utils.schoolAccess.loginAccounts.invalidate() });
+  const setLoginAccountActive = trpc.schoolAccess.setLoginAccountActive.useMutation({ onSuccess: () => void utils.schoolAccess.loginAccounts.invalidate() });
+  const [accountRole, setAccountRole] = useState<"teacher" | "guardian">("teacher");
+  const [accountName, setAccountName] = useState("");
+  const [accountUsername, setAccountUsername] = useState("");
+  const [accountPassword, setAccountPassword] = useState("");
+  const [accountTeacherId, setAccountTeacherId] = useState("");
+  const [accountStudentId, setAccountStudentId] = useState("");
+  const [accountTeacherAccessRole, setAccountTeacherAccessRole] = useState<StaffRole>("viewer");
+  const [editingAccountId, setEditingAccountId] = useState<number | null>(null);
+  const [editingUsername, setEditingUsername] = useState("");
+  const [editingPassword, setEditingPassword] = useState("");
   const assign = trpc.schoolAccess.assignTeacher.useMutation({ onSuccess: () => void utils.schoolAccess.members.invalidate() });
   const remove = trpc.schoolAccess.removeTeacher.useMutation({ onSuccess: () => void utils.schoolAccess.members.invalidate() });
   const [email, setEmail] = useState("");
@@ -39,6 +53,11 @@ export default function StaffManagementScreen() {
     .filter((teacher) => Boolean(teacher.loginEmail))
     .map((teacher) => ({ label: `${teacher.fullName} · ${getClassLabel(teacher.homeClass ?? 1)}`, value: teacher.id }));
   const members = membersQuery.data ?? [];
+  const loginAccounts = loginAccountsQuery.data ?? [];
+  const loginTeacherOptions = state.teachers.slice().sort((a, b) => a.fullName.localeCompare(b.fullName)).map((teacher) => ({ label: teacher.fullName, value: teacher.id }));
+  const loginStudentOptions = state.students.filter((student) => student.isActive !== false).slice().sort((a, b) => a.fullName.localeCompare(b.fullName)).map((student) => ({ label: `${student.fullName} · ${getClassLabel(student.classNumber)}`, value: student.id }));
+  const selectedAccountTeacherId = state.teachers.some((teacher) => teacher.id === accountTeacherId) ? accountTeacherId : state.teachers[0]?.id ?? "";
+  const selectedAccountStudentId = state.students.some((student) => student.id === accountStudentId && student.isActive !== false) ? accountStudentId : loginStudentOptions[0]?.value ?? "";
   const marksTeachers = useMemo(() => state.teachers.filter((teacher) => teacher.loginEmail).sort((a, b) => a.fullName.localeCompare(b.fullName)), [state.teachers]);
   const marksSubjects = useMemo(() => state.examSubjects.filter((subject) => selectedClassNumbers.includes(subject.classNumber)).sort((a, b) => a.classNumber - b.classNumber || a.name.localeCompare(b.name)), [selectedClassNumbers, state.examSubjects]);
   const selectedMarksTeacherId = marksTeachers.some((teacher) => teacher.id === marksTeacherId) ? marksTeacherId : marksTeachers[0]?.id ?? "";
@@ -51,6 +70,82 @@ export default function StaffManagementScreen() {
   if (!access.isAdministrator) {
     return <ScreenContainer><EmptyState icon="lock" title="Administrator access required" message="Only the active school administrator can manage staff access." /></ScreenContainer>;
   }
+
+  const saveLoginAccount = async () => {
+    const username = accountUsername.trim().toLowerCase();
+    if (accountName.trim().length < 2 || username.length < 3 || accountPassword.length < 8) {
+      Alert.alert("Check account details", "Enter the person’s name, a username of at least 3 characters, and a password of at least 8 characters.");
+      return;
+    }
+    if (!/^[a-z0-9._-]+$/.test(username)) {
+      Alert.alert("Invalid username", "Use only English letters, numbers, dots, underscores, or hyphens.");
+      return;
+    }
+    if (accountRole === "teacher" && !selectedAccountTeacherId) {
+      Alert.alert("Link a teacher", "Add a teacher record first, then select the teacher profile.");
+      return;
+    }
+    if (accountRole === "guardian" && !selectedAccountStudentId) {
+      Alert.alert("Link a student", "Add an active student record first, then select the student.");
+      return;
+    }
+    try {
+      await createLoginAccount.mutateAsync({
+        username,
+        password: accountPassword,
+        displayName: accountName.trim(),
+        accountRole,
+        ...(accountRole === "teacher" ? { teacherId: selectedAccountTeacherId, teacherAccessRole: accountTeacherAccessRole } : { studentId: selectedAccountStudentId }),
+      });
+      Alert.alert("Account created", `Login account for ${accountName.trim()} is ready. Share the username and password privately with that person.`);
+      setAccountName("");
+      setAccountUsername("");
+      setAccountPassword("");
+      setAccountTeacherId("");
+      setAccountStudentId("");
+      setAccountTeacherAccessRole("viewer");
+    } catch (error) {
+      Alert.alert("Could not create account", error instanceof Error ? error.message : "Please check the account details and try again.");
+    }
+  };
+
+  const beginEditLoginAccount = (account: (typeof loginAccounts)[number]) => {
+    setEditingAccountId(account.id);
+    setEditingUsername(account.username);
+    setEditingPassword("");
+  };
+
+  const saveLoginAccountChanges = async () => {
+    if (!editingAccountId || editingUsername.trim().length < 3 || (editingPassword.length > 0 && editingPassword.length < 8)) {
+      Alert.alert("Check login details", "Username must be at least 3 characters. A new password must be at least 8 characters.");
+      return;
+    }
+    if (!/^[a-zA-Z0-9._-]+$/.test(editingUsername.trim())) {
+      Alert.alert("Invalid username", "Use only English letters, numbers, dots, underscores, or hyphens.");
+      return;
+    }
+    try {
+      await updateLoginAccount.mutateAsync({
+        id: editingAccountId,
+        username: editingUsername.trim().toLowerCase(),
+        ...(editingPassword ? { password: editingPassword } : {}),
+      });
+      Alert.alert("Login details updated", "The previous session has been signed out. The account must sign in again.");
+      setEditingAccountId(null);
+      setEditingUsername("");
+      setEditingPassword("");
+    } catch (error) {
+      Alert.alert("Could not update account", error instanceof Error ? error.message : "Please try again.");
+    }
+  };
+
+  const toggleLoginAccount = (account: (typeof loginAccounts)[number]) => {
+    const active = account.isActive !== 1;
+    Alert.alert(active ? "Enable this account?" : "Disable this account?", `${account.displayName} will ${active ? "be able to sign in" : "lose access immediately"}.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: active ? "Enable" : "Disable", style: active ? "default" : "destructive", onPress: () => void setLoginAccountActive.mutateAsync({ id: account.id, active }).catch((error) => Alert.alert("Could not update account", error instanceof Error ? error.message : "Please try again.")) },
+    ]);
+  };
 
   const saveMember = async () => {
     if (!email.trim()) {
@@ -130,6 +225,53 @@ export default function StaffManagementScreen() {
               <AppButton disabled={assign.isPending} icon="person-add" label={assign.isPending ? "Saving…" : "Save staff access"} onPress={() => void saveMember()} />
             </View>
             <View style={[schoolStyles.card, styles.formCard]}>
+              <Text style={styles.formTitle}>Individual username and password accounts</Text>
+              <Text style={styles.helper}>Teacher र Guardian का अलग-अलग login बनाउनुहोस्। Password सुरक्षित hash का रूपमा मात्र राखिन्छ। Guardian account एक विद्यार्थीमा मात्र जोडिन्छ; Teacher account शिक्षकको permission सँग जोडिन्छ।</Text>
+              <PillSelector items={[{ label: "Teacher", value: "teacher" as const }, { label: "Guardian", value: "guardian" as const }]} label="Account type" onChange={(value) => setAccountRole(value)} value={accountRole} />
+              <Field label="Person's name" onChangeText={setAccountName} placeholder={accountRole === "teacher" ? "Teacher full name" : "Guardian name"} value={accountName} />
+              {accountRole === "teacher" ? <>
+                <PillSelector items={loginTeacherOptions} label="Link teacher profile" onChange={setAccountTeacherId} value={selectedAccountTeacherId} />
+                <PillSelector items={ROLE_OPTIONS} label="Teacher permission" onChange={setAccountTeacherAccessRole} value={accountTeacherAccessRole} />
+              </> : <PillSelector items={loginStudentOptions} label="Link student" onChange={setAccountStudentId} value={selectedAccountStudentId} />}
+              <Field autoCapitalize="none" label="Username" onChangeText={setAccountUsername} placeholder="e.g. teacher.ram" value={accountUsername} />
+              <View style={styles.loginField}>
+                <Text style={styles.loginFieldLabel}>Password (minimum 8 characters)</Text>
+                <TextInput autoCapitalize="none" autoCorrect={false} onChangeText={setAccountPassword} placeholder="Set a private password" placeholderTextColor="#8290A5" secureTextEntry style={styles.loginInput} value={accountPassword} />
+              </View>
+              <AppButton disabled={createLoginAccount.isPending} icon="person-add" label={createLoginAccount.isPending ? "Creating…" : "Create login account"} onPress={() => void saveLoginAccount()} />
+              <Text style={styles.assignmentTitle}>Existing individual accounts</Text>
+              {loginAccountsQuery.isLoading ? <Text style={styles.helper}>Loading accounts…</Text> : null}
+              {loginAccounts.map((account) => {
+                const linkedTeacher = account.teacherId ? state.teachers.find((teacher) => teacher.id === account.teacherId) : undefined;
+                const linkedStudent = account.studentId ? state.students.find((student) => student.id === account.studentId) : undefined;
+                const linkedName = account.accountRole === "teacher" ? linkedTeacher?.fullName ?? "Teacher profile not found" : linkedStudent?.fullName ?? "Student not found";
+                return <View key={account.id} style={styles.accountRow}>
+                  <View style={styles.copy}>
+                    <Text style={styles.permissionText}>{account.displayName}</Text>
+                    <Text style={styles.linked}>@{account.username} · {account.accountRole === "teacher" ? "Teacher" : "Guardian"} · {linkedName}</Text>
+                    {account.accountRole === "teacher" ? <Text style={styles.linked}>Permission: {ROLE_OPTIONS.find((item) => item.value === account.teacherAccessRole)?.label ?? "Viewer"}</Text> : null}
+                    <Text style={[styles.accountStatus, account.isActive === 1 ? styles.accountStatusActive : styles.accountStatusInactive]}>{account.isActive === 1 ? "Active" : "Disabled"}</Text>
+                  </View>
+                  <View style={styles.accountActions}>
+                    <AppButton compact icon="edit" label="Edit" onPress={() => beginEditLoginAccount(account)} variant="outline" />
+                    <AppButton compact disabled={setLoginAccountActive.isPending} icon={account.isActive === 1 ? "block" : "check-circle"} label={account.isActive === 1 ? "Disable" : "Enable"} onPress={() => toggleLoginAccount(account)} variant={account.isActive === 1 ? "danger" : "outline"} />
+                  </View>
+                  {editingAccountId === account.id ? <View style={styles.accountEdit}>
+                    <Field autoCapitalize="none" label="New username" onChangeText={setEditingUsername} value={editingUsername} />
+                    <View style={styles.loginField}>
+                      <Text style={styles.loginFieldLabel}>New password (leave blank to keep current)</Text>
+                      <TextInput autoCapitalize="none" autoCorrect={false} onChangeText={setEditingPassword} placeholder="At least 8 characters" placeholderTextColor="#8290A5" secureTextEntry style={styles.loginInput} value={editingPassword} />
+                    </View>
+                    <View style={styles.accountActions}>
+                      <AppButton compact disabled={updateLoginAccount.isPending} icon="save" label={updateLoginAccount.isPending ? "Saving…" : "Save"} onPress={() => void saveLoginAccountChanges()} />
+                      <AppButton compact label="Cancel" onPress={() => setEditingAccountId(null)} variant="outline" />
+                    </View>
+                  </View> : null}
+                </View>;
+              })}
+              {!loginAccountsQuery.isLoading && loginAccounts.length === 0 ? <Text style={styles.helper}>अहिलेसम्म individual account बनाइएको छैन। माथिबाट पहिलो account बनाउन सक्नुहुन्छ।</Text> : null}
+            </View>
+            <View style={[schoolStyles.card, styles.formCard]}>
               <Text style={styles.formTitle}>Subject-wise marks access</Text>
               <Text style={styles.helper}>Choose a Gmail-linked teacher, class, subject, and examination term. The teacher can edit only this exact combination.</Text>
               <PillSelector items={marksTeachers.map((teacher) => ({ label: `${teacher.fullName} · ${teacher.loginEmail}`, value: teacher.id }))} label="Teacher Gmail" onChange={setMarksTeacherId} value={selectedMarksTeacherId} />
@@ -174,6 +316,15 @@ export default function StaffManagementScreen() {
 
 const styles = StyleSheet.create({
   header: { gap: 8, marginBottom: 4 },
+  loginField: { gap: 6 },
+  loginFieldLabel: { color: "#425466", fontSize: 12, fontWeight: "800" },
+  loginInput: { backgroundColor: "#F8FAFD", borderColor: "#D9E2EF", borderRadius: 11, borderWidth: 1, color: "#102A43", fontSize: 15, minHeight: 46, paddingHorizontal: 12 },
+  accountRow: { borderTopColor: "#E7EDF6", borderTopWidth: 1, gap: 9, paddingTop: 11 },
+  accountActions: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+  accountEdit: { backgroundColor: "#F7FAFE", borderRadius: 12, gap: 9, padding: 10 },
+  accountStatus: { fontSize: 11, fontWeight: "800" },
+  accountStatusActive: { color: "#15803D" },
+  accountStatusInactive: { color: "#B42318" },
   formCard: { gap: 10, marginTop: 4 },
   formTitle: { color: "#102A43", fontSize: 17, fontWeight: "800" },
   helper: { color: "#62738C", fontSize: 12, lineHeight: 17 },

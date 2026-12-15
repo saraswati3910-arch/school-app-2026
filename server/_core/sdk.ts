@@ -4,7 +4,7 @@ import axios, { type AxiosInstance } from "axios";
 import { parse as parseCookieHeader } from "cookie";
 import type { Request } from "express";
 import { SignJWT, jwtVerify } from "jose";
-import type { User } from "../../drizzle/schema";
+import type { SchoolLoginAccount, User } from "../../drizzle/schema";
 import * as db from "../db";
 import { ENV } from "./env";
 import { SHARED_GUEST_EMAIL, SHARED_GUEST_NAME, SHARED_GUEST_OPEN_ID } from "./shared-guest";
@@ -256,6 +256,13 @@ class SDKServer {
       return buildCronUser(userInfo);
     }
 
+    const accountMatch = /^school-account:(\d+):(\d+)$/.exec(session.openId);
+    if (accountMatch) {
+      const account = await db.getSchoolLoginAccountForSession(Number(accountMatch[1]), Number(accountMatch[2]));
+      if (!account) throw ForbiddenError("This school account is disabled or its password was reset. Sign in again.");
+      return buildSchoolLoginAccountUser(account);
+    }
+
     if (session.openId === SHARED_GUEST_OPEN_ID || roleForOpenId(session.openId)) {
       if (roleForOpenId(session.openId)) return buildSchoolRoleUser(roleForOpenId(session.openId)!, session.openId);
       return buildSharedGuestUser();
@@ -332,6 +339,21 @@ function buildSharedGuestUser(): AuthenticatedUser {
     role: "user",
     createdAt: now,
     updatedAt: now,
+    lastSignedIn: now,
+  };
+}
+
+function buildSchoolLoginAccountUser(account: SchoolLoginAccount): AuthenticatedUser {
+  const now = new Date();
+  return {
+    id: -100000 - account.id,
+    openId: `school-account:${account.id}:${account.sessionVersion}`,
+    name: account.displayName,
+    email: db.schoolLoginAccountEmail(account.id),
+    loginMethod: "school-username",
+    role: "user",
+    createdAt: account.createdAt,
+    updatedAt: account.updatedAt,
     lastSignedIn: now,
   };
 }

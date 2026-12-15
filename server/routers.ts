@@ -579,6 +579,35 @@ export const appRouter = router({
       login: publicProcedure
       .input(z.object({ username: z.string().trim().min(1).max(96), password: z.string().min(1).max(200), adminEmail: z.string().email().max(320).optional() }))
       .mutation(async ({ ctx, input }) => {
+        const schoolWorkspace = await db.getSchoolWorkspaceBySlug();
+        if (schoolWorkspace) {
+          const account = await db.authenticateSchoolLoginAccount(schoolWorkspace.id, input.username, input.password);
+          if (account) {
+            const openId = `school-account:${account.id}:${account.sessionVersion}`;
+            const accountEmail = db.schoolLoginAccountEmail(account.id);
+            const sessionToken = await sdk.createSessionToken(openId, { expiresInMs: ROLE_SESSION_MS, name: account.displayName });
+            ctx.res.cookie(COOKIE_NAME, sessionToken, getSessionCookieOptions(ctx.req));
+            const memberRole: db.SchoolWorkspaceRole = account.accountRole === "guardian" ? "guardian" : account.teacherAccessRole;
+            await recordLoginActivity({
+              workspaceId: schoolWorkspace.id,
+              email: accountEmail,
+              role: memberRole,
+              displayName: account.displayName,
+              loginMethod: "school-username",
+            });
+            return {
+              sessionToken,
+              user: {
+                id: -100000 - account.id,
+                openId,
+                name: account.displayName,
+                email: accountEmail,
+                loginMethod: "school-username",
+                lastSignedIn: new Date(),
+              },
+            };
+          }
+        }
         const schoolRole = authenticateSchoolRole(input.username, input.password);
         if (schoolRole) {
           const identity = ROLE_IDENTITIES[schoolRole];
@@ -1142,6 +1171,59 @@ export const appRouter = router({
       requireAdministrator(access);
       return db.listSchoolWorkspaceMembers(access.workspace.id);
     }),
+    loginAccounts: protectedProcedure.query(async ({ ctx }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      requireAdministrator(access);
+      return db.listSchoolLoginAccounts(access.workspace.id);
+    }),
+    createLoginAccount: protectedProcedure
+      .input(z.object({
+        username: z.string().trim().min(3).max(40).regex(/^[a-zA-Z0-9._-]+$/),
+        password: z.string().min(8).max(200),
+        displayName: z.string().trim().min(2).max(255),
+        accountRole: z.enum(["teacher", "guardian"]),
+        teacherId: z.string().min(1).max(96).optional(),
+        studentId: z.string().min(1).max(96).optional(),
+        teacherAccessRole: z.enum(["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"]).default("viewer"),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        const state = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        if (input.accountRole === "teacher") {
+          if (!input.teacherId || !state.teachers.some((teacher) => teacher.id === input.teacherId)) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "Choose an existing teacher profile for this account." });
+          }
+        } else if (!input.studentId || !state.students.some((student) => student.id === input.studentId && student.isActive !== false)) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Choose an active student for this guardian account." });
+        }
+        return db.createSchoolLoginAccount({
+          workspaceId: access.workspace.id,
+          ...input,
+        });
+      }),
+    updateLoginAccount: protectedProcedure
+      .input(z.object({
+        id: z.number().int().positive(),
+        username: z.string().trim().min(3).max(40).regex(/^[a-zA-Z0-9._-]+$/),
+        password: z.string().min(8).max(200).optional(),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        const updated = await db.updateSchoolLoginAccount({ workspaceId: access.workspace.id, ...input });
+        if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "Account not found." });
+        return updated;
+      }),
+    setLoginAccountActive: protectedProcedure
+      .input(z.object({ id: z.number().int().positive(), active: z.boolean() }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        const updated = await db.setSchoolLoginAccountActive(access.workspace.id, input.id, input.active);
+        if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "Account not found." });
+        return updated;
+      }),
     loginActivity: protectedProcedure
       .input(z.object({ limit: z.number().int().min(1).max(250).default(100) }).optional())
       .query(async ({ ctx, input }) => {

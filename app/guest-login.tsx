@@ -40,7 +40,7 @@ export default function GuestLoginScreen() {
 
   const submit = async () => {
     if (!username.trim() || !password) {
-      Alert.alert("Enter login details", "Enter the shared guardian username and password provided by the school.");
+      Alert.alert("Enter login details", "Enter your school username and password.");
       return;
     }
     try {
@@ -48,10 +48,10 @@ export default function GuestLoginScreen() {
       if (rememberMe) await Auth.setGuestCredentials({ username: username.trim(), password });
       else await Auth.clearGuestCredentials();
       await setActiveWorkspaceKey("shree-saraswati-secondary-school");
-      if (loginRole === "teacher") setTeacherBinding(true);
+      if (loginRole === "teacher" && result.user.loginMethod !== "school-username") setTeacherBinding(true);
       await Auth.setSessionToken(result.sessionToken);
       await Auth.setUserInfo({ ...result.user, lastSignedIn: new Date(result.user.lastSignedIn) });
-      if (loginRole === "teacher") {
+      if (loginRole === "teacher" && result.user.loginMethod !== "school-username") {
         return;
       }
       router.replace("/(tabs)");
