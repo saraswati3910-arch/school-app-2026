@@ -2,7 +2,7 @@ import { COOKIE_NAME } from "../shared/const.js";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import * as db from "./db";
-import { EMPTY_SCHOOL_STATE, getExamComponentMax, mergeSchoolStates, parseSchoolState } from "../lib/school-data";
+import { EMPTY_SCHOOL_STATE, getExamComponentMax, mergeSchoolStates, parseSchoolState, type SchoolClass } from "../lib/school-data";
 import { getRoutineEntry, getRoutineForTermDay } from "../lib/class-routine";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
@@ -873,8 +873,8 @@ export const appRouter = router({
           const subject = String(item.subject ?? "").trim();
           if (!validClasses.has(classNumber) || typeof day !== "string" || !validDays.has(day) || !period || !subject) return [];
           const rawNames = Array.isArray(item.teacherNames)
-            ? item.teacherNames.filter((name): name is string => typeof name === "string" && name.trim()).map((name) => name.trim())
-            : typeof item.teacherName === "string" && item.teacherName.trim() ? [item.teacherName.trim()] : [];
+            ? item.teacherNames.filter((name): name is string => typeof name === "string" && name.trim().length > 0).map((name) => name.trim())
+            : typeof item.teacherName === "string" && item.teacherName.trim().length > 0 ? [item.teacherName.trim()] : [];
           const teacherIds: string[] = [];
           const unmatchedTeacherNames: string[] = [];
           for (const name of rawNames) {
@@ -986,7 +986,7 @@ export const appRouter = router({
           const nextAssignment = {
             id: existing?.id ?? `proxy-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
             date: input.date,
-            classNumber: item.classNumber,
+            classNumber: item.classNumber as SchoolClass,
             period: item.period,
             absentTeacherId: input.absentTeacherId,
             coverTeacherId: item.coverTeacherId,
