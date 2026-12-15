@@ -1008,6 +1008,24 @@ export const appRouter = router({
         const nextState = {
           ...existingState,
           proxyAssignments: nextAssignments,
+          attendanceRecords: existingState.attendanceRecords.map((record) => {
+            if (record.date !== input.date) return record;
+            const classAssignments = nextAssignments.filter((assignment) =>
+              assignment.date === record.date && assignment.classNumber === record.classNumber,
+            );
+            if (!classAssignments.length) return record;
+            const replacedSlots = new Set(input.assignments
+              .filter((item) => item.classNumber === record.classNumber)
+              .map((item) => item.period));
+            return {
+              ...record,
+              proxyAssignments: [
+                ...(record.proxyAssignments ?? []).filter((assignment) => !replacedSlots.has(assignment.period)),
+                ...classAssignments,
+              ],
+              updatedAt: timestamp,
+            };
+          }),
           activityEntries: [{
             id: `activity-proxy-${Date.now()}`,
             category: "proxy" as const,
@@ -1042,6 +1060,9 @@ export const appRouter = router({
         const nextState = {
           ...existingState,
           proxyAssignments: existingState.proxyAssignments.filter((item) => item.id !== input.assignmentId),
+          attendanceRecords: existingState.attendanceRecords.map((record) => record.date === assignment.date && record.classNumber === assignment.classNumber
+            ? { ...record, proxyAssignments: record.proxyAssignments?.filter((item) => item.id !== input.assignmentId), updatedAt: timestamp }
+            : record),
           activityEntries: [{
             id: `activity-proxy-remove-${Date.now()}`,
             category: "proxy" as const,
