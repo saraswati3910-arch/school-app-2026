@@ -12,6 +12,7 @@ import { isSharedGuestCredential, SHARED_GUEST_EMAIL, SHARED_GUEST_NAME, SHARED_
 import { adminOpenIdForEmail, authenticateSchoolRole, ROLE_IDENTITIES, ROLE_SESSION_MS, roleForOpenId, teacherOpenIdForEmail } from "./_core/role-auth";
 import { sdk } from "./_core/sdk";
 import { projectClassTeacherState, projectGuardianState, projectSharedGuardianState } from "./_core/guardian-projection";
+import { invokeLLM } from "./_core/llm";
 
 const attendanceStatus = z.enum(["present", "absent", "late"]);
 const proxyAssignment = z.object({
@@ -765,6 +766,140 @@ export const appRouter = router({
           state: schoolState.parse(parseJson(stored.stateJson, {})),
           stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString(),
         };
+      }),
+  }),
+  schoolRoutine: router({
+    analyzeImage: protectedProcedure
+      .input(z.object({
+        mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+        base64: z.string().min(100).max(4_800_000),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        const state = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        const availableTeachers = state.teachers
+          .filter((teacher) => teacher.isAvailable !== false)
+          .map((teacher) => ({ id: teacher.id, name: teacher.fullName }))
+          .filter((teacher) => teacher.name.trim());
+
+        const teacherRoster = availableTeachers.map((teacher) => teacher.name);
+        let response;
+        try {
+          response = await invokeLLM({
+            messages: [
+              {
+                role: "system",
+                content: [
+                  "You read school timetable photos and convert them into structured timetable rows.",
+                  "Read English and Nepali text. The timetable may have classes as rows and weekdays as columns, or separate class-wise grids.",
+                  "Create one entry for every visible class + weekday + period cell. Expand multi-day tables into separate entries. Do not invent subjects, teacher names, classes, days, or periods.",
+                  "Use numeric classNumber: Nursery=-2, KG=-1, Class 1..10=their number. Use day exactly one of All days, Sunday, Monday, Tuesday, Wednesday, Thursday, Friday.",
+                  "Use period as the period number string 1..8. If a cell is unreadable or blank, omit that entry.",
+                  "Return teacherNames using the exact spelling from the available teacher roster when the printed name clearly matches. If a printed name cannot be confidently matched, return the printed name unchanged so it can be manually assigned. Never guess a teacher.",
+                  "Return JSON only with shape {term:string, entries:[{classNumber:number,day:string,period:string,subject:string,teacherNames:string[]}]}. If the term is not visible, use Term 1.",
+                ].join("\n"),
+              },
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: "Analyze this timetable image. Available teacher names (match only when clear): " + JSON.stringify(teacherRoster) },
+                  { type: "image_url", image_url: { url: `data:${input.mimeType};base64,${input.base64}`, detail: "high" } },
+                ],
+              },
+            ],
+            responseFormat: { type: "json_object" },
+            maxTokens: 7000,
+          });
+        } catch (error) {
+          console.error("[Routine image analysis] LLM request failed", error);
+          throw new TRPCError({
+            code: "BAD_GATEWAY",
+            message: "Routine image पढ्न सकिएन। स्पष्ट JPEG/PNG फोटो प्रयोग गरेर फेरि प्रयास गर्नुहोस्।",
+          });
+        }
+
+        const content = response.choices?.[0]?.message?.content;
+        const rawText = typeof content === "string"
+          ? content
+          : Array.isArray(content)
+            ? content.map((part) => part.type === "text" ? part.text : "").join("\n")
+            : "";
+        let parsed: { term?: unknown; entries?: unknown };
+        try {
+          parsed = JSON.parse(rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim());
+        } catch {
+          throw new TRPCError({ code: "BAD_GATEWAY", message: "AI ले Routine तालिका बुझ्न सकेन। अझ स्पष्ट फोटो पठाउनुहोस्।" });
+        }
+        if (!Array.isArray(parsed.entries)) {
+          throw new TRPCError({ code: "BAD_GATEWAY", message: "फोटोबाट Routine का विवरण भेटिएन।" });
+        }
+
+        const validClasses = new Set([-2, -1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        const validDays = new Set(["All days", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]);
+        const normalizeName = (value: string) => value.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+        const teacherLookup = new Map<string, string>();
+        for (const teacher of availableTeachers) {
+          const key = normalizeName(teacher.name);
+          if (key && !teacherLookup.has(key)) teacherLookup.set(key, teacher.id);
+          else if (key) teacherLookup.set(key, "");
+        }
+        const normalizeDay = (value: unknown) => {
+          const raw = String(value ?? "").trim().toLowerCase();
+          if (raw.includes("sunday") || raw.includes("आइत")) return "Sunday";
+          if (raw.includes("monday") || raw.includes("सोम")) return "Monday";
+          if (raw.includes("tuesday") || raw.includes("मंगल")) return "Tuesday";
+          if (raw.includes("wednesday") || raw.includes("बुध")) return "Wednesday";
+          if (raw.includes("thursday") || raw.includes("बिही") || raw.includes("बृह")) return "Thursday";
+          if (raw.includes("friday") || raw.includes("शुक्र")) return "Friday";
+          if (raw.includes("all") || raw.includes("every") || raw.includes("दैनिक") || raw.includes("सबै")) return "All days";
+          return value;
+        };
+        const normalizePeriod = (value: unknown) => {
+          const raw = String(value ?? "").trim().toLowerCase();
+          const numeric = raw.match(/[1-8]/)?.[0];
+          if (numeric) return numeric;
+          const words: Record<string, string> = { first: "1", one: "1", second: "2", two: "2", third: "3", three: "3", fourth: "4", four: "4", fifth: "5", five: "5", sixth: "6", six: "6", seventh: "7", seven: "7", eighth: "8", eight: "8" };
+          return words[raw.replace(/[^a-z]/g, "")];
+        };
+
+        const entries = parsed.entries.flatMap((unknownEntry) => {
+          if (!unknownEntry || typeof unknownEntry !== "object") return [];
+          const item = unknownEntry as Record<string, unknown>;
+          const classRaw = String(item.classNumber ?? item.class ?? "").trim().toLowerCase();
+          const classNumber = classRaw === "nursery" ? -2 : classRaw === "kg" ? -1 : Number(classRaw.match(/\d+/)?.[0] ?? item.classNumber);
+          const day = normalizeDay(item.day);
+          const period = normalizePeriod(item.period);
+          const subject = String(item.subject ?? "").trim();
+          if (!validClasses.has(classNumber) || typeof day !== "string" || !validDays.has(day) || !period || !subject) return [];
+          const rawNames = Array.isArray(item.teacherNames)
+            ? item.teacherNames.filter((name): name is string => typeof name === "string" && name.trim()).map((name) => name.trim())
+            : typeof item.teacherName === "string" && item.teacherName.trim() ? [item.teacherName.trim()] : [];
+          const teacherIds: string[] = [];
+          const unmatchedTeacherNames: string[] = [];
+          for (const name of rawNames) {
+            const match = teacherLookup.get(normalizeName(name));
+            if (match) {
+              if (!teacherIds.includes(match)) teacherIds.push(match);
+            } else if (!unmatchedTeacherNames.includes(name)) {
+              unmatchedTeacherNames.push(name);
+            }
+          }
+          return [{
+            classNumber,
+            day,
+            period,
+            subject,
+            teacherIds,
+            teacherNames: rawNames,
+            unmatchedTeacherNames,
+          }];
+        });
+        if (!entries.length) {
+          throw new TRPCError({ code: "BAD_GATEWAY", message: "फोटोबाट मिल्ने कक्षा/दिन/Period भेटिएन। फोटो सिधा, उज्यालो र पूरा तालिका देखिने गरी पठाउनुहोस्।" });
+        }
+        const term = typeof parsed.term === "string" && parsed.term.trim() ? parsed.term.trim().slice(0, 64) : "Term 1";
+        return { term, entries, ignoredRows: parsed.entries.length - entries.length };
       }),
   }),
   schoolAttendance: router({
