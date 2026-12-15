@@ -11,6 +11,7 @@ import { storageGetSignedUrl, storagePut } from "./storage";
 import { isSharedGuestCredential, SHARED_GUEST_EMAIL, SHARED_GUEST_NAME, SHARED_GUEST_OPEN_ID, SHARED_GUEST_SESSION_MS } from "./_core/shared-guest";
 import { adminOpenIdForEmail, authenticateSchoolRole, ROLE_IDENTITIES, ROLE_SESSION_MS, roleForOpenId, teacherOpenIdForEmail } from "./_core/role-auth";
 import { sdk } from "./_core/sdk";
+import { projectGuardianState } from "./_core/guardian-projection";
 
 const attendanceStatus = z.enum(["present", "absent", "late"]);
 const proxyAssignment = z.object({
@@ -391,26 +392,7 @@ async function listClassHomeworkDevices(workspaceId: number, classNumber: number
   });
 }
 
-function guardianStateProjection(state: ReturnType<typeof parseSchoolState>, studentId: string) {
-  const student = state.students.find((item) => item.id === studentId);
-  if (!student) return { ...EMPTY_SCHOOL_STATE, schoolIdentity: state.schoolIdentity };
-  const classTeachers = new Set(state.routineEntries.filter((entry) => entry.classNumber === student.classNumber).flatMap((entry) => entry.teacherIds));
-  return {
-    ...state,
-    students: [student],
-    teachers: state.teachers.filter((teacher) => classTeachers.has(teacher.id)),
-    attendanceRecords: state.attendanceRecords
-      .filter((record) => record.classNumber === student.classNumber)
-      .map((record) => ({ ...record, marks: record.marks[studentId] ? { [studentId]: record.marks[studentId] } : {}, absenceReasons: record.absenceReasons?.[studentId] ? { [studentId]: record.absenceReasons[studentId] } : undefined })),
-    routineEntries: state.routineEntries.filter((entry) => entry.classNumber === student.classNumber),
-    proxyAssignments: state.proxyAssignments.filter((assignment) => assignment.classNumber === student.classNumber),
-    examSubjects: [],
-    examRecords: [],
-    marksPermissions: [],
-    assessmentPermissions: [],
-    activityEntries: [],
-  };
-}
+
 
 function sharedGuestStateProjection(state: ReturnType<typeof parseSchoolState>) {
   return {
@@ -432,8 +414,11 @@ function sharedGuestStateProjection(state: ReturnType<typeof parseSchoolState>) 
     })),
     examSubjects: [],
     examRecords: [],
+    continuousAssessments: [],
     marksPermissions: [],
     assessmentPermissions: [],
+    promotionHistory: [],
+    syncTombstones: [],
     activityEntries: [],
   };
 }
@@ -723,7 +708,7 @@ export const appRouter = router({
         const visibleState = ctx.user.openId === SHARED_GUEST_OPEN_ID || roleForOpenId(ctx.user.openId) === "guardian"
           ? sharedGuestStateProjection(parsed)
           : access.member.role === "guardian"
-            ? guardianStateProjection(parsed, access.member.studentId ?? "")
+            ? projectGuardianState(parsed, access.member.studentId ?? "")
             : parsed;
         return { state: schoolState.parse(visibleState), stateUpdatedAt: new Date(record.stateUpdatedAt).toISOString() };
       }

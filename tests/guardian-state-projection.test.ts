@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { projectGuardianState } from "../server/_core/guardian-projection";
+import { EMPTY_SCHOOL_STATE, type SchoolState } from "../lib/school-data";
+
+const timestamp = "2026-12-15T00:00:00.000Z";
+
+describe("guardian school-state privacy projection", () => {
+  it("returns only the linked student's records and removes cross-student metadata", () => {
+    const state: SchoolState = {
+      ...EMPTY_SCHOOL_STATE,
+      students: [
+        { id: "student-a", fullName: "Student A", classNumber: 4, dateOfBirth: "2078-01-01", parentNames: "Parent A", guardianName: "Guardian A", guardianPhone: "9800000001", createdAt: timestamp, updatedAt: timestamp },
+        { id: "student-b", fullName: "Student B", classNumber: 4, dateOfBirth: "2078-02-02", parentNames: "Parent B", guardianName: "Guardian B", guardianPhone: "9800000002", createdAt: timestamp, updatedAt: timestamp },
+      ],
+      teachers: [
+        { id: "teacher-4", fullName: "Teacher 4", subject: "Science", homeClass: 4, isAvailable: true, createdAt: timestamp, updatedAt: timestamp },
+        { id: "teacher-5", fullName: "Teacher 5", subject: "Math", homeClass: 5, isAvailable: true, createdAt: timestamp, updatedAt: timestamp },
+      ],
+      routineEntries: [
+        { id: "routine-4", classNumber: 4, term: "2083", day: "Sunday", period: "1", subject: "Science", teacherIds: ["teacher-4"], createdAt: timestamp, updatedAt: timestamp },
+        { id: "routine-5", classNumber: 5, term: "2083", day: "Sunday", period: "1", subject: "Math", teacherIds: ["teacher-5"], createdAt: timestamp, updatedAt: timestamp },
+      ],
+      attendanceRecords: [
+        {
+          id: "attendance-4", date: "2026-12-15", classNumber: 4,
+          marks: { "student-a": "present", "student-b": "absent" },
+          absenceReasons: { "student-b": "Private reason" },
+          proxyAssignments: [{ id: "proxy-nested", date: "2026-12-15", classNumber: 4, period: "1", absentTeacherId: "teacher-4", coverTeacherId: "teacher-5", createdAt: timestamp }],
+          updatedAt: timestamp,
+        },
+        { id: "attendance-5", date: "2026-12-15", classNumber: 5, marks: {}, updatedAt: timestamp },
+      ],
+      proxyAssignments: [
+        { id: "proxy-4", date: "2026-12-15", classNumber: 4, period: "1", absentTeacherId: "teacher-4", coverTeacherId: "teacher-5", createdAt: timestamp },
+        { id: "proxy-5", date: "2026-12-15", classNumber: 5, period: "1", absentTeacherId: "teacher-5", coverTeacherId: "teacher-4", createdAt: timestamp },
+      ],
+      continuousAssessments: [
+        { id: "assessment-a", studentId: "student-a", classNumber: 4, framework: "grades-4-5", area: "Science", indicator: "Participation", rating: 3, phase: "regular", assessedDate: timestamp, createdAt: timestamp, updatedAt: timestamp },
+        { id: "assessment-b", studentId: "student-b", classNumber: 4, framework: "grades-4-5", area: "Science", indicator: "Participation", rating: 4, phase: "regular", assessedDate: timestamp, createdAt: timestamp, updatedAt: timestamp },
+      ],
+      promotionHistory: [
+        { id: "promotion-1", fromYear: "2082", toYear: "2083", promotedStudentIds: ["student-a", "student-b"], retainedStudentIds: [], graduatingStudentIds: [], createdAt: timestamp, updatedAt: timestamp },
+        { id: "promotion-2", fromYear: "2081", toYear: "2082", promotedStudentIds: ["student-b"], retainedStudentIds: [], graduatingStudentIds: [], createdAt: timestamp, updatedAt: timestamp },
+      ],
+      syncTombstones: [{ entityType: "student", recordId: "student-b", deletedAt: timestamp }],
+    };
+
+    const result = projectGuardianState(state, "student-a");
+
+    expect(result.students.map((item) => item.id)).toEqual(["student-a"]);
+    expect(result.teachers.map((item) => item.id)).toEqual(["teacher-4"]);
+    expect(result.attendanceRecords).toHaveLength(1);
+    expect(result.attendanceRecords[0]?.marks).toEqual({ "student-a": "present" });
+    expect(result.attendanceRecords[0]?.absenceReasons).toBeUndefined();
+    expect(result.attendanceRecords[0]?.proxyAssignments).toBeUndefined();
+    expect(result.routineEntries.map((item) => item.id)).toEqual(["routine-4"]);
+    expect(result.proxyAssignments.map((item) => item.id)).toEqual(["proxy-4"]);
+    expect(result.continuousAssessments?.map((item) => item.id)).toEqual(["assessment-a"]);
+    expect(result.promotionHistory).toHaveLength(1);
+    expect(result.promotionHistory?.[0]?.promotedStudentIds).toEqual(["student-a"]);
+    expect(result.syncTombstones).toEqual([]);
+    expect(result.examRecords).toEqual([]);
+    expect(result.activityEntries).toEqual([]);
+  });
+
+  it("returns an empty student view when the account is not linked to an active record", () => {
+    const result = projectGuardianState(EMPTY_SCHOOL_STATE, "unknown-student");
+    expect(result.students).toEqual([]);
+    expect(result.attendanceRecords).toEqual([]);
+    expect(result.continuousAssessments).toEqual([]);
+  });
+});

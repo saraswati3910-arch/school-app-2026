@@ -42,6 +42,8 @@ jobs:
           SCHOOL_TEACHER_PASSWORD: ci-teacher-password
           SCHOOL_GUARDIAN_USERNAME: ci-guardian
           SCHOOL_GUARDIAN_PASSWORD: ci-guardian-password
+          SHARED_GUARDIAN_USERNAME: ci-shared-guardian
+          SHARED_GUARDIAN_PASSWORD: ci-shared-guardian-password
 
       - name: Build production web app and API
         run: pnpm build

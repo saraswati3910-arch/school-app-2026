@@ -167,6 +167,7 @@ describe("shared school workspace router", () => {
     dbMocks.createSchoolNotice.mockResolvedValue(notice);
     dbMocks.createSchoolNoticeAttachment.mockResolvedValue(attachment);
     dbMocks.getSchoolNoticeAttachment.mockResolvedValue(attachment);
+    dbMocks.listSchoolNotices.mockResolvedValue([{ ...notice, attachment }]);
     storageMocks.storagePut.mockResolvedValue({ key: attachment.storageKey, url: "/manus-storage/hidden" });
     storageMocks.storageGetSignedUrl.mockResolvedValue("https://signed.example/circular.pdf");
     const caller = appRouter.createCaller(authenticatedContext("viewer@gmail.com"));
