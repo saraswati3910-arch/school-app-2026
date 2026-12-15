@@ -221,7 +221,6 @@ function classTeacherDisplayState(state: SchoolState, teacherId?: string | null)
   // Complete timetable and staff names are needed for safe automatic proxy
   // suggestions (a teacher may be teaching in another class at the same time).
   const classRoutines = state.routineEntries;
-  const teacherIds = new Set(state.teachers.map((item) => item.id));
   const promotionHistory = (state.promotionHistory ?? [])
     .map((record) => ({
       ...record,
@@ -1038,6 +1037,10 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
             message: `Removed proxy assignment ${id}.`,
             actorEmail: user?.email ?? undefined,
           }),
+          attendanceRecords: previous.attendanceRecords.map((record) => ({
+            ...record,
+            proxyAssignments: record.proxyAssignments?.filter((assignment) => assignment.id !== id),
+          })),
         }));
       },
       addProxyAssignment: (input) =>
