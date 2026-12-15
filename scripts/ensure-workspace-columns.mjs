@@ -55,5 +55,9 @@ try {
 
   console.log("[Database] Workspace table schema verified.");
 } finally {
-  await connection.end();
+  // This connection is used only for the one-off schema check. Destroy the
+  // socket synchronously so a slow graceful MySQL shutdown cannot block the
+  // following Node web-server process in Render's chained start command.
+  connection.destroy();
+  console.log("[Database] Schema-check connection closed.");
 }
