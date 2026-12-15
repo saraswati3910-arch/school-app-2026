@@ -62,7 +62,7 @@ export function projectGuardianState(state: SchoolState, studentId: string): Sch
  * only access-control mechanism.
  */
 export function projectClassTeacherState(state: SchoolState, teacherId: string, homeClass?: SchoolClass): SchoolState {
-  if (!teacherId || homeClass === undefined) {
+  if (!teacherId) {
     return { ...EMPTY_SCHOOL_STATE, schoolIdentity: state.schoolIdentity, academicYear: state.academicYear };
   }
 
@@ -71,7 +71,9 @@ export function projectClassTeacherState(state: SchoolState, teacherId: string, 
   // Every teacher may view the complete student register. Class/subject
   // permissions are enforced separately for marks and continuous assessment.
   const studentIds = new Set(state.students.map((student) => student.id));
-  const classRoutines = state.routineEntries.filter((entry) => entry.classNumber === homeClass);
+  const classRoutines = homeClass === undefined
+    ? []
+    : state.routineEntries.filter((entry) => entry.classNumber === homeClass);
   const teacherIds = new Set(classRoutines.flatMap((entry) => entry.teacherIds));
   teacherIds.add(teacherId);
   const promotionHistory = (state.promotionHistory ?? [])
@@ -118,14 +120,14 @@ export function projectClassTeacherState(state: SchoolState, teacherId: string, 
     ),
     examRecords: state.examRecords
       .filter((record) => {
-        if (record.classNumber === homeClass) return studentIds.has(record.studentId);
+        if (homeClass !== undefined && record.classNumber === homeClass) return studentIds.has(record.studentId);
         if (!studentIds.has(record.studentId)) return false;
         return marksPermissions.some((permission) =>
           permission.classNumber === record.classNumber && permission.term === record.term,
         );
       })
       .map((record) => {
-        if (record.classNumber === homeClass) return record;
+        if (homeClass !== undefined && record.classNumber === homeClass) return record;
         const allowedSubjectIds = new Set(marksPermissions
           .filter((permission) => permission.classNumber === record.classNumber && permission.term === record.term)
           .map((permission) => permission.subjectId));
@@ -143,7 +145,7 @@ export function projectClassTeacherState(state: SchoolState, teacherId: string, 
         };
       }),
     continuousAssessments: (state.continuousAssessments ?? []).filter((record) =>
-      record.classNumber === homeClass
+      homeClass !== undefined && record.classNumber === homeClass
         ? studentIds.has(record.studentId)
         : studentIds.has(record.studentId) && assessmentPermissions.some((permission) =>
           permission.classNumber === record.classNumber &&
