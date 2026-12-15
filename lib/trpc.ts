@@ -5,6 +5,7 @@ import type { AppRouter } from "@/server/routers";
 import { getApiBaseUrl } from "@/constants/oauth";
 import * as Auth from "@/lib/_core/auth";
 import { getActiveWorkspaceKey } from "@/lib/active-workspace";
+import { Platform } from "react-native";
 
 /**
  * tRPC React client for type-safe API calls.
@@ -27,7 +28,9 @@ export function createTRPCClient() {
         // tRPC v11: transformer MUST be inside httpBatchLink, not at root
         transformer: superjson,
         async headers() {
-          const token = await Auth.getSessionToken();
+          // Web uses the same-origin, httpOnly session cookie. Never send a stale
+          // localStorage Bearer token that could override the current Google session.
+          const token = Platform.OS === "web" ? null : await Auth.getSessionToken();
           const workspaceKey = getActiveWorkspaceKey();
           return {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),

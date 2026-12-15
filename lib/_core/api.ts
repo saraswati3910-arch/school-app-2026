@@ -13,7 +13,9 @@ export async function apiCall<T>(endpoint: string, options: RequestInit = {}): P
     ...((options.headers as Record<string, string>) || {}),
   };
 
-  const sessionToken = await Auth.getSessionToken();
+  // Browser requests authenticate with the httpOnly same-origin cookie;
+  // native apps use the securely stored Bearer token.
+  const sessionToken = Platform.OS === "web" ? null : await Auth.getSessionToken();
   console.log("[API] apiCall:", {
     endpoint,
     platform: Platform.OS,
