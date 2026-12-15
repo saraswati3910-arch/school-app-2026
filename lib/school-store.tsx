@@ -218,11 +218,10 @@ function classTeacherDisplayState(state: SchoolState, teacherId?: string | null)
   // Teachers can view the full student register; only marks/assessment
   // records remain scoped by their explicit class-subject permissions.
   const studentIds = new Set(state.students.map((student) => student.id));
-  const classRoutines = homeClass === undefined
-    ? []
-    : state.routineEntries.filter((entry) => entry.classNumber === homeClass);
-  const teacherIds = new Set(classRoutines.flatMap((entry) => entry.teacherIds));
-  teacherIds.add(teacherId);
+  // Complete timetable and staff names are needed for safe automatic proxy
+  // suggestions (a teacher may be teaching in another class at the same time).
+  const classRoutines = state.routineEntries;
+  const teacherIds = new Set(state.teachers.map((item) => item.id));
   const promotionHistory = (state.promotionHistory ?? [])
     .map((record) => ({
       ...record,
@@ -240,9 +239,7 @@ function classTeacherDisplayState(state: SchoolState, teacherId?: string | null)
     // Full student information is visible in every class. Edit permissions
     // remain restricted by canEditStudentDetails and the server mutations.
     students: state.students,
-    teachers: state.teachers
-      .filter((item) => teacherIds.has(item.id))
-      .map((item) => ({ ...item, loginEmail: undefined, accessRole: undefined, notes: undefined })),
+    teachers: state.teachers.map((item) => ({ ...item, loginEmail: undefined, accessRole: undefined, notes: undefined })),
     attendanceRecords: state.attendanceRecords
       .filter((record) => record.classNumber === homeClass)
       .map((record) => ({
@@ -253,7 +250,7 @@ function classTeacherDisplayState(state: SchoolState, teacherId?: string | null)
           : undefined,
         proxyAssignments: undefined,
       })),
-    proxyAssignments: state.proxyAssignments.filter((assignment) => assignment.classNumber === homeClass),
+    proxyAssignments: state.proxyAssignments,
     routineEntries: classRoutines,
     examSubjects: state.examSubjects.filter((subject) =>
       subject.classNumber === homeClass ||
