@@ -920,7 +920,7 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
         const access = await requireWorkspaceAccess(ctx);
         const isAdmin = access.member.role === "admin";
-        const canManageProxy = ["attendance_teacher", "class_teacher", "attendance_class_teacher"].includes(access.member.role);
+        const canManageProxy = ["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"].includes(access.member.role) && Boolean(access.member.teacherId);
         if (!isAdmin && !canManageProxy) {
           throw new TRPCError({ code: "FORBIDDEN", message: "This account does not have proxy-management permission." });
         }
@@ -1046,7 +1046,7 @@ export const appRouter = router({
         const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
         const assignment = existingState.proxyAssignments.find((item) => item.id === input.assignmentId);
         if (!assignment) throw new TRPCError({ code: "NOT_FOUND", message: "Proxy assignment was not found." });
-        if (access.member.role !== "admin" && !["attendance_teacher", "class_teacher", "attendance_class_teacher"].includes(access.member.role)) {
+        if (access.member.role !== "admin" && (!["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"].includes(access.member.role) || !access.member.teacherId)) {
           throw new TRPCError({ code: "FORBIDDEN", message: "Only assigned teachers and the administrator can remove proxy assignments." });
         }
         const timestamp = new Date().toISOString();
