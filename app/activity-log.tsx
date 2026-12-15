@@ -4,18 +4,31 @@ import { FlatList, StyleSheet, Text, View } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, EmptyState, schoolStyles } from "@/components/school-ui";
 import { useSchoolData } from "@/lib/school-store";
+import { trpc } from "@/lib/trpc";
 
 export default function ActivityLogScreen() {
   const router = useRouter();
   const { access, state } = useSchoolData();
-  const entries = [...(state.activityEntries ?? [])].sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
+  const audit = trpc.schoolAudit.list.useQuery({ limit: 200 }, { enabled: access.isAdministrator, refetchInterval: 30000, retry: false });
+  const durableEntries = (audit.data ?? []).map((item) => ({
+    id: `audit-${item.id}`,
+    message: item.summary,
+    createdAt: item.createdAt,
+    updatedAt: item.createdAt,
+    actorEmail: item.actorEmail,
+    category: item.entityType,
+  }));
+  const legacyEntries = (state.activityEntries ?? []).map((item) => ({ ...item, category: item.category }));
+  const entries = [...durableEntries, ...legacyEntries]
+    .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
+    .filter((item, index, all) => all.findIndex((candidate) => candidate.id === item.id) === index);
   return <ScreenContainer><View style={schoolStyles.page}><FlatList
     contentContainerStyle={schoolStyles.listContent}
     data={access.isAdministrator ? entries : []}
     keyExtractor={(item) => item.id}
     ListEmptyComponent={access.isAdministrator ? <EmptyState icon="history" title="No recorded changes" message="Important student, teacher, attendance, promotion and restore actions will appear here." /> : <View style={styles.notice}><Text style={styles.noticeTitle}>Administrator access required</Text><Text style={styles.noticeText}>Activity history is visible only to the school administrator.</Text></View>}
-    ListHeaderComponent={<View style={styles.header}><AppButton compact icon="arrow-back" label="Back" onPress={() => router.back()} variant="secondary" /><Text style={schoolStyles.pageTitle}>Activity history</Text><Text style={schoolStyles.pageSubtitle}>Recent staff actions in the shared school register.</Text></View>}
-    renderItem={({ item }) => <View style={[schoolStyles.card, styles.entry]}><View style={styles.entryCopy}><Text style={styles.message}>{item.message}</Text><Text style={styles.detail}>{new Date(item.createdAt).toLocaleString()} {item.actorEmail ? `· ${item.actorEmail}` : ""}</Text></View><View style={styles.category}><Text style={styles.categoryText}>{item.category.replace("-", " ")}</Text></View></View>}
+    ListHeaderComponent={<View style={styles.header}><AppButton compact icon="arrow-back" label="Back" onPress={() => router.back()} variant="secondary" /><Text style={schoolStyles.pageTitle}>Activity history</Text><Text style={schoolStyles.pageSubtitle}>Server-side history of important staff actions, attendance, assessment, proxy, backups and leave decisions.</Text></View>}
+    renderItem={({ item }) => <View style={[schoolStyles.card, styles.entry]}><View style={styles.entryCopy}><Text style={styles.message}>{item.message}</Text><Text style={styles.detail}>{new Date(item.createdAt).toLocaleString()} {item.actorEmail ? `· ${item.actorEmail}` : ""}</Text></View><View style={styles.category}><Text style={styles.categoryText}>{String(item.category).replace("-", " ")}</Text></View></View>}
   /></View></ScreenContainer>;
 }
 
