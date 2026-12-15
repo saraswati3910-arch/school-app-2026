@@ -268,6 +268,9 @@ describe("shared school workspace router", () => {
   it("authorizes attendance teachers only for their linked Period 1 teacher in the selected weekday override", async () => {
     const routineState = {
       ...emptyState,
+      students: [
+        { id: "student-1", fullName: "Attendance test pupil", classNumber: 4, dateOfBirth: "", parentNames: "", guardianName: "", guardianPhone: "", createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString(), isActive: true },
+      ],
       routineEntries: [
         { id: "term-1", classNumber: 4, term: "Term 1", day: "All days", period: "1", subject: "English", teacherIds: ["other-teacher"], createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() },
         { id: "term-2-tuesday", classNumber: 4, term: "Term 2", day: "Tuesday", period: "1", subject: "Mathematics", teacherIds: ["teacher-1"], createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() },
