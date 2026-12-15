@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectGuardianState } from "../server/_core/guardian-projection";
+import { projectGuardianState, projectSharedGuardianState } from "../server/_core/guardian-projection";
 import { EMPTY_SCHOOL_STATE, type SchoolState } from "../lib/school-data";
 
 const timestamp = "2026-12-15T00:00:00.000Z";
@@ -68,5 +68,42 @@ describe("guardian school-state privacy projection", () => {
     expect(result.students).toEqual([]);
     expect(result.attendanceRecords).toEqual([]);
     expect(result.continuousAssessments).toEqual([]);
+  });
+ 
+  it("keeps school-wide shared guardian accounts away from student-specific records", () => {
+    const state: SchoolState = {
+      ...EMPTY_SCHOOL_STATE,
+      students: [
+        { id: "student-a", fullName: "Student A", classNumber: 4, dateOfBirth: "2078-01-01", parentNames: "Parent A", guardianName: "Guardian A", guardianPhone: "9800000001", createdAt: timestamp, updatedAt: timestamp },
+      ],
+      teachers: [
+        { id: "teacher-4", fullName: "Teacher 4", subject: "Science", loginEmail: "teacher@example.com", accessRole: "viewer", notes: "private note", isAvailable: true, createdAt: timestamp, updatedAt: timestamp },
+      ],
+      attendanceRecords: [
+        { id: "attendance-4", date: "2026-12-15", classNumber: 4, marks: { "student-a": "present" }, updatedAt: timestamp },
+      ],
+      proxyAssignments: [
+        { id: "proxy-4", date: "2026-12-15", classNumber: 4, period: "1", absentTeacherId: "teacher-4", coverTeacherId: "teacher-4", createdAt: timestamp },
+      ],
+      continuousAssessments: [
+        { id: "assessment-a", studentId: "student-a", classNumber: 4, framework: "grades-4-5", area: "Science", indicator: "Participation", rating: 3, phase: "regular", assessedDate: timestamp, createdAt: timestamp, updatedAt: timestamp },
+      ],
+      promotionHistory: [
+        { id: "promotion-1", fromYear: "2082", toYear: "2083", promotedStudentIds: ["student-a"], retainedStudentIds: [], graduatingStudentIds: [], createdAt: timestamp, updatedAt: timestamp },
+      ],
+      syncTombstones: [{ entityType: "student", recordId: "student-a", deletedAt: timestamp }],
+    };
+
+    const result = projectSharedGuardianState(state);
+
+    expect(result.students).toEqual([]);
+    expect(result.attendanceRecords).toEqual([]);
+    expect(result.proxyAssignments).toEqual([]);
+    expect(result.continuousAssessments).toEqual([]);
+    expect(result.promotionHistory).toEqual([]);
+    expect(result.syncTombstones).toEqual([]);
+    expect(result.teachers[0]?.loginEmail).toBeUndefined();
+    expect(result.teachers[0]?.accessRole).toBeUndefined();
+    expect(result.teachers[0]?.notes).toBeUndefined();
   });
 });

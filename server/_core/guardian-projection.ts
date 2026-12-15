@@ -54,3 +54,31 @@ export function projectGuardianState(state: SchoolState, studentId: string): Sch
     syncTombstones: [],
   };
 }
+
+/**
+ * A shared guardian identity is not linked to one child. It may see general
+ * school information, but never the pupil roster, attendance or private
+ * academic records. A linked guardian account uses projectGuardianState.
+ */
+export function projectSharedGuardianState(state: SchoolState): SchoolState {
+  return {
+    ...state,
+    students: [],
+    teachers: state.teachers.map((teacher) => ({
+      ...teacher,
+      loginEmail: undefined,
+      accessRole: undefined,
+      notes: undefined,
+    })),
+    attendanceRecords: [],
+    proxyAssignments: [],
+    examSubjects: [],
+    examRecords: [],
+    continuousAssessments: [],
+    marksPermissions: [],
+    assessmentPermissions: [],
+    promotionHistory: [],
+    activityEntries: [],
+    syncTombstones: [],
+  };
+}

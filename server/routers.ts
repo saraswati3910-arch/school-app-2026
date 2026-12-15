@@ -11,7 +11,7 @@ import { storageGetSignedUrl, storagePut } from "./storage";
 import { isSharedGuestCredential, SHARED_GUEST_EMAIL, SHARED_GUEST_NAME, SHARED_GUEST_OPEN_ID, SHARED_GUEST_SESSION_MS } from "./_core/shared-guest";
 import { adminOpenIdForEmail, authenticateSchoolRole, ROLE_IDENTITIES, ROLE_SESSION_MS, roleForOpenId, teacherOpenIdForEmail } from "./_core/role-auth";
 import { sdk } from "./_core/sdk";
-import { projectGuardianState } from "./_core/guardian-projection";
+import { projectGuardianState, projectSharedGuardianState } from "./_core/guardian-projection";
 
 const attendanceStatus = z.enum(["present", "absent", "late"]);
 const proxyAssignment = z.object({
@@ -394,34 +394,7 @@ async function listClassHomeworkDevices(workspaceId: number, classNumber: number
 
 
 
-function sharedGuestStateProjection(state: ReturnType<typeof parseSchoolState>) {
-  return {
-    ...state,
-    students: state.students.map((student) => ({
-      ...student,
-      dateOfBirth: "",
-      parentNames: "",
-      guardianName: "",
-      guardianPhone: "",
-      address: undefined,
-      notes: undefined,
-    })),
-    teachers: state.teachers.map((teacher) => ({
-      ...teacher,
-      loginEmail: undefined,
-      accessRole: undefined,
-      notes: undefined,
-    })),
-    examSubjects: [],
-    examRecords: [],
-    continuousAssessments: [],
-    marksPermissions: [],
-    assessmentPermissions: [],
-    promotionHistory: [],
-    syncTombstones: [],
-    activityEntries: [],
-  };
-}
+
 
 function assertFirstPeriodAttendanceAccess(
   access: WorkspaceAccess,
@@ -706,7 +679,7 @@ export const appRouter = router({
       if (record) {
         const parsed = parseSchoolState(parseJson(record.stateJson, {}));
         const visibleState = ctx.user.openId === SHARED_GUEST_OPEN_ID || roleForOpenId(ctx.user.openId) === "guardian"
-          ? sharedGuestStateProjection(parsed)
+          ? projectSharedGuardianState(parsed)
           : access.member.role === "guardian"
             ? projectGuardianState(parsed, access.member.studentId ?? "")
             : parsed;
