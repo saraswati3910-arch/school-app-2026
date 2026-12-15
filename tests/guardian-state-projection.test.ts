@@ -65,7 +65,7 @@ describe("guardian school-state privacy projection", () => {
 
   it("returns an empty student view when the account is not linked to an active record", () => {
     const result = projectGuardianState(EMPTY_SCHOOL_STATE, "unknown-student");
-    expect(result.students.map((student) => student.id)).toEqual(["private"]);
+    expect(result.students).toEqual([]);
     expect(result.attendanceRecords).toEqual([]);
     expect(result.continuousAssessments).toEqual([]);
   });
@@ -159,7 +159,7 @@ describe("class teacher home-class projection", () => {
 
   it("keeps the student register readable when a class teacher has no home class", () => {
     const result = projectClassTeacherState({ ...EMPTY_SCHOOL_STATE, students: [{ id: "private", fullName: "Private", classNumber: 1, dateOfBirth: "", parentNames: "", guardianName: "", guardianPhone: "", createdAt: timestamp, updatedAt: timestamp }] }, "teacher-1");
-    expect(result.students).toEqual([]);
+    expect(result.students.map((student) => student.id)).toEqual(["private"]);
     expect(result.attendanceRecords).toEqual([]);
   });
 });
