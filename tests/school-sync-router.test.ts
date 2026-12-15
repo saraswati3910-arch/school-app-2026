@@ -105,6 +105,7 @@ describe("shared school workspace router", () => {
     const state = { ...emptyState, teachers: [teacher] };
     dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("attendance_class_teacher", teacher.id));
     dbMocks.getSchoolWorkspaceState.mockResolvedValue({ stateJson: JSON.stringify(state), stateUpdatedAt, workspaceId: workspace.id });
+    dbMocks.listSchoolWorkspaceMembers.mockResolvedValue([]);
     const caller = appRouter.createCaller(authenticatedContext());
 
     await expect(caller.schoolAttendance.save({
