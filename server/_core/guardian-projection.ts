@@ -56,9 +56,10 @@ export function projectGuardianState(state: SchoolState, studentId: string): Sch
 }
 
 /**
- * A class teacher receives only the records for their assigned home class.
- * Keep the projection at the API boundary so an app-side filter is not treated
- * as an access-control mechanism.
+ * A class teacher receives full home-class data plus the minimum student and
+ * subject records required by explicitly assigned marks/assessment permissions.
+ * Keep this projection at the API boundary so client-side filters are not the
+ * only access-control mechanism.
  */
 export function projectClassTeacherState(state: SchoolState, teacherId: string, homeClass?: SchoolClass): SchoolState {
   if (!teacherId || homeClass === undefined) {
