@@ -18,6 +18,8 @@ export default function ContinuousAssessmentScreen() {
   const [framework, setFramework] = useState<AssessmentFramework>("grades-1-3");
   const [classNumber, setClassNumber] = useState<SchoolClass>(1);
   const [selected, setSelected] = useState<Student | null>(null);
+  const [hasUnsavedEntry, setHasUnsavedEntry] = useState(false);
+  const [savingEntry, setSavingEntry] = useState(false);
   const [area, setArea] = useState<string>("");
   const [indicator, setIndicator] = useState<string>("");
   const [lesson, setLesson] = useState("");
@@ -53,22 +55,113 @@ export default function ContinuousAssessmentScreen() {
   const classAverageSummary = useMemo(() => students.map((student) => { const records = getFinalAssessedOutcomes((state.continuousAssessments ?? []).filter((record) => record.studentId === student.id && record.classNumber === classNumber)); const average = records.length ? records.reduce((sum, record) => sum + record.rating, 0) / records.length : null; return { student, average, records: records.length, lowCount: records.filter((record) => record.rating <= 2).length, grade: assessmentAverageGrade(average) }; }), [classNumber, state.continuousAssessments, students]);
   const termComparison = useMemo(() => EXAM_TERMS.map((comparisonTerm) => { const records = getFinalAssessedOutcomes((state.continuousAssessments ?? []).filter((record) => record.classNumber === classNumber), comparisonTerm); const average = records.length ? records.reduce((sum, record) => sum + record.rating, 0) / records.length : null; return { term: comparisonTerm, average, records: records.length, students: new Set(records.map((record) => record.studentId)).size }; }), [classNumber, state.continuousAssessments]);
   const remedialStudents = monthlySummary.filter((item) => item.lowCount > 0 || item.average !== null && item.average < 3);
+  const loadDraftFor = (studentId: string, target: { area: string; lesson: string; indicator: string; term: ExamTerm; phase: AssessmentPhase; date: string }) => {
+    const existing = recordsFor(studentId).find((record) =>
+      record.framework === framework &&
+      record.area === target.area &&
+      (record.lesson ?? "") === target.lesson &&
+      record.indicator === target.indicator &&
+      record.phase === target.phase &&
+      record.assessedDate === target.date &&
+      (record.term ?? "Yearly") === target.term
+    );
+    setRating(existing?.rating ?? 3);
+    setAssessmentMethod(existing?.assessmentMethod ?? "कक्षा कार्य");
+    setEvidence(existing?.evidence ?? "");
+    setNextStep(existing?.nextStep ?? "");
+    setHasUnsavedEntry(false);
+  };
+  const canChangeAssessmentTarget = () => {
+    if (!selected || !hasUnsavedEntry) return true;
+    Alert.alert("पहिले सुरक्षित गर्नुहोस्", "अहिले भर्नुभएको मूल्याङ्कन सुरक्षित गरेपछि मात्र अर्को सिकाइ उपलब्धि वा Term छान्नुहोस्।");
+    return false;
+  };
   const openStudent = (student: Student) => {
     setSelected(student);
-    const existing = recordsFor(student.id).find((r) => r.area === area && r.lesson === (lesson === CDC_CUSTOM_LESSON ? customLesson.trim() : lesson) && r.indicator === (indicator === CDC_CUSTOM_OUTCOME ? customOutcome.trim() : indicator) && r.phase === phase && r.assessedDate === date && (r.term ?? "Yearly") === term);
-    setRating(existing?.rating ?? 3); setAssessmentMethod(existing?.assessmentMethod ?? "कक्षा कार्य"); setEvidence(existing?.evidence ?? ""); setNextStep(existing?.nextStep ?? "");
+    loadDraftFor(student.id, {
+      area,
+      lesson: lesson === CDC_CUSTOM_LESSON ? customLesson.trim() : lesson.trim(),
+      indicator: indicator === CDC_CUSTOM_OUTCOME ? customOutcome.trim() : indicator.trim(),
+      term,
+      phase,
+      date,
+    });
   };
-  const onFramework = (value: AssessmentFramework) => { setFramework(value); setClassNumber(value === "grades-1-3" ? 1 : 4); setArea(""); setLesson(""); setIndicator(""); setCustomLesson(""); setCustomOutcome(""); setGridRatings({}); setSelectedStudentIds([]); };
-  const onArea = (value: string) => { const firstLesson = getCdcLessons(framework, value)[0]?.lesson ?? ""; setArea(value); setLesson(firstLesson || CDC_CUSTOM_LESSON); setCustomLesson(""); const firstOutcome = getCdcOutcomes(framework, value, firstLesson)[0] ?? indicators[0]; setIndicator(firstOutcome || CDC_CUSTOM_OUTCOME); setCustomOutcome(""); setGridRatings({}); };
-  const onLesson = (value: string) => { setLesson(value); setCustomLesson(""); const firstOutcome = value === CDC_CUSTOM_LESSON ? "" : getCdcOutcomes(framework, area, value)[0] ?? indicators[0]; setIndicator(firstOutcome || CDC_CUSTOM_OUTCOME); setCustomOutcome(""); setGridRatings({}); };
-  const save = async () => {
-    if (!selected) return;
-    if (!access.canEditAssessment(classNumber, term, area)) return Alert.alert("Permission required", "Admin ले Staff Management बाट यो class, subject र term को assessment access दिनुपर्छ।");
+  const onFramework = (value: AssessmentFramework) => { setFramework(value); setClassNumber(value === "grades-1-3" ? 1 : 4); setArea(""); setLesson(""); setIndicator(""); setCustomLesson(""); setCustomOutcome(""); setGridRatings({}); setSelectedStudentIds([]); setHasUnsavedEntry(false); };
+  const onArea = (value: string) => {
+    if (!canChangeAssessmentTarget()) return;
+    const firstLesson = getCdcLessons(framework, value)[0]?.lesson ?? "";
+    const nextLesson = firstLesson || CDC_CUSTOM_LESSON;
+    const firstOutcome = getCdcOutcomes(framework, value, firstLesson)[0] ?? indicators[0];
+    const nextIndicator = firstOutcome || CDC_CUSTOM_OUTCOME;
+    setArea(value); setLesson(nextLesson); setCustomLesson(""); setIndicator(nextIndicator); setCustomOutcome(""); setGridRatings({});
+    if (selected) loadDraftFor(selected.id, { area: value, lesson: nextLesson, indicator: nextIndicator, term, phase, date });
+  };
+  const onLesson = (value: string) => {
+    if (!canChangeAssessmentTarget()) return;
+    const firstOutcome = value === CDC_CUSTOM_LESSON ? "" : getCdcOutcomes(framework, area, value)[0] ?? indicators[0];
+    const nextIndicator = firstOutcome || CDC_CUSTOM_OUTCOME;
+    setLesson(value); setCustomLesson(""); setIndicator(nextIndicator); setCustomOutcome(""); setGridRatings({});
+    if (selected) loadDraftFor(selected.id, { area, lesson: value, indicator: nextIndicator, term, phase, date });
+  };
+  const onIndicator = (value: string) => {
+    if (!canChangeAssessmentTarget()) return;
+    setIndicator(value); setCustomOutcome("");
+    if (selected) loadDraftFor(selected.id, { area, lesson: lesson === CDC_CUSTOM_LESSON ? customLesson.trim() : lesson.trim(), indicator: value, term, phase, date });
+  };
+  const onTerm = (value: ExamTerm) => {
+    if (!canChangeAssessmentTarget()) return;
+    setTerm(value);
+    if (selected) loadDraftFor(selected.id, { area, lesson: lesson === CDC_CUSTOM_LESSON ? customLesson.trim() : lesson.trim(), indicator: indicator === CDC_CUSTOM_OUTCOME ? customOutcome.trim() : indicator.trim(), term: value, phase, date });
+  };
+  const onPhase = (value: AssessmentPhase) => {
+    if (!canChangeAssessmentTarget()) return;
+    setPhase(value);
+    if (selected) loadDraftFor(selected.id, { area, lesson: lesson === CDC_CUSTOM_LESSON ? customLesson.trim() : lesson.trim(), indicator: indicator === CDC_CUSTOM_OUTCOME ? customOutcome.trim() : indicator.trim(), term, phase: value, date });
+  };
+  const onDate = (value: string) => {
+    if (!canChangeAssessmentTarget()) return;
+    setDate(value);
+    if (selected) loadDraftFor(selected.id, { area, lesson: lesson === CDC_CUSTOM_LESSON ? customLesson.trim() : lesson.trim(), indicator: indicator === CDC_CUSTOM_OUTCOME ? customOutcome.trim() : indicator.trim(), term, phase, date: value });
+  };
+  const persistSelectedAssessment = async (): Promise<boolean> => {
+    if (!selected) return false;
+    if (!access.canEditAssessment(classNumber, term, area)) {
+      Alert.alert("Permission required", "Admin ले Staff Management बाट यो class, subject र term को assessment access दिनुपर्छ।");
+      return false;
+    }
     const savedLesson = lesson === CDC_CUSTOM_LESSON ? customLesson.trim() : lesson.trim();
     const savedOutcome = indicator === CDC_CUSTOM_OUTCOME ? customOutcome.trim() : indicator.trim();
-    if (!savedLesson || !savedOutcome) return Alert.alert("मूल्याङ्कन अपूरो", "Lesson र सिकाइ उपलब्धि लेख्नुहोस्।");
-    try { await saveContinuousAssessment({ studentId: selected.id, classNumber, framework, term, lesson: savedLesson, area, indicator: savedOutcome, assessmentMethod, rating, phase, assessedDate: date, evidence: evidence.trim() || undefined, nextStep: nextStep.trim() || undefined }); setSelected(null); Alert.alert("Saved", "विद्यार्थीको मूल्याङ्कन अभिलेख cloud मा सुरक्षित भयो।"); }
-    catch (error) { Alert.alert("Save unavailable", error instanceof Error ? error.message : "Only school staff can save assessment."); }
+    if (!savedLesson || !savedOutcome) {
+      Alert.alert("मूल्याङ्कन अपूरो", "Lesson र सिकाइ उपलब्धि लेख्नुहोस्।");
+      return false;
+    }
+    setSavingEntry(true);
+    try {
+      await saveContinuousAssessment({ studentId: selected.id, classNumber, framework, term, lesson: savedLesson, area, indicator: savedOutcome, assessmentMethod, rating, phase, assessedDate: date, evidence: evidence.trim() || undefined, nextStep: nextStep.trim() || undefined });
+      setHasUnsavedEntry(false);
+      return true;
+    } catch (error) {
+      Alert.alert("Save unavailable", error instanceof Error ? error.message : "Only school staff can save assessment.");
+      return false;
+    } finally {
+      setSavingEntry(false);
+    }
+  };
+  const save = async () => {
+    const saved = await persistSelectedAssessment();
+    if (saved) Alert.alert("सुरक्षित भयो", "यो विद्यार्थीको मूल्याङ्कन स्क्रिन खुलै छ। अर्को सिकाइ उपलब्धि छानेर थप मूल्याङ्कन भर्नुहोस्।");
+  };
+  const saveAndClose = async () => {
+    if (await persistSelectedAssessment()) {
+      setSelected(null);
+      setHasUnsavedEntry(false);
+    }
+  };
+  const closeStudent = async () => {
+    if (hasUnsavedEntry && !(await persistSelectedAssessment())) return;
+    setSelected(null);
+    setHasUnsavedEntry(false);
   };
   const printStudent = async (student: Student) => { try { await printAssessmentReport(schoolIdentity.name, schoolIdentity.address, student, recordsFor(student.id)); } catch (error) { Alert.alert("Print unavailable", error instanceof Error ? error.message : "The report could not be printed."); } };
   const printSubjectGrades = async (student: Student) => { try { await printStudentSubjectGradeSheet({ schoolName: schoolIdentity.name, schoolAddress: schoolIdentity.address, student, framework: student.classNumber <= 3 ? "grades-1-3" : "grades-4-5", records: recordsFor(student.id), subjectAreas: student.classNumber <= 3 ? [...ASSESSMENT_AREAS_1_3] : [...ASSESSMENT_AREAS_4_5] }); } catch (error) { Alert.alert("Grade sheet unavailable", error instanceof Error ? error.message : "विषयगत ग्रेडसिट print हुन सकेन।"); } };
@@ -98,14 +191,14 @@ export default function ContinuousAssessmentScreen() {
       <View style={styles.info}><MaterialIcons name="auto-graph" color="#1D4ED8" size={22} /><Text style={styles.infoText}>स्तर १–२ आएमा सुधारात्मक सहयोग योजना बनाउनुहोस् र सहयोगपछि पुनर्मूल्याङ्कन गर्नुहोस्। नियमित र सहयोगपछिको मूल्याङ्कन दुवै अभिलेख राख्न सकिन्छ; एउटै उपलब्धि ग्रेडसिटमा दोहोरिएर गनिँदैन।</Text></View>
       {!access.canManageSchool && !access.canEditAssessment(classNumber, term, area) ? <Text style={styles.readOnly}>यो class/subject/term मा assessment entry permission छैन। Admin ले Staff Management → Assessment access बाट अनुमति दिनुपर्छ।</Text> : null}
       <View style={styles.termChartCard}><Text style={styles.monthTitle}>Term-wise average achievement trend</Text><Text style={styles.listHint}>हाल छानिएको {getClassLabel(classNumber)} का saved records बाट औसत स्तर (१–४) तुलना गरिएको छ। पुराना term नभएका records Yearly मा राखिन्छन्।</Text><View style={styles.chartRows}>{termComparison.map((item) => <View key={item.term} style={styles.chartRow}><View style={styles.chartLabel}><Text style={styles.chartTerm}>{item.term}</Text><Text style={styles.chartMeta}>{item.average === null ? "No records" : `${item.average.toFixed(2)} / 4 · ${item.students} students`}</Text></View><View style={styles.chartTrack}><View style={[styles.chartFill, { width: `${item.average === null ? 0 : item.average / 4 * 100}%` }]} /></View><Text style={styles.chartValue}>{item.average === null ? "—" : item.average.toFixed(2)}</Text></View>)}</View></View>
-      {hasSubject && entryMode === "grid" ? <View style={styles.gridCard}><Text style={styles.monthTitle}>Class-wide rating grid · {area}</Text><Text style={styles.listHint}>एकै lesson र learning outcome का लागि सबै विद्यार्थीलाई १–४ rating छान्नुहोस्। पहिले सुरक्षित भएको rating पुनः देखिन्छ।</Text><PillSelector label="Assessment term" items={termOptions} value={term} onChange={setTerm} /><PillSelector label="Lesson / Theme" items={lessonItems} value={lesson || lessonItems[0].value} onChange={onLesson} />{lesson === CDC_CUSTOM_LESSON ? <Field label="Custom lesson / Theme" value={customLesson} onChangeText={setCustomLesson} placeholder="आफ्नो lesson/theme लेख्नुहोस्" /> : null}<PillSelector label="Learning outcome" items={outcomeItems} value={indicator || outcomeItems[0].value} onChange={(value) => { setIndicator(value); setCustomOutcome(""); }} />{indicator === CDC_CUSTOM_OUTCOME ? <Field label="Custom learning outcome" value={customOutcome} onChangeText={setCustomOutcome} multiline placeholder="CDC पाठ्यक्रमअनुसार सिकाइ उपलब्धि लेख्नुहोस्" /> : null}<PillSelector label="मूल्याङ्कन विधि / साधन" items={assessmentMethodOptions} value={assessmentMethod} onChange={setAssessmentMethod} /><View style={styles.quickFill}><View style={styles.quickFillCopy}><Text style={styles.quickFillTitle}>Quick fill · सबै विद्यार्थी</Text><Text style={styles.quickFillHint}>एकैचोटि सबै row मा यही rating राख्नुहोस्।</Text></View><PillSelector items={ratingOptions} value={quickFillRating} onChange={setQuickFillRating} /><AppButton compact icon="format-paint" label={`सबैलाई स्तर ${quickFillRating}`} variant="secondary" onPress={applyQuickFill} /></View><PillSelector label="चरण" items={[{ label: "नियमित", value: "regular" as AssessmentPhase }, { label: "सहयोगपछि पुनर्मूल्याङ्कन", value: "after_support" as AssessmentPhase }]} value={phase} onChange={setPhase} /><Field label="मिति (वि.सं. YYYY-MM-DD)" value={date} onChangeText={setDate} />{students.length ? <View style={styles.gridTable}><View style={styles.gridHeader}><Text style={[styles.gridName, styles.gridHeaderText]}>विद्यार्थी</Text><Text style={[styles.gridRating, styles.gridHeaderText]}>स्तर</Text></View>{students.map((student) => <View key={student.id} style={styles.gridRow}><Text numberOfLines={1} style={styles.gridName}>{student.fullName}</Text><View style={styles.gridRating}><PillSelector items={ratingOptions} value={gridRatingFor(student.id)} onChange={(value) => setGridRatings((current) => ({ ...current, [student.id]: value }))} /></View></View>)}</View> : <Text style={styles.noRemedial}>यस कक्षामा विद्यार्थी छैनन्।</Text>}<AppButton label={`${students.length} विद्यार्थीको rating सुरक्षित गर्नुहोस्`} icon="save" disabled={!students.length} onPress={saveGrid} /></View> : null}
+      {hasSubject && entryMode === "grid" ? <View style={styles.gridCard}><Text style={styles.monthTitle}>Class-wide rating grid · {area}</Text><Text style={styles.listHint}>एकै lesson र learning outcome का लागि सबै विद्यार्थीलाई १–४ rating छान्नुहोस्। पहिले सुरक्षित भएको rating पुनः देखिन्छ।</Text><PillSelector label="Assessment term" items={termOptions} value={term} onChange={onTerm} /><PillSelector label="Lesson / Theme" items={lessonItems} value={lesson || lessonItems[0].value} onChange={onLesson} />{lesson === CDC_CUSTOM_LESSON ? <Field label="Custom lesson / Theme" value={customLesson} onChangeText={setCustomLesson} placeholder="आफ्नो lesson/theme लेख्नुहोस्" /> : null}<PillSelector label="Learning outcome" items={outcomeItems} value={indicator || outcomeItems[0].value} onChange={(value) => { setIndicator(value); setCustomOutcome(""); }} />{indicator === CDC_CUSTOM_OUTCOME ? <Field label="Custom learning outcome" value={customOutcome} onChangeText={setCustomOutcome} multiline placeholder="CDC पाठ्यक्रमअनुसार सिकाइ उपलब्धि लेख्नुहोस्" /> : null}<PillSelector label="मूल्याङ्कन विधि / साधन" items={assessmentMethodOptions} value={assessmentMethod} onChange={(value) => { setAssessmentMethod(value); setHasUnsavedEntry(true); }} /><View style={styles.quickFill}><View style={styles.quickFillCopy}><Text style={styles.quickFillTitle}>Quick fill · सबै विद्यार्थी</Text><Text style={styles.quickFillHint}>एकैचोटि सबै row मा यही rating राख्नुहोस्।</Text></View><PillSelector items={ratingOptions} value={quickFillRating} onChange={setQuickFillRating} /><AppButton compact icon="format-paint" label={`सबैलाई स्तर ${quickFillRating}`} variant="secondary" onPress={applyQuickFill} /></View><PillSelector label="चरण" items={[{ label: "नियमित", value: "regular" as AssessmentPhase }, { label: "सहयोगपछि पुनर्मूल्याङ्कन", value: "after_support" as AssessmentPhase }]} value={phase} onChange={onPhase} /><Field label="मिति (वि.सं. YYYY-MM-DD)" value={date} onChangeText={onDate} />{students.length ? <View style={styles.gridTable}><View style={styles.gridHeader}><Text style={[styles.gridName, styles.gridHeaderText]}>विद्यार्थी</Text><Text style={[styles.gridRating, styles.gridHeaderText]}>स्तर</Text></View>{students.map((student) => <View key={student.id} style={styles.gridRow}><Text numberOfLines={1} style={styles.gridName}>{student.fullName}</Text><View style={styles.gridRating}><PillSelector items={ratingOptions} value={gridRatingFor(student.id)} onChange={(value) => setGridRatings((current) => ({ ...current, [student.id]: value }))} /></View></View>)}</View> : <Text style={styles.noRemedial}>यस कक्षामा विद्यार्थी छैनन्।</Text>}<AppButton label={`${students.length} विद्यार्थीको rating सुरक्षित गर्नुहोस्`} icon="save" disabled={!students.length} onPress={saveGrid} /></View> : null}
       <View style={styles.monthCard}><Text style={styles.monthTitle}>Class teacher monthly dashboard</Text><Field label="महिना (वि.सं. YYYY-MM)" value={month} onChangeText={setMonth} placeholder="जस्तै: 2083-06" /><View style={styles.summaryRow}><View style={styles.summaryBox}><Text style={styles.summaryNumber}>{monthlySummary.filter((item) => item.records.length > 0).length}</Text><Text style={styles.summaryLabel}>मूल्याङ्कन भएका</Text></View><View style={styles.summaryBox}><Text style={[styles.summaryNumber, styles.warningNumber]}>{remedialStudents.length}</Text><Text style={styles.summaryLabel}>Remedial list</Text></View></View><View style={styles.actionRow}><AppButton compact icon="print" label="Print monthly" variant="outline" onPress={() => { void printMonthly(); }} /><AppButton compact icon="assignment-late" label={`Remedial (${remedialStudents.length})`} variant="danger" onPress={() => { if (!remedialStudents.length) Alert.alert("No remedial students", "यस महिनामा rating १ वा २ भएका विद्यार्थी छैनन्।"); }} /></View>{remedialStudents.length ? <View style={styles.remedialList}><Text style={styles.remedialTitle}>सुधारात्मक सहयोग चाहिने विद्यार्थी</Text>{remedialStudents.map((item) => <Text key={item.student.id} style={styles.remedialRow}>• {item.student.fullName} — {item.lowCount} कम rating{item.nextSteps.length ? ` · ${item.nextSteps[0]}` : " · remedial plan लेख्नुहोस्"}</Text>)}</View> : <Text style={styles.noRemedial}>यस महिनामा rating १ वा २ भएका विद्यार्थी छैनन्।</Text>}<View style={styles.averageExport}><Text style={styles.averageExportTitle}>Average achievement / progress sheet</Text><Text style={styles.averageExportHint}>सबै saved assessment बाट विद्यार्थीको औसत स्तर र achievement grade निकालिन्छ। CDC Classes 1–3 र 4–5 मा GPA हुँदैन।</Text><View style={styles.actionRow}><AppButton compact icon="print" label="Print / Save PDF" variant="outline" onPress={() => { void exportAveragePdf(); }} /><AppButton compact icon="download" label="Export Excel" variant="success" onPress={() => { void exportAverageExcel(); }} /></View></View></View>
       <View style={styles.bulkCard}><Text style={styles.monthTitle}>Bulk print</Text><Text style={styles.listHint}>{selectedStudentIds.length} विद्यार्थी चयन भएका छन्। छानिएका विद्यार्थीको सबै assessment term का विषयगत समग्र ग्रेडसिट एक-एक पृष्ठमा print हुन्छ।</Text><View style={styles.actionRow}><AppButton compact label="Select all" variant="outline" onPress={() => setSelectedStudentIds(students.map((student) => student.id))} /><AppButton compact icon="print" label="Print selected" onPress={() => { void printSelected(); }} /><AppButton compact icon="summarize" label="Print grade sheets" variant="secondary" onPress={() => { void printSelectedGradeSheets(); }} /></View></View>
       <Text style={styles.listTitle}>{area ? `${area} · विद्यार्थी प्रगति dashboard` : "विद्यार्थी प्रगति dashboard"}</Text><Text style={styles.listHint}>विद्यार्थी छान्नुहोस्, {area || "विषय"} को learning outcome मा १–४ rating राख्नुहोस्, र व्यक्तिगत प्रगति विवरण print गर्नुहोस्।</Text>
     </View>}
     renderItem={({ item }) => { const records = getFinalAssessedOutcomes(recordsFor(item.id)); const average = records.length ? (records.reduce((sum, r) => sum + r.rating, 0) / records.length).toFixed(1) : "—"; const support = records.filter((r) => r.rating <= 2).length; const selectedForPrint = selectedStudentIds.includes(item.id); return <Pressable onPress={() => openStudent(item)} style={({ pressed }) => [schoolStyles.card, styles.studentCard, pressed && styles.pressed]}><View style={styles.avatar}><Text style={styles.avatarText}>{item.fullName.slice(0, 1)}</Text></View><View style={styles.studentCopy}><Text style={styles.studentName}>{item.fullName}</Text><Text style={styles.studentMeta}>{records.length} अभिलेख · औसत उपलब्धि स्तर {average}{support ? ` · सहयोग चाहिने ${support}` : ""}</Text><View style={styles.bar}><View style={[styles.barFill, { width: `${records.length ? Math.min(100, Number(average) / 4 * 100) : 0}%` }]} /></View></View><AppButton compact icon={selectedForPrint ? "check-box" : "check-box-outline-blank"} label={selectedForPrint ? "Selected" : "Select"} variant={selectedForPrint ? "success" : "outline"} onPress={() => toggleStudent(item.id)} /><AppButton compact icon="print" label="Print" variant="outline" onPress={() => { void printStudent(item); }} /><AppButton compact icon="summarize" label="Grade sheet" variant="secondary" onPress={() => { void printSubjectGrades(item); }} /></Pressable>; }}
   />
-  <AppModal visible={Boolean(selected)} title={selected ? `${selected.fullName} · मूल्याङ्कन` : "मूल्याङ्कन"} onClose={() => setSelected(null)}><ScrollView contentContainerStyle={styles.modalBody}><View style={styles.modalFramework}><Text style={styles.modalFrameworkTitle}>{CDC_FRAMEWORK_LABELS[framework]}</Text><Text style={styles.modalFrameworkText}>{CDC_FRAMEWORK_DESCRIPTIONS[framework]}</Text></View><Text style={styles.helper}>CDC उपलब्धि स्तर: १ = Below basic, २ = Basic, ३ = Proficient, ४ = Advanced. GPA राखिएको छैन। Lesson र learning outcome अब यसै group को छुट्टाछुट्टै dropdown बाट छान्नुहोस्।</Text>{selected && recordsFor(selected.id).length ? <View style={styles.history}><Text style={styles.historyTitle}>हालसम्मको प्रगति</Text>{recordsFor(selected.id).slice(-8).reverse().map((record) => <Text key={record.id} style={styles.historyRow}>{record.lesson ? `${record.lesson} · ` : ""}{record.area} · {record.indicator} · स्तर {record.rating} · {record.assessedDate}</Text>)}</View> : null}<PillSelector label="Assessment term" items={termOptions} value={term} onChange={setTerm} /><PillSelector label="विषय / विषयक्षेत्र" items={areas.map((value) => ({ label: value, value }))} value={area} onChange={onArea} /><PillSelector label="Lesson / Theme (यो CDC group)" items={lessonItems} value={lesson || lessonItems[0].value} onChange={onLesson} />{lesson === CDC_CUSTOM_LESSON ? <Field label="Custom lesson / अन्य lesson" value={customLesson} onChangeText={setCustomLesson} placeholder="विद्यालयले स्वीकृत गरेको lesson लेख्नुहोस्" /> : null}<PillSelector label="Learning outcome / सिकाइ उपलब्धि (यो lesson)" items={outcomeItems} value={indicator || outcomeItems[0].value} onChange={(value) => { setIndicator(value); setCustomOutcome(""); }} />{indicator === CDC_CUSTOM_OUTCOME ? <Field label="Custom learning outcome / अन्य उपलब्धि" value={customOutcome} onChangeText={setCustomOutcome} multiline placeholder="विद्यालयले प्रयोग गर्ने स्वीकृत outcome लेख्नुहोस्" /> : null}<PillSelector label="मूल्याङ्कन विधि / साधन" items={assessmentMethodOptions} value={assessmentMethod} onChange={setAssessmentMethod} /><PillSelector label="उपलब्धि स्तर" items={ratingOptions} value={rating} onChange={setRating} /><Text style={styles.ratingLabel}>{ASSESSMENT_RATING_LABELS[rating]}</Text><PillSelector label="चरण" items={[{ label: "नियमित", value: "regular" as AssessmentPhase }, { label: "सहयोगपछि पुनर्मूल्याङ्कन", value: "after_support" as AssessmentPhase }]} value={phase} onChange={setPhase} /><Field label="मिति (वि.सं. YYYY-MM-DD)" value={date} onChangeText={setDate} /><Field label="प्रमाण/टिप्पणी (ऐच्छिक)" value={evidence} onChangeText={setEvidence} multiline placeholder="कक्षा कार्य, परियोजना, मौखिक कार्य आदि" /><Field label="अर्को कदम / सुधार योजना (ऐच्छिक)" value={nextStep} onChangeText={setNextStep} multiline placeholder="अर्को सिकाइ अवसर वा remedial activity" />{access.sharedGuest || access.role === "guardian" ? <Text style={styles.readOnly}>Guardian access read-only हो। Staff ले मात्र मूल्याङ्कन राख्न सक्छन्।</Text> : <AppButton label="अभिलेख सुरक्षित गर्नुहोस्" icon="save" onPress={save} />}</ScrollView></AppModal>
+  <AppModal visible={Boolean(selected)} title={selected ? `${selected.fullName} · मूल्याङ्कन` : "मूल्याङ्कन"} onClose={() => { void closeStudent(); }}><ScrollView contentContainerStyle={styles.modalBody}><View style={styles.modalFramework}><Text style={styles.modalFrameworkTitle}>{CDC_FRAMEWORK_LABELS[framework]}</Text><Text style={styles.modalFrameworkText}>{CDC_FRAMEWORK_DESCRIPTIONS[framework]}</Text></View><Text style={styles.helper}>CDC उपलब्धि स्तर: १ = Below basic, २ = Basic, ३ = Proficient, ४ = Advanced. GPA राखिएको छैन। Lesson र learning outcome अब यसै group को छुट्टाछुट्टै dropdown बाट छान्नुहोस्।</Text>{selected && recordsFor(selected.id).length ? <View style={styles.history}><Text style={styles.historyTitle}>हालसम्मको प्रगति</Text>{recordsFor(selected.id).slice(-8).reverse().map((record) => <Text key={record.id} style={styles.historyRow}>{record.lesson ? `${record.lesson} · ` : ""}{record.area} · {record.indicator} · स्तर {record.rating} · {record.assessedDate}</Text>)}</View> : null}<PillSelector label="Assessment term" items={termOptions} value={term} onChange={setTerm} /><PillSelector label="विषय / विषयक्षेत्र" items={areas.map((value) => ({ label: value, value }))} value={area} onChange={onArea} /><PillSelector label="Lesson / Theme (यो CDC group)" items={lessonItems} value={lesson || lessonItems[0].value} onChange={onLesson} />{lesson === CDC_CUSTOM_LESSON ? <Field label="Custom lesson / अन्य lesson" value={customLesson} onChangeText={(value) => { setCustomLesson(value); }} placeholder="विद्यालयले स्वीकृत गरेको lesson लेख्नुहोस्" /> : null}<PillSelector label="Learning outcome / सिकाइ उपलब्धि (यो lesson)" items={outcomeItems} value={indicator || outcomeItems[0].value} onChange={onIndicator} />{indicator === CDC_CUSTOM_OUTCOME ? <Field label="Custom learning outcome / अन्य उपलब्धि" value={customOutcome} onChangeText={(value) => { setCustomOutcome(value); }} multiline placeholder="विद्यालयले प्रयोग गर्ने स्वीकृत outcome लेख्नुहोस्" /> : null}<PillSelector label="मूल्याङ्कन विधि / साधन" items={assessmentMethodOptions} value={assessmentMethod} onChange={setAssessmentMethod} /><PillSelector label="उपलब्धि स्तर" items={ratingOptions} value={rating} onChange={(value) => { setRating(value); setHasUnsavedEntry(true); }} /><Text style={styles.ratingLabel}>{ASSESSMENT_RATING_LABELS[rating]}</Text><PillSelector label="चरण" items={[{ label: "नियमित", value: "regular" as AssessmentPhase }, { label: "सहयोगपछि पुनर्मूल्याङ्कन", value: "after_support" as AssessmentPhase }]} value={phase} onChange={setPhase} /><Field label="मिति (वि.सं. YYYY-MM-DD)" value={date} onChangeText={setDate} /><Field label="प्रमाण/टिप्पणी (ऐच्छिक)" value={evidence} onChangeText={(value) => { setEvidence(value); setHasUnsavedEntry(true); }} multiline placeholder="कक्षा कार्य, परियोजना, मौखिक कार्य आदि" /><Field label="अर्को कदम / सुधार योजना (ऐच्छिक)" value={nextStep} onChangeText={(value) => { setNextStep(value); setHasUnsavedEntry(true); }} multiline placeholder="अर्को सिकाइ अवसर वा remedial activity" />{access.sharedGuest || access.role === "guardian" ? <Text style={styles.readOnly}>Guardian access read-only हो। Staff ले मात्र मूल्याङ्कन राख्न सक्छन्।</Text> : <View style={styles.actionRow}><AppButton label="सुरक्षित गर्नुहोस् र अर्को थप्नुहोस्" icon="save" onPress={save} disabled={savingEntry} /><AppButton label="सुरक्षित गरी पछाडि फर्कनुहोस्" icon="arrow-back" variant="secondary" onPress={saveAndClose} disabled={savingEntry} /></View>}</ScrollView></AppModal>
   </ScreenContainer>;
 }
 
