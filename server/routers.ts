@@ -905,7 +905,7 @@ export const appRouter = router({
   schoolProxy: router({
     saveBatch: protectedProcedure
       .input(z.object({
-        date: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         term: z.string().trim().min(1).max(64),
         day: routineDay,
         absentTeacherId: z.string().min(1).max(96),
@@ -952,6 +952,13 @@ export const appRouter = router({
             throw new TRPCError({ code: "BAD_REQUEST", message: "The absent teacher cannot cover their own period." });
           }
 
+          const existingSameSlot = existingState.proxyAssignments.find((assignment) =>
+            assignment.date === input.date && assignment.classNumber === item.classNumber && assignment.period === item.period,
+          );
+          if (existingSameSlot && existingSameSlot.absentTeacherId !== input.absentTeacherId) {
+            throw new TRPCError({ code: "CONFLICT", message: "This class period already has a proxy assignment for another absent teacher." });
+          }
+
           let coverTeacherName = item.coverTeacherName?.trim() || undefined;
           if (item.coverTeacherId === "manual-cover") {
             if (!item.manualOverride || !coverTeacherName) {
@@ -962,12 +969,6 @@ export const appRouter = router({
             if (!coverTeacher) throw new TRPCError({ code: "NOT_FOUND", message: "A selected cover teacher was not found or is unavailable." });
             coverTeacherName = undefined;
 
-            const existingSameSlot = existingState.proxyAssignments.find((assignment) =>
-              assignment.date === input.date && assignment.classNumber === item.classNumber && assignment.period === item.period,
-            );
-            if (existingSameSlot && existingSameSlot.absentTeacherId !== input.absentTeacherId) {
-              throw new TRPCError({ code: "CONFLICT", message: "This class period already has a proxy assignment for another absent teacher." });
-            }
             const alreadyOccupied = nextAssignments.some((assignment) =>
               assignment.date === input.date &&
               assignment.period === item.period &&
