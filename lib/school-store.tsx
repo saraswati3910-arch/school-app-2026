@@ -184,7 +184,7 @@ function sharedGuestDisplayState(state: SchoolState): SchoolState {
   };
 }
 
-function classTeacherDisplayState(state: SchoolState, teacherId?: string): SchoolState {
+function classTeacherDisplayState(state: SchoolState, teacherId?: string | null): SchoolState {
   const teacher = state.teachers.find((item) => item.id === teacherId);
   if (!teacherId || teacher?.homeClass === undefined) {
     return { ...EMPTY_SCHOOL_STATE, schoolIdentity: state.schoolIdentity, academicYear: state.academicYear };
