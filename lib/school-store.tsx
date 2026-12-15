@@ -978,7 +978,10 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
                 : classNumber <= 8
                   ? [nextRecord.participationMarks?.[subjectId], nextRecord.practicalMarks?.[subjectId], nextRecord.projectMarks?.[subjectId], nextRecord.internalExamMarks?.[subjectId]]
                   : [nextRecord.participationMarks?.[subjectId], nextRecord.projectMarks?.[subjectId], nextRecord.internalExamMarks?.[subjectId]];
-              if (activityParts.every((value) => Number.isFinite(value))) nextRecord.internalMarks = { ...(nextRecord.internalMarks ?? {}), [subjectId]: activityParts.reduce<number>((a, b) => a + (b ?? 0), 0) };
+              const internalMarks = { ...(nextRecord.internalMarks ?? {}) };
+              delete internalMarks[subjectId];
+              if (activityParts.every((value) => Number.isFinite(value))) internalMarks[subjectId] = activityParts.reduce<number>((a, b) => a + (b ?? 0), 0);
+              nextRecord.internalMarks = internalMarks;
             }
             return [nextRecord];
           });

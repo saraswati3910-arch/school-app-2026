@@ -233,7 +233,9 @@ export async function buildInternalEvaluationSheetPdfBase64(report: StudentLedge
   page.drawRectangle({ x: margin, y: y - 54, width: 519, height: 47, color: rgb(0.95, 0.97, 1) });
   text(`Internal evaluation average: ${average === undefined ? "Pending" : average.toFixed(2)} / ${internalFull}`, margin + 10, y - 24, 11, true);
   text(`Subjects with complete internal components: ${subjectTotals.length} / ${report.subjects.length}`, margin + 10, y - 40, 8);
-  text("Activity A/B follow the selected subject rubric. Language: listening-speaking / reading-writing; Maths/Science: practical-task / project; other subjects: combined project-practical.", margin, 55, 7);
-  text(`Class teacher: ${report.schoolMetadata?.classTeacherName ?? ""}     Principal: ${report.schoolMetadata?.principalName ?? ""}`, margin, 35, 8);
+  text("Language: Activity A = listening/speaking; Activity B = reading/writing.", margin, 64, 7);
+  text("Maths: problem-solving/application + presentation/record. Science: practical + project.", margin, 52, 7);
+  text("Other subjects: combined project/practical work (36 marks).", margin, 40, 7);
+  text(`Class teacher: ${report.schoolMetadata?.classTeacherName ?? ""}     Principal: ${report.schoolMetadata?.principalName ?? ""}`, margin, 25, 8);
   return document.saveAsBase64();
 }

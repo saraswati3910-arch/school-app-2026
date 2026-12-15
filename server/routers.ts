@@ -906,7 +906,10 @@ export const appRouter = router({
             : input.classNumber <= 8
               ? [nextRecord.participationMarks?.[input.subjectId], nextRecord.practicalMarks?.[input.subjectId], nextRecord.projectMarks?.[input.subjectId], nextRecord.internalExamMarks?.[input.subjectId]]
               : [nextRecord.participationMarks?.[input.subjectId], nextRecord.projectMarks?.[input.subjectId], nextRecord.internalExamMarks?.[input.subjectId]];
-          if (activityParts.every((value) => Number.isFinite(value))) nextRecord.internalMarks = { ...(nextRecord.internalMarks ?? {}), [input.subjectId]: activityParts.reduce<number>((a, b) => a + (b ?? 0), 0) };
+          const internalMarks = { ...(nextRecord.internalMarks ?? {}) };
+          delete internalMarks[input.subjectId];
+          if (activityParts.every((value) => Number.isFinite(value))) internalMarks[input.subjectId] = activityParts.reduce<number>((a, b) => a + (b ?? 0), 0);
+          nextRecord.internalMarks = internalMarks;
         }
         return nextRecord;
       });

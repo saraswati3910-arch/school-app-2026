@@ -10,7 +10,26 @@ import { useSchoolData } from "@/lib/school-store";
 
 const CLASS_OPTIONS = CLASS_NUMBERS.map((classNumber) => ({ label: `Class ${classNumber}`, value: classNumber }));
 const TERM_OPTIONS = EXAM_TERMS.map((term) => ({ label: term, value: term }));
-const COMPONENT_OPTIONS_6_8_SPLIT = [{ label: "Participation (4)", value: "participation" as const }, { label: "Activity / skills (20)", value: "practical" as const }, { label: "Activity / skills (16)", value: "project" as const }, { label: "Internal / trimester exam (10)", value: "internalExam" as const }, { label: "External exam (50)", value: "external" as const }];
+function splitActivityOptions(subjectName: string) {
+  const name = subjectName.toLowerCase();
+  const activity20 = /nepali|english/.test(name)
+    ? "Listening & speaking (20)"
+    : /mathematics/.test(name)
+      ? "Problem-solving & application (20)"
+      : "Practical investigation (20)";
+  const activity16 = /nepali|english/.test(name)
+    ? "Reading & writing (16)"
+    : /mathematics/.test(name)
+      ? "Presentation & record keeping (16)"
+      : "Project / report (16)";
+  return [
+    { label: "Participation (4)", value: "participation" as const },
+    { label: activity20, value: "practical" as const },
+    { label: activity16, value: "project" as const },
+    { label: "Internal / terminal exam (10)", value: "internalExam" as const },
+    { label: "External exam (50)", value: "external" as const },
+  ];
+}
 const COMPONENT_OPTIONS_6_8_COMBINED = [{ label: "Participation (4)", value: "participation" as const }, { label: "Project / practical work (36)", value: "projectPractical" as const }, { label: "Internal / trimester exam (10)", value: "internalExam" as const }, { label: "External exam (50)", value: "external" as const }];
 const COMPONENT_OPTIONS_9_10 = [{ label: "Participation (3)", value: "participation" as const }, { label: "Project / practical work (16)", value: "project" as const }, { label: "Internal / trimester exam (6)", value: "internalExam" as const }, { label: "External / final exam (75)", value: "final" as const }];
 
@@ -29,7 +48,12 @@ export default function SubjectMarksScreen() {
   const subjects = useMemo(() => state.examSubjects.filter((subject) => subject.classNumber === classNumber).sort((left, right) => left.name.localeCompare(right.name)), [classNumber, state.examSubjects]);
   const subject = subjects.find((item) => item.id === subjectId) ?? subjects[0];
   const usesSplitComponents = Boolean(subject && usesSplitInternalEvaluation(subject.name));
-  const components6to8 = usesSplitComponents ? COMPONENT_OPTIONS_6_8_SPLIT : COMPONENT_OPTIONS_6_8_COMBINED;
+  const components6to8 = usesSplitComponents && subject ? splitActivityOptions(subject.name) : COMPONENT_OPTIONS_6_8_COMBINED;
+  const splitActivityDescription = subject
+    ? /nepali|english/i.test(subject.name) ? "Listening & speaking 20 + reading & writing 16"
+      : /mathematics/i.test(subject.name) ? "Problem-solving & application 20 + presentation & record keeping 16"
+        : "Practical investigation 20 + project / report 16"
+    : "Practical / project activities 20 + 16";
   const students = useMemo(() => state.students.filter((student) => student.isActive !== false && student.classNumber === classNumber).sort((left, right) => left.fullName.localeCompare(right.fullName)), [classNumber, state.students]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
 
@@ -111,7 +135,7 @@ export default function SubjectMarksScreen() {
               <PillSelector items={CLASS_OPTIONS} label="Class" onChange={setClassNumber} value={classNumber} />
               <PillSelector items={TERM_OPTIONS} label="Examination" onChange={setTerm} value={term} />
               {classNumber >= 6 ? <>
-                <View style={styles.internalNotice}><MaterialIcons color="#1D4ED8" name="info-outline" size={18} /><Text style={styles.internalNoticeText}>{classNumber <= 8 ? usesSplitComponents ? "Internal 50: participation 4 + subject skills / practical 20 + subject activity / project 16 + terminal exam 10. External 50." : "Internal 50: participation 4 + combined project / practical work 36 + terminal exam 10. External 50." : "Internal 25: participation 3 + project / practical work 16 + terminal exam 6. External / final 75."}</Text></View>
+                <View style={styles.internalNotice}><MaterialIcons color="#1D4ED8" name="info-outline" size={18} /><Text style={styles.internalNoticeText}>{classNumber <= 8 ? usesSplitComponents ? `Internal 50: participation 4 + ${splitActivityDescription} + terminal exam 10. External 50.` : "Internal 50: participation 4 + combined project / practical work 36 + terminal exam 10. External 50." : "Internal 25: participation 3 + project / practical work 16 + terminal exam 6. External / final 75."}</Text></View>
                 <PillSelector items={classNumber <= 8 ? components6to8 : COMPONENT_OPTIONS_9_10} label="Marks component" onChange={setComponent} value={component} />
               </> : <View style={styles.internalNotice}><Text style={styles.internalNoticeText}>Classes 1–5: enter external marks out of 50. The external-only result is available.</Text></View>}
               {subjects.length ? <PillSelector items={subjects.map((item) => ({ label: item.name.split("(")[0].trim(), value: item.id }))} label="Subject" onChange={setSubjectId} value={subject?.id ?? ""} /> : null}
