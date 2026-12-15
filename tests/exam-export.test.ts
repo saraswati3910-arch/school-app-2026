@@ -25,13 +25,13 @@ describe("student ledger Excel export", () => {
         { id: "math", classNumber: 5, name: "Mathematics", fullMarks: 75, passMarks: 26, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" },
       ],
       marks: { math: 40 },
-      result: { obtainedMarks: 60, fullMarks: 75, percentage: 80, grade: "A", gpa: 3.6, passed: true, enteredSubjects: 1 },
+      result: { obtainedMarks: 40, fullMarks: 50, percentage: 80, grade: "A", gpa: 3.6, passed: true, enteredSubjects: 1 },
     });
     const workbook = XLSX.read(base64, { type: "base64" });
     const rows = XLSX.utils.sheet_to_json<string[]>(workbook.Sheets["Student Ledger"], { header: 1 });
 
     expect(workbook.SheetNames).toEqual(["Student Ledger"]);
-    expect(rows).toContainEqual(["Mathematics", 75, 26, 60, "A", 3.6, "Pass"]);
+    expect(rows).toContainEqual(["Mathematics", 50, 17.33, 40, "A", 3.6, "Pass"]);
     expect(rows).toContainEqual(["Percentage", "80%"]);
     expect(rows).toContainEqual(["GPA", "3.60"]);
     expect(rows).toContainEqual(["Result", "Pass"]);
@@ -61,9 +61,9 @@ describe("class-wise marks ledger Excel export", () => {
     const rows = XLSX.utils.sheet_to_json<string[]>(workbook.Sheets["Class 5"], { header: 1 });
 
     expect(workbook.SheetNames).toEqual(["Class 5"]);
-    expect(rows[7]).toEqual(["S.N.", "Student name", "Guardian name", "Mathematics / 75", "Science / 50", "Total", "Percentage", "Grade", "GPA", "Result"]);
-    expect(rows).toContainEqual([1, "Asha Rai", "Guardian A", 60, 40, "100/125", "80%", "A", "3.60", "Pass"]);
-    expect(rows).toContainEqual([2, "Bikash Limbu", "Guardian B", "—", "—", "0/125", "Not calculated", "—", "Not calculated", "Incomplete"]);
+    expect(rows[7]).toEqual(["S.N.", "Student name", "Guardian name", "Mathematics / 50", "Science / 50", "Total", "Percentage", "Grade", "GPA", "Result"]);
+    expect(rows).toContainEqual([1, "Asha Rai", "Guardian A", 40, 40, "80/100", "80%", "A", "3.60", "Pass"]);
+    expect(rows).toContainEqual([2, "Bikash Limbu", "Guardian B", "—", "—", "0/100", "Not calculated", "—", "Not calculated", "Incomplete"]);
   });
 
   it("embeds the school logo and formatted worksheet styles", () => {
@@ -85,8 +85,8 @@ describe("class-wise marks ledger Excel export", () => {
 });
 
 
-describe("provisional class marksheet result", () => {
-  it("does not label an external-only Class 9 result as a final pass", () => {
+describe("direct Class 9 marksheet result", () => {
+  it("uses the /75 final mark as the complete result without internal marks", () => {
     const subject = { id: "science", classNumber: 9 as const, name: "Science", fullMarks: 100, passMarks: 35, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
     const record = { id: "r-9", studentId: "s-9", classNumber: 9 as const, term: "First Term" as const, marks: {}, finalMarks: { science: 65 }, updatedAt: "2026-01-01T00:00:00.000Z" };
     const result = calculateWeightedExamResult([subject], 9, record);
@@ -98,7 +98,8 @@ describe("provisional class marksheet result", () => {
     });
     const workbook = XLSX.read(base64, { type: "base64" });
     const rows = XLSX.utils.sheet_to_json<string[]>(workbook.Sheets["Class 9"], { header: 1 });
-    expect(result.provisional).toBe(true);
-    expect(rows.some((row) => row.includes("Provisional - internal pending"))).toBe(true);
+    expect(result).toMatchObject({ obtainedMarks: 65, fullMarks: 75, percentage: 86.67, grade: "A", gpa: 3.6, passed: true, enteredSubjects: 1 });
+    expect(rows[7]).toContain("Science / 75");
+    expect(rows).toContainEqual([1, "Asha Rai", "Guardian", 65, "65/75", "86.67%", "A", "3.60", "Pass"]);
   });
 });

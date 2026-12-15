@@ -5,7 +5,7 @@ import { Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native
 
 import { AppButton, EmptyState, Field, PillSelector, schoolStyles } from "@/components/school-ui";
 import { exportStudentInternalEvaluationPdf, exportStudentLedgerExcel, exportStudentReportCardPdf } from "@/lib/exam-export";
-import { EXAM_TERMS, calculateExamResult, calculateWeightedExamResult, calculateSubjectGrade, getExamRecord, getWeightedSubjectMark, type ExamTerm } from "@/lib/school-data";
+import { EXAM_TERMS, calculateExamResult, calculateWeightedExamResult, calculateSubjectGrade, getDirectExamSubject, getExamRecord, getWeightedSubjectMark, type ExamTerm } from "@/lib/school-data";
 import { buildTermComparison } from "@/lib/exam-export-builders";
 import { useSchoolData } from "@/lib/school-store";
 
@@ -26,12 +26,16 @@ export default function StudentLedgerScreen() {
   const [draftMarks, setDraftMarks] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    setDraftMarks(Object.fromEntries(subjects.map((subject) => [subject.id, existing?.marks[subject.id] === undefined ? "" : String(existing.marks[subject.id])] )));
-  }, [existing?.marks, subjects, term]);
+    setDraftMarks(Object.fromEntries(subjects.map((subject) => {
+      const saved = getWeightedSubjectMark(subject, student?.classNumber ?? subject.classNumber, existing);
+      return [subject.id, saved === undefined ? "" : String(saved)];
+    })));
+  }, [existing, student?.classNumber, subjects, term]);
 
   const numericMarks = useMemo(() => Object.fromEntries(Object.entries(draftMarks).filter(([, value]) => value.trim() !== "" && Number.isFinite(Number(value))).map(([id, value]) => [id, Number(value)])), [draftMarks]);
+  const directRecord = { ...(existing ?? { marks: {} }), marks: numericMarks, externalMarks: {}, finalMarks: {} };
   const comparison = student ? buildTermComparison(subjects, student.classNumber, state.examRecords.filter((record) => record.studentId === student.id)) : undefined;
-  const result = student ? calculateWeightedExamResult(subjects, student.classNumber, existing ?? { marks: numericMarks }) : calculateExamResult(subjects, numericMarks);
+  const result = student ? calculateWeightedExamResult(subjects, student.classNumber, directRecord) : calculateExamResult(subjects, numericMarks);
   const save = () => {
     if (!access.canManageSchool) {
       Alert.alert("Marks are read-only", "Only the school administrator can enter or update examination marks.");
@@ -42,8 +46,9 @@ export default function StudentLedgerScreen() {
       const entry = draftMarks[subject.id]?.trim();
       if (!entry) continue;
       const mark = Number(entry);
-      if (!Number.isFinite(mark) || mark < 0 || mark > subject.fullMarks) {
-        Alert.alert("Check marks", `${subject.name} must be between 0 and ${subject.fullMarks}.`);
+      const maximum = getDirectExamSubject(subject, student.classNumber).fullMarks;
+      if (!Number.isFinite(mark) || mark < 0 || mark > maximum) {
+        Alert.alert("Check marks", `${subject.name} must be between 0 and ${maximum}.`);
         return;
       }
     }
@@ -61,7 +66,7 @@ export default function StudentLedgerScreen() {
         subjects,
         marks: numericMarks,
         result,
-        record: existing,
+        record: directRecord,
         schoolMetadata: schoolIdentity,
       });
     } catch (error) {
@@ -88,7 +93,7 @@ export default function StudentLedgerScreen() {
         marks: numericMarks,
         result,
         assessmentRecords,
-        record: existing,
+        record: directRecord,
         schoolMetadata: schoolIdentity,
       });
     } catch (error) {
@@ -118,22 +123,23 @@ export default function StudentLedgerScreen() {
             <PillSelector items={TERM_OPTIONS} label="Examination" onChange={setTerm} value={term} />
             <View style={styles.ruleCard}>
               <Text style={styles.ruleTitle}>CDC assessment pathway</Text>
-              <Text style={styles.ruleText}>{student.classNumber <= 5 ? "Classes 1–3 and 4–5: achievement-level continuous assessment (1–4). GPA is not included in this report." : student.classNumber <= 8 ? "Classes 6–8: 50% internal + 50% external where external marks are entered. Missing components remain pending." : "Classes 9–10: 25% internal + 75% final exam. Internal marks remain pending when not available."}</Text>
+              <Text style={styles.ruleText}>{student.classNumber <= 8 ? "Classes 1–8: direct exam marks out of 50. Internal evaluation is not added to the result." : "Classes 9–10: direct exam marks out of 75. Internal evaluation is not added to the result."}</Text>
             </View>
-            {comparison && student.classNumber >= 6 ? <View style={[schoolStyles.card, styles.comparisonCard]}><Text style={styles.resultTitle}>Term comparison / yearly consolidated GPA</Text><View style={styles.comparisonRow}><ResultStat label="First" value={comparison.first.gpa === null ? "Pending" : comparison.first.gpa.toFixed(2)} /><ResultStat label="Second" value={comparison.second.gpa === null ? "Pending" : comparison.second.gpa.toFixed(2)} /><ResultStat label="Yearly" value={comparison.yearly.gpa === null ? "Pending" : comparison.yearly.gpa.toFixed(2)} /></View><Text style={styles.comparisonHint}>Missing internal or external/final components remain pending; no values are invented.</Text></View> : null}
+            {comparison && student.classNumber >= 6 ? <View style={[schoolStyles.card, styles.comparisonCard]}><Text style={styles.resultTitle}>Term comparison / yearly consolidated GPA</Text><View style={styles.comparisonRow}><ResultStat label="First" value={comparison.first.gpa === null ? "Pending" : comparison.first.gpa.toFixed(2)} /><ResultStat label="Second" value={comparison.second.gpa === null ? "Pending" : comparison.second.gpa.toFixed(2)} /><ResultStat label="Yearly" value={comparison.yearly.gpa === null ? "Pending" : comparison.yearly.gpa.toFixed(2)} /></View><Text style={styles.comparisonHint}>First Term, Second Term and Yearly comparison use direct exam marks only; internal evaluation is not added.</Text></View> : null}
             <View style={[schoolStyles.card, styles.resultCard]}>
               <Text style={styles.resultTitle}>Automatic result</Text>
               <View style={styles.resultStats}><ResultStat label="Total" value={result.enteredSubjects ? `${result.obtainedMarks}/${result.fullMarks}` : "—"} /><ResultStat label="Percent" value={result.percentage === null ? "—" : `${result.percentage}%`} /><ResultStat label="Grade" value={result.grade} /><ResultStat label="GPA" value={result.gpa === null ? "—" : result.gpa.toFixed(2)} /></View>
-              <Text style={[styles.resultStatus, result.provisional ? styles.resultPending : result.enteredSubjects === subjects.length && result.passed ? styles.resultPass : styles.resultPending]}>{result.provisional ? "Provisional result — internal evaluation pending" : result.enteredSubjects === subjects.length ? (result.passed ? "Pass" : "Check failed subjects") : `${result.enteredSubjects}/${subjects.length} subjects entered`}</Text>
+              <Text style={[styles.resultStatus, result.enteredSubjects === subjects.length && result.passed ? styles.resultPass : styles.resultPending]}>{result.enteredSubjects === subjects.length ? (result.passed ? "Pass" : "Check failed subjects") : `${result.enteredSubjects}/${subjects.length} subjects entered`}</Text>
             </View>
             <Text style={styles.entryTitle}>Enter obtained marks</Text>
-            <Text style={styles.entryHint}>{access.canManageSchool ? `The full marks and pass marks are set from the Class ${student.classNumber} subject configuration.` : "Read-only access: view results or download reports; the administrator manages marks."}</Text>
+            <Text style={styles.entryHint}>{access.canManageSchool ? `Enter marks out of ${student.classNumber <= 8 ? 50 : 75} for each subject. The saved subject pass threshold is scaled to this total.` : "Read-only access: view results or download reports; the administrator manages marks."}</Text>
           </View>
         }
         renderItem={({ item }) => {
-          const obtainedMark = getWeightedSubjectMark(item, student.classNumber, existing ?? { marks: numericMarks });
-          const subjectResult = calculateSubjectGrade(item, obtainedMark);
-          return <View style={[schoolStyles.card, styles.markRow]}><View style={styles.markCopy}><Text style={schoolStyles.itemTitle}>{item.name}</Text><Text style={schoolStyles.itemSubtitle}>Full {item.fullMarks} · Pass {item.passMarks} · Obtained {obtainedMark === undefined ? "—" : obtainedMark}</Text>{subjectResult.gradePoint !== null ? <Text style={styles.subjectGrade}>Grade {subjectResult.grade} · GP {subjectResult.gradePoint.toFixed(1)}</Text> : null}</View><View style={styles.markInput}><Field editable={access.canManageSchool} keyboardType="decimal-pad" label="Obtained" onChangeText={(value) => setDraftMarks((previous) => ({ ...previous, [item.id]: value }))} placeholder="—" value={draftMarks[item.id] ?? ""} /></View></View>;
+          const directSubject = getDirectExamSubject(item, student.classNumber);
+          const obtainedMark = numericMarks[item.id] ?? getWeightedSubjectMark(item, student.classNumber, directRecord);
+          const subjectResult = calculateSubjectGrade(directSubject, obtainedMark);
+          return <View style={[schoolStyles.card, styles.markRow]}><View style={styles.markCopy}><Text style={schoolStyles.itemTitle}>{item.name}</Text><Text style={schoolStyles.itemSubtitle}>Full {directSubject.fullMarks} · Pass {directSubject.passMarks} · Obtained {obtainedMark === undefined ? "—" : obtainedMark}</Text>{subjectResult.gradePoint !== null ? <Text style={styles.subjectGrade}>Grade {subjectResult.grade} · GP {subjectResult.gradePoint.toFixed(1)}</Text> : null}</View><View style={styles.markInput}><Field editable={access.canManageSchool} keyboardType="decimal-pad" label="Obtained" onChangeText={(value) => setDraftMarks((previous) => ({ ...previous, [item.id]: value }))} placeholder={`0–${directSubject.fullMarks}`} value={draftMarks[item.id] ?? ""} /></View></View>;
         }}
         ListFooterComponent={subjects.length ? <View style={styles.footer}>{access.canManageSchool ? <AppButton icon="save" label={`Save ${term} marks`} onPress={save} /> : null}<AppButton icon="picture-as-pdf" label="Print Marksheet / GPA Sheet" onPress={() => void downloadPdf()} variant="secondary" />{student.classNumber >= 6 ? <AppButton icon="assessment" label="Print Internal Evaluation Average Sheet" onPress={() => void downloadInternalPdf()} variant="outline" /> : null}<AppButton icon="download" label="Download ledger Excel" onPress={() => void downloadExcel()} variant="success" /></View> : null}
         showsVerticalScrollIndicator={false}

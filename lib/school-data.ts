@@ -450,34 +450,42 @@ export function calculateInternalTotal(record: WeightedExamComponents, subjectId
   return undefined;
 }
 
+/** Direct exam scoring uses 50 marks for Classes 1–8 and 75 marks for Classes 9–10. */
+export function getDirectExamMaximum(classNumber: SchoolClass) {
+  return classNumber <= 8 ? 50 : 75;
+}
+
+/** Adapt the configured subject pass threshold to the direct exam maximum. */
+export function getDirectExamSubject(subject: ExamSubject, classNumber: SchoolClass): ExamSubject {
+  const fullMarks = getDirectExamMaximum(classNumber);
+  const passMarks = subject.fullMarks > 0
+    ? Math.round((subject.passMarks / subject.fullMarks) * fullMarks * 100) / 100
+    : 0;
+  return { ...subject, fullMarks, passMarks };
+}
+
 export function getWeightedSubjectMark(subject: ExamSubject, classNumber: SchoolClass, record?: WeightedExamComponents) {
   if (!record) return undefined;
-  const internalMax = classNumber <= 8 ? 50 : 25;
-  const externalMax = classNumber <= 8 ? 50 : 75;
-  const internal = calculateInternalTotal(record, subject.id, classNumber);
-  const external = classNumber <= 8 ? (record.externalMarks?.[subject.id] ?? record.marks[subject.id]) : record.finalMarks?.[subject.id];
-  if (classNumber <= 5) {
-    const externalOnly = record.externalMarks?.[subject.id] ?? record.marks[subject.id];
-    return Number.isFinite(externalOnly) ? Math.round((Math.max(0, Math.min(50, externalOnly!)) / 50) * subject.fullMarks * 100) / 100 : undefined;
-  }
-  const hasInternal = Number.isFinite(internal);
-  const hasExternal = Number.isFinite(external);
-  if (hasInternal && hasExternal) return Math.round((Math.max(0, Math.min(internalMax, internal!)) + Math.max(0, Math.min(externalMax, external!))) * 100) / 100;
-  if (hasExternal) return Math.round((Math.max(0, Math.min(externalMax, external!)) / externalMax) * subject.fullMarks * 100) / 100;
-  if (hasInternal) return Math.round((Math.max(0, Math.min(internalMax, internal!)) / internalMax) * subject.fullMarks * 100) / 100;
-  return undefined;
+  // Prefer marks entered directly in the student ledger, then the subject-wise
+  // external/final field used by the class-wide marks-entry screen.
+  const directMark = classNumber <= 8
+    ? (record.marks[subject.id] ?? record.externalMarks?.[subject.id])
+    : (record.marks[subject.id] ?? record.finalMarks?.[subject.id]);
+  if (!Number.isFinite(directMark)) return undefined;
+  return Math.round(Math.max(0, Math.min(getDirectExamMaximum(classNumber), directMark as number)) * 100) / 100;
 }
 
 export function calculateWeightedExamResult(subjects: ExamSubject[], classNumber: SchoolClass, record?: WeightedExamComponents): ExamResult {
-  const marks = Object.fromEntries(subjects.map((subject) => [subject.id, getWeightedSubjectMark(subject, classNumber, record)]).filter(([, mark]) => Number.isFinite(mark)).map(([id, mark]) => [id, mark as number]));
-  const result = calculateExamResult(subjects, marks);
-  if (classNumber <= 5 || !record || result.enteredSubjects === 0) return result;
-  const provisional = subjects.some((subject) => {
-    const internal = calculateInternalTotal(record, subject.id, classNumber);
-    const external = classNumber <= 8 ? (record.externalMarks?.[subject.id] ?? record.marks[subject.id]) : record.finalMarks?.[subject.id];
-    return (Number.isFinite(internal) || Number.isFinite(external)) && !(Number.isFinite(internal) && Number.isFinite(external));
-  });
-  return { ...result, provisional };
+  const directSubjects = subjects.map((subject) => getDirectExamSubject(subject, classNumber));
+  const marks = Object.fromEntries(
+    subjects
+      .map((subject) => [subject.id, getWeightedSubjectMark(subject, classNumber, record)] as const)
+      .filter(([, mark]) => Number.isFinite(mark))
+      .map(([id, mark]) => [id, mark as number]),
+  );
+  // Internal evaluation fields are intentionally not added to First/Second Term
+  // results. The direct mark alone is the full exam score for that class.
+  return calculateExamResult(directSubjects, marks);
 }
 
 export function calculateExamResult(subjects: ExamSubject[], marks: Record<string, number>): ExamResult {

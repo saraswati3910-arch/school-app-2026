@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { calculateExamResult, calculateInternalTotal, calculateSubjectGrade, calculateWeightedExamResult, getExamComponentMax, usesSplitInternalEvaluation, type ExamSubject } from "../lib/school-data";
+import { calculateExamResult, calculateInternalTotal, calculateSubjectGrade, calculateWeightedExamResult, getDirectExamSubject, getExamComponentMax, getWeightedSubjectMark, usesSplitInternalEvaluation, type ExamSubject } from "../lib/school-data";
 import { buildTermComparison } from "../lib/exam-export-builders";
 
 const subjects: ExamSubject[] = [
@@ -42,30 +42,28 @@ describe("term exam result calculations", () => {
 });
 
 
-describe("CDC internal and external exam results", () => {
+describe("direct exam results without internal evaluation", () => {
   const subject = { ...subjects[0], classNumber: 6 as const, fullMarks: 100, passMarks: 35 };
-  it("adds all four Classes 6–8 internal components to external marks", () => {
-    const record = { marks: {}, participationMarks: { nepali: 4 }, practicalMarks: { nepali: 18 }, projectMarks: { nepali: 15 }, internalExamMarks: { nepali: 9 }, externalMarks: { nepali: 42 } };
-    expect(calculateInternalTotal(record, "nepali", 6)).toBe(46);
-    expect(calculateWeightedExamResult([subject], 6, record)).toMatchObject({ obtainedMarks: 88, fullMarks: 100, percentage: 88, provisional: false, enteredSubjects: 1 });
+  it("uses a direct /50 score for Classes 1–8 and ignores existing internal marks", () => {
+    const record = { marks: {}, participationMarks: { nepali: 4 }, practicalMarks: { nepali: 18 }, projectMarks: { nepali: 15 }, internalExamMarks: { nepali: 9 }, externalMarks: { nepali: 40 } };
+    expect(getDirectExamSubject(subject, 6)).toMatchObject({ fullMarks: 50, passMarks: 17.5 });
+    expect(getWeightedSubjectMark(subject, 6, record)).toBe(40);
+    expect(calculateWeightedExamResult([subject], 6, record)).toMatchObject({ obtainedMarks: 40, fullMarks: 50, percentage: 80, grade: "A", gpa: 3.6, passed: true, enteredSubjects: 1 });
   });
-  it("calculates a combined 36-mark project/practical internal rubric for other subjects", () => {
-    const record = { marks: {}, participationMarks: { nepali: 4 }, projectPracticalMarks: { nepali: 31 }, internalExamMarks: { nepali: 8 }, externalMarks: { nepali: 40 } };
-    expect(calculateInternalTotal(record, "nepali", 6)).toBe(43);
-    expect(calculateWeightedExamResult([{ ...subject, name: "Social Studies" }], 6, record)).toMatchObject({ obtainedMarks: 83, percentage: 83, provisional: false, enteredSubjects: 1 });
-  });
-  it("calculates an external-only provisional result for Classes 6–8", () => {
-    expect(calculateWeightedExamResult([subject], 6, { marks: {}, externalMarks: { nepali: 40 } })).toMatchObject({ obtainedMarks: 80, percentage: 80, grade: "A", provisional: true, enteredSubjects: 1 });
-  });
-  it("adds the 25-mark internal structure to the 75-mark external result for Classes 9–10", () => {
-    const record = { marks: {}, participationMarks: { nepali: 3 }, projectMarks: { nepali: 14 }, internalExamMarks: { nepali: 5 }, finalMarks: { nepali: 70 } };
+  it("uses a direct /75 score for Classes 9–10 and ignores the 25-mark internal components", () => {
+    const record = { marks: {}, participationMarks: { nepali: 3 }, projectMarks: { nepali: 14 }, internalExamMarks: { nepali: 5 }, finalMarks: { nepali: 60 } };
     expect(calculateInternalTotal(record, "nepali", 9)).toBe(22);
-    expect(calculateWeightedExamResult([subject], 9, record)).toMatchObject({ obtainedMarks: 92, fullMarks: 100, percentage: 92, provisional: false, enteredSubjects: 1 });
+    expect(getDirectExamSubject(subject, 9)).toMatchObject({ fullMarks: 75, passMarks: 26.25 });
+    expect(calculateWeightedExamResult([subject], 9, record)).toMatchObject({ obtainedMarks: 60, fullMarks: 75, percentage: 80, grade: "A", gpa: 3.6, passed: true, enteredSubjects: 1 });
   });
-  it("calculates an external-only provisional result for Classes 9–10", () => {
-    expect(calculateWeightedExamResult([subject], 9, { marks: {}, finalMarks: { nepali: 60 } })).toMatchObject({ obtainedMarks: 80, percentage: 80, provisional: true, enteredSubjects: 1 });
+  it("prefers the direct marks saved on the student ledger", () => {
+    const record = { marks: { nepali: 25 }, externalMarks: { nepali: 45 }, participationMarks: { nepali: 4 }, internalExamMarks: { nepali: 10 } };
+    expect(calculateWeightedExamResult([subject], 6, record)).toMatchObject({ obtainedMarks: 25, fullMarks: 50, percentage: 50, grade: "C+", enteredSubjects: 1 });
   });
-  it("uses subject-specific CDC ceilings for split and combined project/practical rubrics", () => {
+  it("keeps the direct score from the external subject-wise entry screen", () => {
+    expect(calculateWeightedExamResult([subject], 6, { marks: {}, externalMarks: { nepali: 35 } })).toMatchObject({ obtainedMarks: 35, fullMarks: 50, percentage: 70, grade: "B+", enteredSubjects: 1 });
+  });
+  it("retains the subject-specific component limits for the optional internal record sheet", () => {
     expect(usesSplitInternalEvaluation("Nepali (नेपाली)")).toBe(true);
     expect(usesSplitInternalEvaluation("Science and Technology (विज्ञान तथा प्रविधि)")).toBe(true);
     expect(usesSplitInternalEvaluation("Social Studies and Human Values")).toBe(false);

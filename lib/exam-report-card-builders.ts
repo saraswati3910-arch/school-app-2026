@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 import type { StudentLedgerExport } from "@/lib/exam-export-builders";
-import { calculateInternalTotal, calculateSubjectGrade, calculateWeightedExamResult, getWeightedSubjectMark, usesSplitInternalEvaluation } from "./school-data";
+import { calculateInternalTotal, calculateSubjectGrade, calculateWeightedExamResult, getDirectExamSubject, getWeightedSubjectMark, usesSplitInternalEvaluation } from "./school-data";
 import { SCHOOL_LOGO_JPEG_BASE64 } from "./school-logo-base64";
 
 function printable(value: string) {
@@ -56,7 +56,8 @@ export async function buildStudentReportCardPdfBase64(report: StudentLedgerExpor
   const logo = await embedSchoolLogo(document, report.schoolMetadata?.logoUrl);
   const principalSignature = await embedSignature(document, report.schoolMetadata?.principalSignatureUrl);
   const classTeacherSignature = await embedSignature(document, report.schoolMetadata?.classTeacherSignatureUrl);
-  const achievementPathway = report.student.classNumber >= 1 && report.student.classNumber <= 5 && !Object.keys(report.record?.marks ?? {}).length && !Object.keys(report.record?.externalMarks ?? {}).length;
+  const hasDirectMarks = Object.keys(report.marks ?? {}).length > 0 || Object.keys(report.record?.marks ?? {}).length > 0 || Object.keys(report.record?.externalMarks ?? {}).length > 0;
+  const achievementPathway = report.student.classNumber >= 1 && report.student.classNumber <= 5 && !hasDirectMarks;
   const metadata = report.schoolMetadata;
   const pageWidth = 595;
   const pageHeight = 842;
@@ -138,10 +139,11 @@ export async function buildStudentReportCardPdfBase64(report: StudentLedgerExpor
       if (cursor < 116) nextPage();
       const obtained = getWeightedSubjectMark(subject, report.student.classNumber, report.record ?? { marks: report.marks });
       const entered = Number.isFinite(obtained);
-      const subjectResult = calculateSubjectGrade(subject, obtained);
+      const directSubject = getDirectExamSubject(subject, report.student.classNumber);
+      const subjectResult = calculateSubjectGrade(directSubject, obtained);
       text(`${index + 1}. ${subject.name}`, margin + 8, cursor - 2, 9);
-      text(String(subject.fullMarks), 306, cursor - 2, 9);
-      text(String(subject.passMarks), 346, cursor - 2, 9);
+      text(String(directSubject.fullMarks), 306, cursor - 2, 9);
+      text(String(directSubject.passMarks), 346, cursor - 2, 9);
       text(entered ? String(obtained) : "—", 386, cursor - 2, 9, entered);
       text(subjectResult.grade, 430, cursor - 2, 9, entered);
       text(subjectResult.gradePoint === null ? "—" : subjectResult.gradePoint.toFixed(1), 474, cursor - 2, 9, entered);
@@ -165,9 +167,9 @@ export async function buildStudentReportCardPdfBase64(report: StudentLedgerExpor
     text(`Percentage: ${report.result.percentage === null ? "—" : `${report.result.percentage}%`}`, 205, cursor - 34, 10, true);
     text(`Grade: ${report.result.grade}`, 365, cursor - 34, 10, true);
     text(`GPA: ${report.result.gpa === null ? "—" : report.result.gpa.toFixed(2)}`, 460, cursor - 34, 10, true);
-    const status = report.result.provisional ? "PROVISIONAL · INTERNAL EVALUATION PENDING" : report.result.enteredSubjects === report.subjects.length ? (report.result.passed ? "PASS" : "REVIEW REQUIRED") : "INCOMPLETE · SUBJECT MARKS PENDING";
+    const status = report.result.enteredSubjects === report.subjects.length ? (report.result.passed ? "PASS" : "REVIEW REQUIRED") : "INCOMPLETE · SUBJECT MARKS PENDING";
     text(`Result: ${status}`, margin + 10, cursor - 55, 8, true, status === "PASS" ? [0.08, 0.5, 0.24] : [0.71, 0.33, 0.04]);
-    text(report.student.classNumber <= 5 ? "External-only report: marks entered out of 50 and converted to a percentage." : report.student.classNumber <= 8 ? "Total = internal 50 + external 50. External-only output is provisional." : "Total = internal 25 + external/final 75. External-only output is provisional.", margin + 10, cursor - 70, 7, false, [0.29, 0.40, 0.51]);
+    text(report.student.classNumber <= 8 ? "Direct exam total: obtained marks out of 50 per subject; internal evaluation not added." : "Direct exam total: obtained marks out of 75 per subject; internal evaluation not added.", margin + 10, cursor - 70, 7, false, [0.29, 0.40, 0.51]);
     text(`Principal: ${metadata?.principalName ?? ""} · Class teacher: ${metadata?.classTeacherName ?? ""}`, margin + 10, cursor - 83, 7, false, [0.29, 0.40, 0.51]);
   }
   cursor -= 112;

@@ -936,6 +936,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
           (record) => record.studentId === studentId && record.term === term,
         );
         const nextRecord: ExamRecord = {
+          ...(existing ?? {}),
           id: existing?.id ?? makeId("exam-record"),
           studentId,
           classNumber,
@@ -970,7 +971,11 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
             const field = component === "internal" ? "internalMarks" : component === "participation" ? "participationMarks" : component === "project" ? "projectMarks" : component === "practical" ? "practicalMarks" : component === "projectPractical" ? "projectPracticalMarks" : component === "internalExam" ? "internalExamMarks" : component === "final" ? "finalMarks" : "externalMarks";
             const nextComponent = { ...(record[field] ?? {}) };
             if (mark === null) delete nextComponent[subjectId]; else nextComponent[subjectId] = mark;
-            const nextRecord = { ...record, [field]: nextComponent, ...(component === "external" ? { marks: { ...record.marks, ...(mark === null ? {} : { [subjectId]: mark }) } } : {}), updatedAt: timestamp };
+            const nextMarks = { ...record.marks };
+            if (component === "external" || component === "final") {
+              if (mark === null) delete nextMarks[subjectId]; else nextMarks[subjectId] = mark;
+            }
+            const nextRecord = { ...record, [field]: nextComponent, ...(component === "external" || component === "final" ? { marks: nextMarks } : {}), updatedAt: timestamp };
             if (["participation", "project", "practical", "projectPractical", "internalExam"].includes(component)) {
               const combined = nextRecord.projectPracticalMarks?.[subjectId];
               const activityParts = classNumber <= 8 && Number.isFinite(combined)
@@ -992,7 +997,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
               studentId,
               classNumber,
               term,
-              marks: component === "external" ? { [subjectId]: mark } : {},
+              marks: component === "external" || component === "final" ? { [subjectId]: mark } : {},
               [component === "internal" ? "internalMarks" : component === "participation" ? "participationMarks" : component === "project" ? "projectMarks" : component === "practical" ? "practicalMarks" : component === "projectPractical" ? "projectPracticalMarks" : component === "internalExam" ? "internalExamMarks" : component === "final" ? "finalMarks" : "externalMarks"]: { [subjectId]: mark },
               updatedAt: timestamp,
             });

@@ -15,8 +15,8 @@ describe("student report card PDF", () => {
       subjects: [
         { id: "math", classNumber: 5, name: "Mathematics", fullMarks: 100, passMarks: 35, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" },
       ],
-      marks: { math: 82 },
-      result: { obtainedMarks: 82, fullMarks: 100, percentage: 82, grade: "A", gpa: 3.6, passed: true, enteredSubjects: 1 },
+      marks: { math: 41 },
+      result: { obtainedMarks: 41, fullMarks: 50, percentage: 82, grade: "A", gpa: 3.6, passed: true, enteredSubjects: 1 },
     });
     const document = await PDFDocument.load(Buffer.from(base64, "base64"));
 

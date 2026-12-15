@@ -1,6 +1,6 @@
 import * as XLSX from "xlsx";
 
-import { calculateExamResult, calculateSubjectGrade, calculateWeightedExamResult, getWeightedSubjectMark, type AssessmentRating, type ExamRecord, type ExamResult, type ExamSubject, type ExamTerm, type Student } from "./school-data";
+import { calculateExamResult, calculateSubjectGrade, calculateWeightedExamResult, getDirectExamSubject, getWeightedSubjectMark, type AssessmentRating, type ExamRecord, type ExamResult, type ExamSubject, type ExamTerm, type Student } from "./school-data";
 
 export type StudentLedgerExport = {
   schoolName: string;
@@ -53,13 +53,13 @@ export function buildStudentLedgerExcelBase64(report: StudentLedgerExport) {
     [],
     ["Subject", "Full marks", "Pass marks", "Obtained marks", "Grade", "Grade point", "Status"],
     ...report.subjects.map((subject) => {
-      const entered = report.marks[subject.id];
+      const directSubject = getDirectExamSubject(subject, report.student.classNumber);
       const obtained = getWeightedSubjectMark(subject, report.student.classNumber, report.record ?? { marks: report.marks });
-      const subjectResult = calculateSubjectGrade(subject, obtained);
+      const subjectResult = calculateSubjectGrade(directSubject, obtained);
       return [
         subject.name,
-        subject.fullMarks,
-        subject.passMarks,
+        directSubject.fullMarks,
+        directSubject.passMarks,
         Number.isFinite(obtained) ? obtained : "Not entered",
         subjectResult.grade,
         subjectResult.gradePoint ?? "—",
@@ -81,7 +81,7 @@ export function buildStudentLedgerExcelBase64(report: StudentLedgerExport) {
 
 export function buildClassLedgerExcelBase64(report: ClassLedgerExport) {
   const workbook = XLSX.utils.book_new();
-  const subjectHeaders = report.subjects.map((subject) => `${subject.name} / ${subject.fullMarks}`);
+  const subjectHeaders = report.subjects.map((subject) => `${subject.name} / ${getDirectExamSubject(subject, report.classNumber).fullMarks}`);
   const rows = [
     [report.schoolName],
     [report.schoolAddress],
@@ -94,14 +94,14 @@ export function buildClassLedgerExcelBase64(report: ClassLedgerExport) {
     ...report.students.map((student, index) => {
       const marks = report.examRecords.find((record) => record.studentId === student.id && record.term === report.term)?.marks ?? {};
       const result = calculateWeightedExamResult(report.subjects, student.classNumber, report.examRecords.find((record) => record.studentId === student.id && record.term === report.term));
-      const totalFullMarks = report.subjects.reduce((total, subject) => total + subject.fullMarks, 0);
+      const totalFullMarks = report.subjects.reduce((total, subject) => total + getDirectExamSubject(subject, report.classNumber).fullMarks, 0);
       return [
         index + 1,
         student.fullName,
         student.guardianName,
         ...report.subjects.map((subject) => {
           const mark = getWeightedSubjectMark(subject, student.classNumber, report.examRecords.find((record) => record.studentId === student.id && record.term === report.term)) ?? marks[subject.id];
-          const subjectResult = calculateSubjectGrade(subject, mark);
+          const subjectResult = calculateSubjectGrade(getDirectExamSubject(subject, student.classNumber), mark);
           return Number.isFinite(mark) ? mark : subjectResult.grade === "—" ? "—" : "Not entered";
         }),
         `${result.obtainedMarks}/${totalFullMarks}`,
@@ -144,8 +144,8 @@ function classResultLabel(result: ExamResult, subjectCount: number) {
 }
 
 export function buildClassLedgerExcelHtml(report: ClassLedgerExport) {
-  const totalFullMarks = report.subjects.reduce((total, subject) => total + subject.fullMarks, 0);
-  const subjectHeaders = report.subjects.map((subject) => `${subject.name} / ${subject.fullMarks}`);
+  const totalFullMarks = report.subjects.reduce((total, subject) => total + getDirectExamSubject(subject, report.classNumber).fullMarks, 0);
+  const subjectHeaders = report.subjects.map((subject) => `${subject.name} / ${getDirectExamSubject(subject, report.classNumber).fullMarks}`);
   const rows = report.students.map((student, index) => {
     const marks = report.examRecords.find((record) => record.studentId === student.id && record.term === report.term)?.marks ?? {};
     const result = calculateWeightedExamResult(report.subjects, student.classNumber, report.examRecords.find((record) => record.studentId === student.id && record.term === report.term));

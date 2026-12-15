@@ -15,6 +15,24 @@ function base64ToBytes(base64: string) {
   return bytes;
 }
 
+function deliverBrowserBlob(blob: Blob, fileName: string, pdfWindow?: Window | null) {
+  const url = URL.createObjectURL(blob);
+  if (pdfWindow && !pdfWindow.closed) {
+    pdfWindow.document.title = fileName;
+    pdfWindow.location.href = url;
+  } else {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    link.target = "_blank";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+  // Mobile browsers need time to consume the PDF/download URL before it is revoked.
+  window.setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
+}
+
 export async function exportStudentLedgerExcel(report: StudentLedgerExport) {
   const { buildStudentLedgerExcelBase64 } = await import("@/lib/exam-export-builders");
   const fileName = `marks-ledger-class-${report.student.classNumber}-${safeFilePart(report.student.fullName)}-${safeFilePart(report.term)}.xlsx`;
@@ -22,15 +40,7 @@ export async function exportStudentLedgerExcel(report: StudentLedgerExport) {
   const mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
   if (Platform.OS === "web") {
-    const blob = new Blob([base64ToBytes(base64)], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fileName;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    deliverBrowserBlob(new Blob([base64ToBytes(base64)], { type: mimeType }), fileName);
     return;
   }
 
@@ -47,15 +57,7 @@ export async function exportClassLedgerExcel(report: ClassLedgerExport) {
   const mimeType = "application/vnd.ms-excel";
 
   if (Platform.OS === "web") {
-    const blob = new Blob([html], { type: `${mimeType};charset=utf-8` });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fileName;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    deliverBrowserBlob(new Blob([html], { type: `${mimeType};charset=utf-8` }), fileName);
     return;
   }
 
@@ -66,21 +68,14 @@ export async function exportClassLedgerExcel(report: ClassLedgerExport) {
 }
 
 export async function exportStudentReportCardPdf(report: StudentLedgerExport) {
+  const pdfWindow = Platform.OS === "web" ? window.open("", "_blank") : null;
   const { buildStudentReportCardPdfBase64 } = await import("@/lib/exam-report-card-builders");
   const fileName = `report-card-class-${report.student.classNumber}-${safeFilePart(report.student.fullName)}-${safeFilePart(report.term)}.pdf`;
   const base64 = await buildStudentReportCardPdfBase64(report);
   const mimeType = "application/pdf";
 
   if (Platform.OS === "web") {
-    const blob = new Blob([base64ToBytes(base64)], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fileName;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    deliverBrowserBlob(new Blob([base64ToBytes(base64)], { type: mimeType }), fileName, pdfWindow);
     return;
   }
 
@@ -93,6 +88,7 @@ export async function exportStudentReportCardPdf(report: StudentLedgerExport) {
 
 export async function exportClassMarksheetsPdf(reports: StudentLedgerExport[]) {
   if (!reports.length) throw new Error("No student marksheets are available for this class.");
+  const pdfWindow = Platform.OS === "web" ? window.open("", "_blank") : null;
   const { PDFDocument } = await import("pdf-lib");
   const merged = await PDFDocument.create();
   const { buildStudentReportCardPdfBase64 } = await import("@/lib/exam-report-card-builders");
@@ -105,7 +101,8 @@ export async function exportClassMarksheetsPdf(reports: StudentLedgerExport[]) {
   const bytes = await merged.save();
   const fileName = `class-${reports[0].student.classNumber}-${safeFilePart(reports[0].term)}-marksheets.pdf`;
   if (Platform.OS === "web") {
-    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = fileName; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url); return;
+    deliverBrowserBlob(new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }), fileName, pdfWindow);
+    return;
   }
   const uri = `${FileSystem.cacheDirectory}${fileName}`;
   const binary = String.fromCharCode(...bytes); const base64 = globalThis.btoa(binary);
@@ -117,15 +114,14 @@ export async function exportClassMarksheetsPdf(reports: StudentLedgerExport[]) {
 
 export async function exportStudentInternalEvaluationPdf(report: StudentLedgerExport) {
   if (report.student.classNumber < 6 || report.student.classNumber > 10) throw new Error("Internal evaluation sheets are available for Classes 6–10.");
+  const pdfWindow = Platform.OS === "web" ? window.open("", "_blank") : null;
   const { buildInternalEvaluationSheetPdfBase64 } = await import("@/lib/exam-report-card-builders");
   const fileName = `internal-evaluation-class-${report.student.classNumber}-${safeFilePart(report.student.fullName)}-${safeFilePart(report.term)}.pdf`;
   const base64 = await buildInternalEvaluationSheetPdfBase64(report);
   const mimeType = "application/pdf";
   if (Platform.OS === "web") {
-    const blob = new Blob([base64ToBytes(base64)], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a"); link.href = url; link.download = fileName;
-    document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url); return;
+    deliverBrowserBlob(new Blob([base64ToBytes(base64)], { type: mimeType }), fileName, pdfWindow);
+    return;
   }
   const uri = `${FileSystem.cacheDirectory}${fileName}`;
   await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
