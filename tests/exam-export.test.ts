@@ -23,7 +23,7 @@ describe("student ledger Excel export", () => {
       subjects: [
         { id: "math", classNumber: 5, name: "Mathematics", fullMarks: 75, passMarks: 26, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" },
       ],
-      marks: { math: 60 },
+      marks: { math: 40 },
       result: { obtainedMarks: 60, fullMarks: 75, percentage: 80, grade: "A", gpa: 3.6, passed: true, enteredSubjects: 1 },
     });
     const workbook = XLSX.read(base64, { type: "base64" });
@@ -53,7 +53,7 @@ describe("class-wise marks ledger Excel export", () => {
         { id: "s-2", fullName: "Bikash Limbu", classNumber: 5, dateOfBirth: "2075-02-01", parentNames: "Parent", guardianName: "Guardian B", guardianPhone: "9800000001", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" },
       ],
       examRecords: [
-        { id: "r-1", studentId: "s-1", classNumber: 5, term: "First Term", marks: { math: 60, science: 40 }, updatedAt: "2026-01-01T00:00:00.000Z" },
+        { id: "r-1", studentId: "s-1", classNumber: 5, term: "First Term", marks: { math: 40, science: 40 }, updatedAt: "2026-01-01T00:00:00.000Z" },
       ],
     });
     const workbook = XLSX.read(base64, { type: "base64" });

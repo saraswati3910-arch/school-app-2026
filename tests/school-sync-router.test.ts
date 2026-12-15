@@ -188,11 +188,11 @@ describe("shared school workspace router", () => {
     dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("attendance_teacher", "teacher-1"));
     dbMocks.getSchoolWorkspaceState.mockResolvedValue({ stateJson: JSON.stringify(marksState), stateUpdatedAt, workspaceId: workspace.id });
     const caller = appRouter.createCaller(authenticatedContext("teacher@gmail.com"));
-    await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 78 } })).resolves.toMatchObject({ state: { examRecords: [{ marks: { "subject-1": 78 } }] } });
-    await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 101 } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 45 } })).resolves.toMatchObject({ state: { examRecords: [{ marks: { "subject-1": 45 } }] } });
+    await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 51 } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
     dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("viewer", "teacher-2"));
-    await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 80 } })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 45 } })).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
   it("authorizes attendance teachers only for their linked Period 1 teacher in the selected weekday override", async () => {
