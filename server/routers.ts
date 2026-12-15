@@ -328,7 +328,7 @@ async function requireWorkspaceAccess(ctx: { req: { header: (name: string) => st
   // Resolve individual username/password accounts directly to their school
   // workspace member. These accounts use school-account:<id>:<version>
   // identities and do not have a Gmail membership row.
-  const schoolAccountMatch = /^school-account:(\\d+):(\\d+)$/.exec(ctx.user.openId);
+  const schoolAccountMatch = /^school-account:(\d+):(\d+)$/.exec(ctx.user.openId);
   if (schoolAccountMatch) {
     const account = await db.getSchoolLoginAccountForSession(
       Number(schoolAccountMatch[1]),
