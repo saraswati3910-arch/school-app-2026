@@ -5,11 +5,35 @@ import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "r
 
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, EmptyState, PillSelector, SectionTitle, schoolStyles } from "@/components/school-ui";
-import { CLASS_NUMBERS, EXAM_TERMS, getDirectExamSubject, getExamComponentMax, getExamRecord, isSchoolClass, type ExamMarksComponent, type ExamTerm, type SchoolClass } from "@/lib/school-data";
+import { CLASS_NUMBERS, EXAM_TERMS, getDirectExamSubject, getExamComponentMax, getExamRecord, isSchoolClass, usesSplitInternalEvaluation, type ExamMarksComponent, type ExamTerm, type SchoolClass } from "@/lib/school-data";
 import { useSchoolData } from "@/lib/school-store";
 
 const CLASS_OPTIONS = CLASS_NUMBERS.map((classNumber) => ({ label: `Class ${classNumber}`, value: classNumber }));
 const TERM_OPTIONS = EXAM_TERMS.map((term) => ({ label: term, value: term }));
+function splitActivityOptions(subjectName: string) {
+  const name = subjectName.toLowerCase();
+  const activity20 = /nepali|english/.test(name) ? "Listening & speaking (20)" : /mathematics/.test(name) ? "Problem-solving & application (20)" : "Practical investigation (20)";
+  const activity16 = /nepali|english/.test(name) ? "Reading & writing (16)" : /mathematics/.test(name) ? "Presentation & record keeping (16)" : "Project / report (16)";
+  return [
+    { label: "Participation (4)", value: "participation" as const },
+    { label: activity20, value: "practical" as const },
+    { label: activity16, value: "project" as const },
+    { label: "Internal / terminal exam (10)", value: "internalExam" as const },
+    { label: "Final exam (50)", value: "external" as const },
+  ];
+}
+const COMPONENT_OPTIONS_6_8_COMBINED = [
+  { label: "Participation (4)", value: "participation" as const },
+  { label: "Project / practical work (36)", value: "projectPractical" as const },
+  { label: "Internal / trimester exam (10)", value: "internalExam" as const },
+  { label: "Final exam (50)", value: "external" as const },
+];
+const COMPONENT_OPTIONS_9_10 = [
+  { label: "Participation (3)", value: "participation" as const },
+  { label: "Project / practical work (16)", value: "project" as const },
+  { label: "Internal / trimester exam (6)", value: "internalExam" as const },
+  { label: "Final exam (75)", value: "final" as const },
+];
 export default function SubjectMarksScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ classNumber?: string; term?: string; subjectId?: string; component?: string }>();
@@ -18,12 +42,25 @@ export default function SubjectMarksScreen() {
   const [classNumber, setClassNumber] = useState<SchoolClass>(isSchoolClass(routeClass) ? routeClass : 1);
   const [term, setTerm] = useState<ExamTerm>(EXAM_TERMS.includes(params.term as ExamTerm) ? params.term as ExamTerm : "First Term");
   const [subjectId, setSubjectId] = useState(params.subjectId ?? "");
-  const initialComponent: ExamMarksComponent = isSchoolClass(routeClass) && routeClass >= 9 ? "final" : "external";
-  const [component, setComponent] = useState<ExamMarksComponent>(initialComponent);
+  const requestedComponent = params.component as ExamMarksComponent;
+  const requestedInternal = ["internal", "participation", "project", "practical", "projectPractical", "internalExam"].includes(requestedComponent);
+  const [component, setComponent] = useState<ExamMarksComponent>(
+    term === "Yearly" && requestedInternal ? requestedComponent : (classNumber >= 9 ? "final" : "external"),
+  );
   const previousClass = useRef(classNumber);
   const subjects = useMemo(() => state.examSubjects.filter((subject) => subject.classNumber === classNumber).sort((left, right) => left.name.localeCompare(right.name)), [classNumber, state.examSubjects]);
   const subject = subjects.find((item) => item.id === subjectId) ?? subjects[0];
   const directSubject = subject ? getDirectExamSubject(subject, classNumber) : undefined;
+  const splitInternal = Boolean(subject && usesSplitInternalEvaluation(subject.name));
+  const yearlyComponents = classNumber <= 5
+    ? [{ label: "Internal marks (50)", value: "internal" as const }, { label: "Final exam (50)", value: "external" as const }]
+    : classNumber <= 8
+      ? (splitInternal && subject ? splitActivityOptions(subject.name) : COMPONENT_OPTIONS_6_8_COMBINED)
+      : COMPONENT_OPTIONS_9_10;
+  const componentOptions = term === "Yearly"
+    ? yearlyComponents
+    : [{ label: `Direct marks (${classNumber <= 8 ? 50 : 75})`, value: (classNumber >= 9 ? "final" : "external") as ExamMarksComponent }];
+  const isInternalEntry = ["internal", "participation", "project", "practical", "projectPractical", "internalExam"].includes(component);
   const students = useMemo(() => state.students.filter((student) => student.isActive !== false && student.classNumber === classNumber).sort((left, right) => left.fullName.localeCompare(right.fullName)), [classNumber, state.students]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
 
@@ -37,6 +74,15 @@ export default function SubjectMarksScreen() {
       previousClass.current = classNumber;
     }
   }, [classNumber]);
+
+  useEffect(() => {
+    if (term !== "Yearly") {
+      const direct = classNumber >= 9 ? "final" : "external";
+      if (component !== direct) setComponent(direct);
+      return;
+    }
+    if (!yearlyComponents.some((option) => option.value === component)) setComponent(classNumber >= 9 ? "final" : "external");
+  }, [classNumber, component, term, yearlyComponents]);
 
   useEffect(() => {
     if (!subject) {
@@ -104,17 +150,27 @@ export default function SubjectMarksScreen() {
               <PillSelector items={TERM_OPTIONS} label="Examination" onChange={setTerm} value={term} />
               <View style={styles.internalNotice}>
                 <MaterialIcons color="#1D4ED8" name="info-outline" size={18} />
-                <Text style={styles.internalNoticeText}>{classNumber <= 8 ? "Direct exam marks: maximum 50 per subject. No internal evaluation is added." : "Direct exam marks: maximum 75 per subject. No internal evaluation is added."}</Text>
+                <Text style={styles.internalNoticeText}>{term !== "Yearly"
+                  ? "First Term and Second Term use direct marks only. Internal evaluation is not added."
+                  : classNumber <= 5
+                    ? "Final GPA combines internal marks (50) + final exam marks (50). Enter each separately."
+                    : classNumber <= 8
+                      ? "Final GPA combines internal evaluation (50) + final exam (50). Complete every internal component."
+                      : "Final GPA combines internal evaluation (25) + final exam (75). Complete every internal component."}</Text>
               </View>
-              {classNumber >= 6 ? <PillSelector items={classNumber <= 8 ? [{ label: "Direct marks (50)", value: "external" }] : [{ label: "Direct marks (75)", value: "final" }]} label="Marks type" onChange={setComponent} value={component} /> : null}
+              <PillSelector items={componentOptions} label={term === "Yearly" ? "Final examination component" : "Marks type"} onChange={(value) => setComponent(value as ExamMarksComponent)} value={component} />
               {subjects.length ? <PillSelector items={subjects.map((item) => ({ label: item.name.split("(")[0].trim(), value: item.id }))} label="Subject" onChange={setSubjectId} value={subject?.id ?? ""} /> : null}
-              {subject && directSubject ? <View style={[schoolStyles.card, styles.subjectBanner]}><View><Text style={styles.subjectBannerTitle}>{subject.name}</Text><Text style={styles.subjectBannerText}>Full {directSubject.fullMarks} · Pass {directSubject.passMarks} · Direct mark limit {componentMax}</Text></View><View style={styles.entryBadge}><Text style={styles.entryBadgeText}>{enteredCount}/{students.length}</Text><Text style={styles.entryBadgeCaption}>entered</Text></View></View> : <EmptyState icon="menu-book" title="Set up subjects first" message="Go back to Exams and use Add or edit subjects for this class." />}
+              {subject && directSubject ? <View style={[schoolStyles.card, styles.subjectBanner]}><View><Text style={styles.subjectBannerTitle}>{subject.name}</Text><Text style={styles.subjectBannerText}>{isInternalEntry ? "Internal component" : term === "Yearly" ? "Final exam" : "Direct exam"} · Maximum {componentMax} marks · Subject total {term === "Yearly" ? 100 : directSubject.fullMarks}</Text></View><View style={styles.entryBadge}><Text style={styles.entryBadgeText}>{enteredCount}/{students.length}</Text><Text style={styles.entryBadgeCaption}>entered</Text></View></View> : <EmptyState icon="menu-book" title="Set up subjects first" message="Go back to Exams and use Add or edit subjects for this class." />}
               {subject ? <View style={styles.columnLabels}><Text style={styles.studentColumn}>Student name</Text><Text style={styles.markColumn}>Marks</Text></View> : null}
               {!canEdit ? <View style={styles.readOnlyNotice}><Text style={styles.readOnlyText}>Read-only access: the administrator must assign this Gmail to this class, subject, and examination term.</Text></View> : null}
             </View>
           }
           renderItem={({ item, index }) => subject ? <View style={[schoolStyles.card, styles.studentRow]}><View style={styles.studentCopy}><Text style={styles.rollNumber}>{String(index + 1).padStart(2, "0")}</Text><View style={styles.studentNameBlock}><Text style={schoolStyles.itemTitle}>{item.fullName}</Text><Text style={schoolStyles.itemSubtitle}>Class {item.classNumber}</Text></View></View><TextInput accessibilityLabel={`${item.fullName} ${subject.name} marks`} editable={canEdit} keyboardType="decimal-pad" onChangeText={(value) => setDrafts((previous) => ({ ...previous, [item.id]: value }))} placeholder={`0–${componentMax}`} placeholderTextColor="#8290A5" returnKeyType="next" style={[styles.markInput, !canEdit && styles.markInputDisabled]} value={drafts[item.id] ?? ""} /></View> : null}
-          ListFooterComponent={subject && students.length ? <View style={styles.footer}><Text style={styles.footerHint}>Blank fields stay unentered. Enter 0 for a genuine zero score. These direct marks alone determine the term result, Grade and GPA.</Text>{canEdit ? <AppButton icon="save" label={`Save ${subject.name.split("(")[0].trim()} direct marks`} onPress={() => { void save(); }} /> : null}</View> : null}
+          ListFooterComponent={subject && students.length ? <View style={styles.footer}><Text style={styles.footerHint}>{term === "Yearly"
+            ? isInternalEntry
+              ? "Internal scores are used only for the separate final GPA report. They are never added to First Term or Second Term results."
+              : "Final exam marks are saved separately. Print with Internal Marks combines them with completed internal scores without displaying the marks."
+            : "First Term and Second Term results use these direct marks only; internal evaluation is not included."}</Text>{canEdit ? <AppButton icon="save" label={`Save ${subject.name.split("(")[0].trim()} ${isInternalEntry ? "internal" : "final"} marks`} onPress={() => { void save(); }} /> : null}</View> : null}
           showsVerticalScrollIndicator={false}
         />
       </View>

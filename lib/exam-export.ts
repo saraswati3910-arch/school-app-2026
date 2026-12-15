@@ -86,6 +86,26 @@ export async function exportStudentReportCardPdf(report: StudentLedgerExport) {
 }
 
 
+export async function exportStudentFinalGpaPdf(report: StudentLedgerExport) {
+  if (report.term !== "Yearly") throw new Error("Print with Internal Marks is available for the Yearly Final Exam only.");
+  const pdfWindow = Platform.OS === "web" ? window.open("", "_blank") : null;
+  const { buildFinalGpaOnlyPdfBase64 } = await import("@/lib/exam-report-card-builders");
+  const fileName = `final-gpa-with-internal-class-${report.student.classNumber}-${safeFilePart(report.student.fullName)}.pdf`;
+  const base64 = await buildFinalGpaOnlyPdfBase64(report);
+  const mimeType = "application/pdf";
+
+  if (Platform.OS === "web") {
+    deliverBrowserBlob(new Blob([base64ToBytes(base64)], { type: mimeType }), fileName, pdfWindow);
+    return;
+  }
+
+  const uri = `${FileSystem.cacheDirectory}${fileName}`;
+  await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
+  if (!(await Sharing.isAvailableAsync())) throw new Error("PDF sharing is not available on this device.");
+  await Sharing.shareAsync(uri, { dialogTitle: "Save or share final GPA report with internal evaluation", mimeType });
+}
+
+
 export async function exportClassMarksheetsPdf(reports: StudentLedgerExport[]) {
   if (!reports.length) throw new Error("No student marksheets are available for this class.");
   const pdfWindow = Platform.OS === "web" ? window.open("", "_blank") : null;

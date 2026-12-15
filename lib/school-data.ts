@@ -483,9 +483,53 @@ export function calculateWeightedExamResult(subjects: ExamSubject[], classNumber
       .filter(([, mark]) => Number.isFinite(mark))
       .map(([id, mark]) => [id, mark as number]),
   );
-  // Internal evaluation fields are intentionally not added to First/Second Term
-  // results. The direct mark alone is the full exam score for that class.
+  // First and Second Term remain direct-exam-only. The separate final report
+  // below is the only calculation that combines internal and final marks.
   return calculateExamResult(directSubjects, marks);
+}
+
+export type FinalExamSubjectGrade = SubjectGrade & { combinedMark: number | undefined };
+
+/** Internal marks are /50 for Classes 1–8 and /25 for Classes 9–10. */
+export function calculateFinalExamSubjectGrade(subject: ExamSubject, classNumber: SchoolClass, record?: WeightedExamComponents): FinalExamSubjectGrade {
+  const internalMark = record ? calculateInternalTotal(record, subject.id, classNumber) : undefined;
+  const finalMark = record ? getWeightedSubjectMark(subject, classNumber, record) : undefined;
+  if (!Number.isFinite(internalMark) || !Number.isFinite(finalMark)) {
+    const finalSubject = { ...subject, fullMarks: 100, passMarks: subject.fullMarks > 0 ? Math.round(subject.passMarks / subject.fullMarks * 10000) / 100 : 0 };
+    return { ...calculateSubjectGrade(finalSubject, undefined), combinedMark: undefined };
+  }
+  const internalMaximum = classNumber <= 8 ? 50 : 25;
+  const finalMaximum = getDirectExamMaximum(classNumber);
+  const combinedMark = Math.round((
+    Math.max(0, Math.min(internalMaximum, internalMark as number)) +
+    Math.max(0, Math.min(finalMaximum, finalMark as number))
+  ) * 100) / 100;
+  const finalSubject = {
+    ...subject,
+    fullMarks: internalMaximum + finalMaximum,
+    passMarks: subject.fullMarks > 0 ? Math.round(subject.passMarks / subject.fullMarks * 10000) / 100 : 0,
+  };
+  return { ...calculateSubjectGrade(finalSubject, combinedMark), combinedMark };
+}
+
+/** Produces a complete final GPA only when every subject has both internal and final marks. */
+export function calculateFinalExamResult(subjects: ExamSubject[], classNumber: SchoolClass, record?: WeightedExamComponents): ExamResult {
+  const subjectGrades = subjects.map((subject) => calculateFinalExamSubjectGrade(subject, classNumber, record));
+  const marks = Object.fromEntries(
+    subjects
+      .map((subject, index) => [subject.id, subjectGrades[index].combinedMark] as const)
+      .filter(([, mark]) => Number.isFinite(mark))
+      .map(([id, mark]) => [id, mark as number]),
+  );
+  const finalSubjects = subjects.map((subject) => ({
+    ...subject,
+    fullMarks: 100,
+    passMarks: subject.fullMarks > 0 ? Math.round(subject.passMarks / subject.fullMarks * 10000) / 100 : 0,
+  }));
+  const result = calculateExamResult(finalSubjects, marks);
+  const complete = subjects.length > 0 && subjectGrades.every((grade) => grade.combinedMark !== undefined);
+  if (!complete) return { ...result, percentage: null, grade: "—", gpa: null, passed: false, provisional: true };
+  return { ...result, provisional: false };
 }
 
 export function calculateExamResult(subjects: ExamSubject[], marks: Record<string, number>): ExamResult {

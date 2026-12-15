@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { AppButton, EmptyState, Field, PillSelector, schoolStyles } from "@/components/school-ui";
-import { exportStudentInternalEvaluationPdf, exportStudentLedgerExcel, exportStudentReportCardPdf } from "@/lib/exam-export";
-import { EXAM_TERMS, calculateExamResult, calculateWeightedExamResult, calculateSubjectGrade, getDirectExamSubject, getExamRecord, getWeightedSubjectMark, type ExamTerm } from "@/lib/school-data";
+import { exportStudentFinalGpaPdf, exportStudentInternalEvaluationPdf, exportStudentLedgerExcel, exportStudentReportCardPdf } from "@/lib/exam-export";
+import { EXAM_TERMS, calculateExamResult, calculateFinalExamResult, calculateWeightedExamResult, calculateSubjectGrade, getDirectExamSubject, getExamRecord, getWeightedSubjectMark, type ExamTerm } from "@/lib/school-data";
 import { buildTermComparison } from "@/lib/exam-export-builders";
 import { useSchoolData } from "@/lib/school-store";
 
@@ -50,6 +50,9 @@ export default function StudentLedgerScreen() {
     : undefined;
   const comparison = student ? buildTermComparison(subjects, student.classNumber, state.examRecords.filter((record) => record.studentId === student.id)) : undefined;
   const result = student ? calculateWeightedExamResult(subjects, student.classNumber, directRecord) : calculateExamResult(subjects, numericMarks);
+  const finalInternalResult = student && term === "Yearly"
+    ? calculateFinalExamResult(subjects, student.classNumber, directRecord)
+    : undefined;
   const save = () => {
     if (!access.canManageSchool) {
       Alert.alert("Marks are read-only", "Only the school administrator can enter or update examination marks.");
@@ -114,6 +117,28 @@ export default function StudentLedgerScreen() {
       Alert.alert("Report card PDF could not start", error instanceof Error ? error.message : "Please try again.");
     }
   };
+  const downloadFinalGpaPdf = async () => {
+    if (!student || term !== "Yearly" || !directRecord || !finalInternalResult) return;
+    if (finalInternalResult.provisional || finalInternalResult.enteredSubjects !== subjects.length) {
+      Alert.alert("Final GPA is incomplete", "Enter the internal evaluation and final exam marks for every subject before printing this report.");
+      return;
+    }
+    try {
+      await exportStudentFinalGpaPdf({
+        schoolName: schoolIdentity.name,
+        schoolAddress: schoolIdentity.address,
+        student,
+        term: "Yearly",
+        subjects,
+        marks: numericMarks,
+        result: finalInternalResult,
+        record: directRecord,
+        schoolMetadata: schoolIdentity,
+      });
+    } catch (error) {
+      Alert.alert("Final GPA PDF could not start", error instanceof Error ? error.message : "Please try again.");
+    }
+  };
 
   if (!student) {
     return <View style={schoolStyles.page}><EmptyState icon="person-off" title="Student not found" message="Return to the Exam section and select a student ledger." /></View>;
@@ -137,7 +162,11 @@ export default function StudentLedgerScreen() {
             <PillSelector items={TERM_OPTIONS} label="Examination" onChange={setTerm} value={term} />
             <View style={styles.ruleCard}>
               <Text style={styles.ruleTitle}>CDC assessment pathway</Text>
-              <Text style={styles.ruleText}>{student.classNumber <= 8 ? "Classes 1–8: direct exam marks out of 50. Internal evaluation is not added to the result." : "Classes 9–10: direct exam marks out of 75. Internal evaluation is not added to the result."}</Text>
+              <Text style={styles.ruleText}>{term !== "Yearly"
+                ? "First Term and Second Term: direct marks only. Internal evaluation is not included."
+                : student.classNumber <= 8
+                  ? "Yearly Final Exam: internal marks out of 50 + final exam out of 50 for the separate final GPA report."
+                  : "Yearly Final Exam: internal marks out of 25 + final exam out of 75 for the separate final GPA report."}</Text>
             </View>
             {comparison && student.classNumber >= 6 ? <View style={[schoolStyles.card, styles.comparisonCard]}><Text style={styles.resultTitle}>Term comparison / yearly consolidated GPA</Text><View style={styles.comparisonRow}><ResultStat label="First" value={comparison.first.gpa === null ? "Pending" : comparison.first.gpa.toFixed(2)} /><ResultStat label="Second" value={comparison.second.gpa === null ? "Pending" : comparison.second.gpa.toFixed(2)} /><ResultStat label="Yearly" value={comparison.yearly.gpa === null ? "Pending" : comparison.yearly.gpa.toFixed(2)} /></View><Text style={styles.comparisonHint}>First Term, Second Term and Yearly comparison use direct exam marks only; internal evaluation is not added.</Text></View> : null}
             <View style={[schoolStyles.card, styles.resultCard]}>
@@ -155,7 +184,7 @@ export default function StudentLedgerScreen() {
           const subjectResult = calculateSubjectGrade(directSubject, obtainedMark);
           return <View style={[schoolStyles.card, styles.markRow]}><View style={styles.markCopy}><Text style={schoolStyles.itemTitle}>{item.name}</Text><Text style={schoolStyles.itemSubtitle}>Full {directSubject.fullMarks} · Pass {directSubject.passMarks} · Obtained {obtainedMark === undefined ? "—" : obtainedMark}</Text>{subjectResult.gradePoint !== null ? <Text style={styles.subjectGrade}>Grade {subjectResult.grade} · GP {subjectResult.gradePoint.toFixed(1)}</Text> : null}</View><View style={styles.markInput}><Field editable={access.canManageSchool} keyboardType="decimal-pad" label="Obtained" onChangeText={(value) => setDraftMarks((previous) => ({ ...previous, [item.id]: value }))} placeholder={`0–${directSubject.fullMarks}`} value={draftMarks[item.id] ?? ""} /></View></View>;
         }}
-        ListFooterComponent={subjects.length ? <View style={styles.footer}>{access.canManageSchool ? <AppButton icon="save" label={`Save ${term} marks`} onPress={save} /> : null}<AppButton icon="picture-as-pdf" label="Print Marksheet / GPA Sheet" onPress={() => void downloadPdf()} variant="secondary" />{student.classNumber >= 6 ? <AppButton icon="assessment" label="Print Internal Evaluation Average Sheet" onPress={() => void downloadInternalPdf()} variant="outline" /> : null}<AppButton icon="download" label="Download ledger Excel" onPress={() => void downloadExcel()} variant="success" /></View> : null}
+        ListFooterComponent={subjects.length ? <View style={styles.footer}>{access.canManageSchool ? <AppButton icon="save" label={`Save ${term} marks`} onPress={save} /> : null}<AppButton icon="picture-as-pdf" label="Print Marksheet / GPA Sheet" onPress={() => void downloadPdf()} variant="secondary" />{term === "Yearly" && student.classNumber >= 1 && student.classNumber <= 10 ? <AppButton icon="verified" label="Print with Internal Marks" onPress={() => void downloadFinalGpaPdf()} variant="outline" /> : null}{student.classNumber >= 6 ? <AppButton icon="assessment" label="Print Internal Evaluation Average Sheet" onPress={() => void downloadInternalPdf()} variant="outline" /> : null}<AppButton icon="download" label="Download ledger Excel" onPress={() => void downloadExcel()} variant="success" /></View> : null}
         showsVerticalScrollIndicator={false}
       />
     </View>

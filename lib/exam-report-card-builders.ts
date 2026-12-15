@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 import type { StudentLedgerExport } from "@/lib/exam-export-builders";
-import { calculateInternalTotal, calculateSubjectGrade, calculateWeightedExamResult, getDirectExamSubject, getWeightedSubjectMark, usesSplitInternalEvaluation } from "./school-data";
+import { calculateFinalExamSubjectGrade, calculateInternalTotal, calculateSubjectGrade, calculateWeightedExamResult, getDirectExamSubject, getWeightedSubjectMark, usesSplitInternalEvaluation } from "./school-data";
 import { SCHOOL_LOGO_JPEG_BASE64 } from "./school-logo-base64";
 
 function printable(value: string) {
@@ -182,6 +182,89 @@ export async function buildStudentReportCardPdfBase64(report: StudentLedgerExpor
   text("Signature", margin, cursor - 40, 8, false, [0.38, 0.45, 0.55]);
   text("Signature", 236, cursor - 40, 8, false, [0.38, 0.45, 0.55]);
   text("Signature", 448, cursor - 40, 8, false, [0.38, 0.45, 0.55]);
+  text("Generated from the Shree Saraswati Secondary School academic register", margin, 28, 8, false, [0.38, 0.45, 0.55]);
+
+  return document.saveAsBase64();
+}
+
+
+export async function buildFinalGpaOnlyPdfBase64(report: StudentLedgerExport) {
+  if (report.term !== "Yearly") throw new Error("The internal-marks GPA report is available for the Yearly Final Exam only.");
+  const document = await PDFDocument.create();
+  const regular = await document.embedFont(StandardFonts.Helvetica);
+  const bold = await document.embedFont(StandardFonts.HelveticaBold);
+  const logo = await embedSchoolLogo(document, report.schoolMetadata?.logoUrl);
+  const principalSignature = await embedSignature(document, report.schoolMetadata?.principalSignatureUrl);
+  const classTeacherSignature = await embedSignature(document, report.schoolMetadata?.classTeacherSignatureUrl);
+  const page = document.addPage([595, 842]);
+  const margin = 38;
+  let cursor = 784;
+
+  const text = (value: string, x: number, y: number, size: number, isBold = false, color: [number, number, number] = [0.06, 0.16, 0.26]) => {
+    page.drawText(printable(value).slice(0, 90), { x, y, size, font: isBold ? bold : regular, color: rgb(...color) });
+  };
+  const divider = (y: number) => page.drawLine({ start: { x: margin, y }, end: { x: 557, y }, thickness: 0.75, color: rgb(0.82, 0.87, 0.94) });
+
+  page.drawImage(logo, { x: margin, y: cursor - 5, width: 46, height: 46 });
+  text(report.schoolName, margin + 58, cursor + 2, 16, true, [0.11, 0.31, 0.85]);
+  text(report.schoolAddress, margin + 58, cursor - 17, 9, false, [0.29, 0.40, 0.51]);
+  text(`Academic year: ${report.schoolMetadata?.academicYear ?? "—"} · Exam date: ${report.schoolMetadata?.examinationDate ?? "—"}`, margin + 58, cursor - 30, 8, false, [0.29, 0.40, 0.51]);
+  cursor -= 66;
+
+  page.drawRectangle({ x: margin, y: cursor - 31, width: 519, height: 31, color: rgb(0.06, 0.16, 0.26) });
+  text("FINAL EXAMINATION · GPA REPORT", margin + 11, cursor - 20, 13, true, [1, 1, 1]);
+  text("YEARLY", 478, cursor - 19, 9, true, [0.85, 0.91, 1]);
+  cursor -= 55;
+
+  text("Student", margin, cursor, 9, true, [0.29, 0.40, 0.51]);
+  text(report.student.fullName, margin + 65, cursor, 11, true);
+  text("Class", 358, cursor, 9, true, [0.29, 0.40, 0.51]);
+  text(`Class ${report.student.classNumber}`, 400, cursor, 11, true);
+  cursor -= 19;
+  text("Guardian", margin, cursor, 9, true, [0.29, 0.40, 0.51]);
+  text(report.student.guardianName || "Not entered", margin + 65, cursor, 9);
+  text("Phone", 358, cursor, 9, true, [0.29, 0.40, 0.51]);
+  text(report.student.guardianPhone || "Not entered", 400, cursor, 9);
+  cursor -= 18;
+  divider(cursor);
+  cursor -= 29;
+
+  page.drawRectangle({ x: margin, y: cursor - 23, width: 519, height: 23, color: rgb(0.06, 0.16, 0.26) });
+  text("Subject", margin + 8, cursor - 15, 8, true, [1, 1, 1]);
+  text("Final grade", 330, cursor - 15, 8, true, [1, 1, 1]);
+  text("Grade point", 425, cursor - 15, 8, true, [1, 1, 1]);
+  text("Status", 510, cursor - 15, 8, true, [1, 1, 1]);
+  cursor -= 34;
+
+  report.subjects.forEach((subject, index) => {
+    const subjectResult = calculateFinalExamSubjectGrade(subject, report.student.classNumber, report.record ?? { marks: report.marks });
+    text(`${index + 1}. ${subject.name}`, margin + 8, cursor - 2, 9);
+    text(subjectResult.grade, 330, cursor - 2, 9, true);
+    text(subjectResult.gradePoint === null ? "Pending" : subjectResult.gradePoint.toFixed(1), 425, cursor - 2, 9, true);
+    text(subjectResult.combinedMark === undefined ? "Pending" : subjectResult.passed ? "Pass" : "Review", 510, cursor - 2, 8, true, subjectResult.combinedMark === undefined ? [0.71, 0.33, 0.04] : subjectResult.passed ? [0.08, 0.5, 0.24] : [0.73, 0.11, 0.11]);
+    divider(cursor - 9);
+    cursor -= 27;
+  });
+
+  cursor -= 5;
+  page.drawRectangle({ x: margin, y: cursor - 79, width: 519, height: 79, color: rgb(0.95, 0.97, 1) });
+  text("FINAL RESULT", margin + 11, cursor - 17, 10, true, [0.11, 0.31, 0.85]);
+  text(`Overall Grade: ${report.result.grade}`, margin + 11, cursor - 41, 11, true);
+  text(`Final GPA: ${report.result.gpa === null ? "Pending" : report.result.gpa.toFixed(2)}`, 275, cursor - 41, 12, true, [0.11, 0.31, 0.85]);
+  const status = report.result.provisional ? "INCOMPLETE · INTERNAL OR FINAL MARKS PENDING" : report.result.passed ? "PASS" : "REVIEW REQUIRED";
+  text(`Result: ${status}`, margin + 11, cursor - 62, 9, true, status === "PASS" ? [0.08, 0.5, 0.24] : [0.71, 0.33, 0.04]);
+  text("Internal evaluation is included in the final GPA. Detailed marks are not displayed on this report.", margin + 11, cursor - 75, 7, false, [0.29, 0.40, 0.51]);
+
+  cursor -= 112;
+  divider(cursor);
+  text("Class Teacher", margin, cursor - 24, 9, true, [0.29, 0.40, 0.51]);
+  text("Parent / Guardian", 236, cursor - 24, 9, true, [0.29, 0.40, 0.51]);
+  text("Principal", 448, cursor - 24, 9, true, [0.29, 0.40, 0.51]);
+  if (classTeacherSignature) page.drawImage(classTeacherSignature, { x: margin, y: cursor - 17, width: 105, height: 28 });
+  if (principalSignature) page.drawImage(principalSignature, { x: 448, y: cursor - 17, width: 105, height: 28 });
+  text("Signature", margin, cursor - 39, 8, false, [0.38, 0.45, 0.55]);
+  text("Signature", 236, cursor - 39, 8, false, [0.38, 0.45, 0.55]);
+  text("Signature", 448, cursor - 39, 8, false, [0.38, 0.45, 0.55]);
   text("Generated from the Shree Saraswati Secondary School academic register", margin, 28, 8, false, [0.38, 0.45, 0.55]);
 
   return document.saveAsBase64();

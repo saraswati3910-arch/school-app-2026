@@ -58,7 +58,7 @@ export default function ExamsScreen() {
     } catch (error) { Alert.alert("Bulk PDF unavailable", error instanceof Error ? error.message : "The class marksheets could not be created or shared."); }
   };
 
-  const openMarksEntry = (component?: "external" | "final") => {
+  const openMarksEntry = (component?: "internal" | "participation" | "external" | "final") => {
     const suffix = `&component=${component ?? (classNumber <= 8 ? "external" : "final")}`;
     router.push(`/subject-marks?classNumber=${classNumber}&term=${encodeURIComponent(term)}${suffix}` as never);
   };
@@ -83,7 +83,13 @@ export default function ExamsScreen() {
               <PillSelector items={TERM_OPTIONS} label="Examination" onChange={setTerm} value={term} />
               <View style={styles.ruleCard}>
                 <Text style={styles.ruleTitle}>CDC assessment pathway</Text>
-                <Text style={styles.ruleText}>{classNumber <= 8 ? "Classes 1–8: enter direct exam marks out of 50. Internal evaluation is not added." : "Classes 9–10: enter direct exam marks out of 75. Internal evaluation is not added."}</Text>
+                <Text style={styles.ruleText}>{term !== "Yearly"
+                  ? "First Term and Second Term: direct marks only; internal evaluation is not added."
+                  : classNumber <= 5
+                    ? "Final Exam: internal marks out of 50 + final exam out of 50."
+                    : classNumber <= 8
+                      ? "Final Exam: internal evaluation out of 50 + final exam out of 50."
+                      : "Final Exam: internal evaluation out of 25 + final exam out of 75."}</Text>
               </View>
               <View style={[schoolStyles.card, styles.subjectCard]}>
                 <View style={styles.subjectCardTop}>
@@ -96,7 +102,10 @@ export default function ExamsScreen() {
                 <View style={styles.subjectButtons}>
                   {access.canManageSchool ? <><AppButton compact icon="edit" label="Add or edit subjects" onPress={() => setShowSubjects(true)} variant="outline" />
                   <AppButton compact icon="admin-panel-settings" label="Manage teacher marks access" onPress={() => router.push("/marks-access" as never)} variant="outline" /></> : null}
-                  {subjects.some((subject) => access.canEditMarks(classNumber, term, subject.id)) ? <AppButton compact icon="edit-note" label={`Enter direct marks (${classNumber <= 8 ? 50 : 75})`} onPress={() => openMarksEntry(classNumber <= 8 ? "external" : "final")} /> : null}
+                  {subjects.some((subject) => access.canEditMarks(classNumber, term, subject.id)) ? term === "Yearly" ? <>
+                    <AppButton compact icon="edit-note" label={classNumber <= 5 ? "Enter internal marks (50)" : "Enter internal evaluation"} onPress={() => openMarksEntry(classNumber <= 5 ? "internal" : "participation")} />
+                    <AppButton compact icon="playlist-add" label={`Enter final exam marks (${classNumber <= 8 ? 50 : 75})`} onPress={() => openMarksEntry(classNumber <= 8 ? "external" : "final")} variant="outline" />
+                  </> : <AppButton compact icon="edit-note" label={`Enter direct marks (${classNumber <= 8 ? 50 : 75})`} onPress={() => openMarksEntry(classNumber <= 8 ? "external" : "final")} /> : null}
                   <AppButton compact icon="picture-as-pdf" label="Print all marksheets (PDF)" onPress={() => { void downloadBulkMarksheets(); }} variant="secondary" />
                   <AppButton compact icon="download" label="Download class ledger (Excel)" onPress={() => { void downloadClassLedger(); }} variant="success" />
                   {!access.canManageSchool && !subjects.some((subject) => access.canEditMarks(classNumber, term, subject.id)) ? <Text style={styles.readOnlyText}>Read-only access: view results and ledgers; the administrator must assign a class, subject, and term before marks entry.</Text> : null}

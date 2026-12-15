@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { calculateExamResult, calculateInternalTotal, calculateSubjectGrade, calculateWeightedExamResult, getDirectExamSubject, getExamComponentMax, getWeightedSubjectMark, usesSplitInternalEvaluation, type ExamSubject } from "../lib/school-data";
+import { calculateExamResult, calculateFinalExamResult, calculateFinalExamSubjectGrade, calculateInternalTotal, calculateSubjectGrade, calculateWeightedExamResult, getDirectExamSubject, getExamComponentMax, getWeightedSubjectMark, usesSplitInternalEvaluation, type ExamSubject } from "../lib/school-data";
 import { buildTermComparison } from "../lib/exam-export-builders";
 
 const subjects: ExamSubject[] = [
@@ -80,5 +80,36 @@ describe("internal evaluation completion", () => {
     expect(calculateInternalTotal(record, "nepali", 6)).toBeUndefined();
     const combinedRecord = { marks: {}, internalMarks: { nepali: 45 }, participationMarks: { nepali: 4 }, projectPracticalMarks: { nepali: 36 } };
     expect(calculateInternalTotal(combinedRecord, "nepali", 6)).toBeUndefined();
+  });
+});
+
+
+describe("Yearly final GPA with internal evaluation", () => {
+  it("uses manual internal marks /50 for Classes 1–5 and combines them with the /50 final exam", () => {
+    const subject = { ...subjects[0], classNumber: 5 as const, fullMarks: 100, passMarks: 35 };
+    const record = { marks: { nepali: 40 }, internalMarks: { nepali: 40 } };
+    expect(calculateFinalExamSubjectGrade(subject, 5, record)).toMatchObject({ combinedMark: 80, percentage: 80, grade: "A", gradePoint: 3.6, passed: true });
+    expect(calculateFinalExamResult([subject], 5, record)).toMatchObject({ obtainedMarks: 80, fullMarks: 100, percentage: 80, grade: "A", gpa: 3.6, passed: true, enteredSubjects: 1, provisional: false });
+  });
+
+  it("combines all completed Class 6–8 internal components /50 with the /50 final exam", () => {
+    const subject = { ...subjects[0], classNumber: 6 as const, fullMarks: 100, passMarks: 35, name: "Nepali" };
+    const record = { marks: { nepali: 40 }, participationMarks: { nepali: 4 }, practicalMarks: { nepali: 18 }, projectMarks: { nepali: 16 }, internalExamMarks: { nepali: 9 } };
+    expect(calculateInternalTotal(record, "nepali", 6)).toBe(47);
+    expect(calculateFinalExamSubjectGrade(subject, 6, record)).toMatchObject({ combinedMark: 87, percentage: 87, grade: "A", gradePoint: 3.6, passed: true });
+    expect(calculateFinalExamResult([subject], 6, record)).toMatchObject({ obtainedMarks: 87, fullMarks: 100, percentage: 87, grade: "A", gpa: 3.6, passed: true, provisional: false });
+  });
+
+  it("combines the Class 9–10 internal /25 with the final /75", () => {
+    const subject = { ...subjects[0], classNumber: 9 as const, fullMarks: 100, passMarks: 35 };
+    const record = { marks: { nepali: 65 }, participationMarks: { nepali: 3 }, projectMarks: { nepali: 14 }, internalExamMarks: { nepali: 5 } };
+    expect(calculateInternalTotal(record, "nepali", 9)).toBe(22);
+    expect(calculateFinalExamResult([subject], 9, record)).toMatchObject({ obtainedMarks: 87, fullMarks: 100, percentage: 87, grade: "A", gpa: 3.6, passed: true, provisional: false });
+  });
+
+  it("does not calculate a misleading final GPA while an internal or final subject mark is missing", () => {
+    const subject = { ...subjects[0], classNumber: 5 as const, fullMarks: 100, passMarks: 35 };
+    const partial = calculateFinalExamResult([subject], 5, { marks: { nepali: 40 }, internalMarks: {} });
+    expect(partial).toMatchObject({ percentage: null, grade: "—", gpa: null, passed: false, provisional: true });
   });
 });
