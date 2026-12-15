@@ -32,6 +32,7 @@ import type {
   SchoolWorkspaceMember,
   SchoolWorkspaceState,
 } from "../drizzle/schema";
+import { EMPTY_SCHOOL_STATE, mergeSchoolStates, parseSchoolState } from "../lib/school-data";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -382,18 +383,50 @@ export async function upsertSchoolWorkspaceState(
 ): Promise<SchoolWorkspaceState> {
   const db = await getDb();
   if (!db) throw new Error("Cloud database is not available");
-  const existing = await getSchoolWorkspaceState(workspaceId);
-  if (existing) {
-    await db
+
+  // Serialize all writers for this workspace. Without a row lock, two devices
+  // can read the same old JSON state and the later write can erase the other's
+  // unrelated edit. Create the singleton row first so even the first write is
+  // protected by the same unique workspace_id lock.
+  return db.transaction(async (tx) => {
+    await tx
+      .insert(schoolWorkspaceStates)
+      .values({
+        workspaceId,
+        stateJson: JSON.stringify(EMPTY_SCHOOL_STATE),
+        stateUpdatedAt: input.stateUpdatedAt,
+      })
+      .onDuplicateKeyUpdate({ set: { updatedAt: new Date() } });
+
+    const rows = await tx
+      .select()
+      .from(schoolWorkspaceStates)
+      .where(eq(schoolWorkspaceStates.workspaceId, workspaceId))
+      .for("update")
+      .limit(1);
+    const existing = rows[0];
+    if (!existing) throw new Error("School workspace state could not be locked");
+
+    const existingState = parseSchoolState(JSON.parse(existing.stateJson));
+    const incomingState = parseSchoolState(JSON.parse(input.stateJson));
+    const mergedState = mergeSchoolStates(incomingState, existingState);
+    const stateUpdatedAt = new Date(
+      Math.max(Date.now(), input.stateUpdatedAt.getTime(), existing.stateUpdatedAt.getTime()),
+    );
+
+    await tx
       .update(schoolWorkspaceStates)
-      .set({ stateJson: input.stateJson, stateUpdatedAt: input.stateUpdatedAt, updatedAt: new Date() })
+      .set({ stateJson: JSON.stringify(mergedState), stateUpdatedAt, updatedAt: new Date() })
       .where(eq(schoolWorkspaceStates.workspaceId, workspaceId));
-  } else {
-    await db.insert(schoolWorkspaceStates).values({ workspaceId, stateJson: input.stateJson, stateUpdatedAt: input.stateUpdatedAt });
-  }
-  const stored = await getSchoolWorkspaceState(workspaceId);
-  if (!stored) throw new Error("School workspace state could not be saved");
-  return stored;
+
+    const storedRows = await tx
+      .select()
+      .from(schoolWorkspaceStates)
+      .where(eq(schoolWorkspaceStates.workspaceId, workspaceId))
+      .limit(1);
+    if (!storedRows[0]) throw new Error("School workspace state could not be saved");
+    return storedRows[0];
+  });
 }
 
 export async function listSchoolGuardianRequests(workspaceId: number): Promise<SchoolGuardianRequest[]> {

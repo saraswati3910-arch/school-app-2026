@@ -192,6 +192,8 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
   const stateRef = useRef<SchoolState>(EMPTY_SCHOOL_STATE);
   const lastSyncedFingerprint = useRef("");
   const syncInProgress = useRef(false);
+  const automaticRetryAt = useRef(0);
+  const automaticRetryDelay = useRef(2000);
   const knownNoticeIds = useRef<Set<number> | null>(null);
   const pushRegistrationKey = useRef("");
   const [unreadNoticeIds, setUnreadNoticeIds] = useState<number[]>([]);
@@ -426,7 +428,11 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(confirmedState));
       }
       lastSyncedFingerprint.current = confirmedFingerprint;
+      automaticRetryAt.current = 0;
+      automaticRetryDelay.current = 2000;
     } catch (error) {
+      automaticRetryAt.current = Date.now() + automaticRetryDelay.current;
+      automaticRetryDelay.current = Math.min(automaticRetryDelay.current * 2, 60_000);
       const message = error instanceof Error ? error.message : "Cloud sync could not be completed.";
       setSyncError(
         message.includes("not been added") || message.includes("not been assigned")
@@ -501,10 +507,13 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     if (!isAuthenticated) {
       lastSyncedFingerprint.current = "";
+      automaticRetryAt.current = 0;
+      automaticRetryDelay.current = 2000;
       return;
     }
     if (isLoading || isSyncing || schoolFingerprint === lastSyncedFingerprint.current) return;
-    const timeout = setTimeout(() => void syncNow(), 650);
+    const remainingBackoff = Math.max(0, automaticRetryAt.current - Date.now());
+    const timeout = setTimeout(() => void syncNow(), Math.max(650, remainingBackoff));
     return () => clearTimeout(timeout);
   }, [isAuthenticated, isLoading, isSyncing, schoolFingerprint, syncNow]);
 
