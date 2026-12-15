@@ -31,8 +31,9 @@ export async function pickStudentWorkbook(defaultClass?: SchoolClass): Promise<S
   if (result.canceled || !result.assets[0]) return null;
   const base64 = await FileSystem.readAsStringAsync(result.assets[0].uri, { encoding: FileSystem.EncodingType.Base64 });
   const workbook = XLSX.read(base64, { type: "base64", cellDates: true });
-  const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
+  const rows = workbook.SheetNames
+    .filter((sheetName) => sheetName.trim().toLowerCase() !== "overview")
+    .flatMap((sheetName) => XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets[sheetName]!, { defval: "" }));
   return rows.flatMap((row) => {
     const entries = Object.entries(row);
     const normalized = Object.fromEntries(entries.map(([key, value]) => [key.trim().toLowerCase().replace(/[^a-z0-9]+/g, ""), value]));
@@ -42,7 +43,7 @@ export async function pickStudentWorkbook(defaultClass?: SchoolClass): Promise<S
     if (!fullName || schoolClass === undefined) return [];
     const fatherName = text(normalized.fathersname ?? normalized.fathername);
     const motherName = text(normalized.mothersname ?? normalized.mothername);
-    return [{ fullName, classNumber: schoolClass, dateOfBirth: dateText(normalized.dateofbirth ?? normalized.dob ?? normalized.birthdate ?? originalValue("जन्म")), parentNames: text(normalized.parentnames ?? normalized.parents) || [fatherName, motherName].filter(Boolean).join(" / "), guardianName: text(normalized.guardianname ?? normalized.guardian) || fatherName, guardianPhone: text(normalized.guardianphone ?? normalized.phone ?? normalized.mobileno ?? normalized.mobile ?? normalized.phonenumber ?? originalValue("मोबाइल", "फोन")), address: text(normalized.address) || text(originalValue("ठेगाना")) || undefined, notes: text(normalized.notes) || undefined, isActive: true }];
+    return [{ fullName, classNumber: schoolClass, dateOfBirth: dateText(normalized.dateofbirth ?? normalized.dateofbirthbs ?? normalized.dob ?? normalized.birthdate ?? originalValue("जन्म")), parentNames: text(normalized.parentnames ?? normalized.parents) || [fatherName, motherName].filter(Boolean).join(" / "), guardianName: text(normalized.guardianname ?? normalized.guardian) || fatherName, guardianPhone: text(normalized.guardianphone ?? normalized.phone ?? normalized.mobileno ?? normalized.mobile ?? normalized.phonenumber ?? originalValue("मोबाइल", "फोन")), address: text(normalized.address) || text(originalValue("ठेगाना")) || undefined, notes: text(normalized.notes) || undefined, isActive: true }];
   });
 }
 
