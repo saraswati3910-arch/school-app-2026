@@ -87,9 +87,21 @@ export default function StudentsScreen() {
       }
       const rows = await pickStudentWorkbook(classFilter);
       if (!rows) return;
+      const invalidRowIndex = rows.findIndex((row) =>
+        !row.fullName.trim() ||
+        !row.dateOfBirth.trim() ||
+        !/^\\d{4}-\\d{2}-\\d{2}$/.test(row.dateOfBirth.trim()) ||
+        !row.parentNames.trim() ||
+        !row.guardianName.trim() ||
+        !row.guardianPhone.trim()
+      );
+      if (invalidRowIndex >= 0) {
+        Alert.alert("Excel details incomplete", `Excel data row ${invalidRowIndex + 1} मा विद्यार्थीको नाम, जन्ममिति (YYYY-MM-DD), अभिभावकको नाम, Guardian र फोन अनिवार्य छन्। कुनै पनि विद्यार्थी Import हुनुअघि Excel सच्याउनुहोस्।`);
+        return;
+      }
       let added = 0;
       let updated = 0;
-      const knownStudents = new Map(state.students.map((student) => [studentImportKey(student), student]));
+      const knownStudents = new Map(state.students.map((student) => [studentImportKey(student), student] as const));
       for (const row of rows) {
         const key = studentImportKey(row);
         const existing = knownStudents.get(key);
