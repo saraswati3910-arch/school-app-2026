@@ -92,9 +92,15 @@ export default function SubjectMarksScreen() {
     setDrafts(Object.fromEntries(students.map((student) => {
       const saved = (() => {
         const record = getExamRecord(state.examRecords, student.id, term);
-        return classNumber >= 9
-          ? (record?.marks[subject.id] ?? record?.finalMarks?.[subject.id])
-          : (record?.marks[subject.id] ?? record?.externalMarks?.[subject.id]);
+        if (!record) return undefined;
+        if (component === "internal") return record.internalMarks?.[subject.id];
+        if (component === "participation") return record.participationMarks?.[subject.id];
+        if (component === "project") return record.projectMarks?.[subject.id];
+        if (component === "practical") return record.practicalMarks?.[subject.id];
+        if (component === "projectPractical") return record.projectPracticalMarks?.[subject.id];
+        if (component === "internalExam") return record.internalExamMarks?.[subject.id];
+        if (component === "final") return record.marks[subject.id] ?? record.finalMarks?.[subject.id];
+        return record.marks[subject.id] ?? record.externalMarks?.[subject.id];
       })();
       return [student.id, saved === undefined ? "" : String(saved)];
     })));
