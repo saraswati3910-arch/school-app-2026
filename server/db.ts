@@ -1003,7 +1003,7 @@ export async function reviewSchoolLeaveRequest(input: {
 }): Promise<SchoolLeaveRequest | undefined> {
   const database = await getDb();
   if (!database) throw new Error("Cloud database is not available");
-  await database.update(schoolLeaveRequests).set({
+  const result = await database.update(schoolLeaveRequests).set({
     status: input.status,
     reviewerEmail: normalizeEmail(input.reviewerEmail),
     reviewNote: input.reviewNote?.trim() || null,
