@@ -33,7 +33,21 @@ export default function StudentLedgerScreen() {
   }, [existing, student?.classNumber, subjects, term]);
 
   const numericMarks = useMemo(() => Object.fromEntries(Object.entries(draftMarks).filter(([, value]) => value.trim() !== "" && Number.isFinite(Number(value))).map(([id, value]) => [id, Number(value)])), [draftMarks]);
-  const directRecord = { ...(existing ?? { marks: {} }), marks: numericMarks, externalMarks: {}, finalMarks: {} };
+  const directRecord = student
+    ? {
+        ...(existing ?? {
+          id: `draft-${student.id}-${term}`,
+          studentId: student.id,
+          classNumber: student.classNumber,
+          term,
+          updatedAt: "",
+          marks: {},
+        }),
+        marks: numericMarks,
+        externalMarks: {},
+        finalMarks: {},
+      }
+    : undefined;
   const comparison = student ? buildTermComparison(subjects, student.classNumber, state.examRecords.filter((record) => record.studentId === student.id)) : undefined;
   const result = student ? calculateWeightedExamResult(subjects, student.classNumber, directRecord) : calculateExamResult(subjects, numericMarks);
   const save = () => {
