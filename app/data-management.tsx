@@ -68,7 +68,7 @@ export default function DataManagementScreen() {
         { text: "Cancel", style: "cancel" },
         { text: "Restore", style: "destructive", onPress: () => {
           void restoreCloudBackup.mutateAsync({ backupId: id }).then((result) => {
-            replaceState(result.state);
+            replaceState(parseSchoolState(result.state));
             void utils.schoolBackups.list.invalidate();
             Alert.alert("Restore complete", "The selected Cloud backup has been restored.");
           }).catch((error) => Alert.alert("Restore failed", error instanceof Error ? error.message : "The backup could not be restored."));
