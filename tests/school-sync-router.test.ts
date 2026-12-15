@@ -374,6 +374,25 @@ describe("shared school workspace router", () => {
     }));
   });
 
+  it("creates manual cloud backups from the latest server-side register", async () => {
+    const student = { id: "student-cloud", fullName: "Cloud Current", classNumber: 7, dateOfBirth: "2073-05-01", parentNames: "Parent", guardianName: "Guardian", guardianPhone: "9800000000", createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString(), isActive: true };
+    const serverState = { ...emptyState, students: [student] };
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("admin"));
+    dbMocks.getSchoolWorkspaceState.mockResolvedValue({
+      workspaceId: workspace.id,
+      stateJson: JSON.stringify(serverState),
+      stateUpdatedAt,
+    });
+    dbMocks.createSchoolWorkspaceBackup.mockResolvedValue({ id: 91, createdAt: new Date(), backupType: "manual" });
+    dbMocks.createSchoolAuditLog.mockResolvedValue({ id: 4, createdAt: new Date() });
+    const caller = appRouter.createCaller(authenticatedContext());
+
+    await expect(caller.schoolBackups.create()).resolves.toMatchObject({ id: 91, backupType: "manual" });
+    const snapshot = dbMocks.createSchoolWorkspaceBackup.mock.calls[0][0];
+    expect(snapshot).toMatchObject({ workspaceId: workspace.id, backupType: "manual", stateUpdatedAt });
+    expect(JSON.parse(snapshot.stateJson).students).toEqual([student]);
+  });
+
   it("keeps the durable audit trail administrator-only", async () => {
     dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("viewer", "teacher-2"));
     const caller = appRouter.createCaller(authenticatedContext());
