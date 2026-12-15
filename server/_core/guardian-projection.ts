@@ -63,7 +63,12 @@ export function projectGuardianState(state: SchoolState, studentId: string): Sch
  */
 export function projectClassTeacherState(state: SchoolState, teacherId: string, homeClass?: SchoolClass): SchoolState {
   if (!teacherId) {
-    return { ...EMPTY_SCHOOL_STATE, schoolIdentity: state.schoolIdentity, academicYear: state.academicYear };
+    return {
+      ...EMPTY_SCHOOL_STATE,
+      schoolIdentity: state.schoolIdentity,
+      academicYear: state.academicYear,
+      students: state.students,
+    };
   }
 
   const marksPermissions = (state.marksPermissions ?? []).filter((item) => item.teacherId === teacherId);
