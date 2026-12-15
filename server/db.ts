@@ -16,6 +16,9 @@ import {
   schoolNotices,
   schoolWorkspaceMembers,
   schoolWorkspaceStates,
+  schoolLeaveRequests,
+  schoolAuditLogs,
+  schoolWorkspaceBackups,
   schoolFileBlobs,
   mobileOAuthCodes,
   schoolWorkspaces,
@@ -36,6 +39,9 @@ import type {
   SchoolWorkspace,
   SchoolWorkspaceMember,
   SchoolWorkspaceState,
+  SchoolLeaveRequest,
+  SchoolAuditLog,
+  SchoolWorkspaceBackup,
 } from "../drizzle/schema";
 import { EMPTY_SCHOOL_STATE, mergeSchoolStates, parseSchoolState } from "../lib/school-data";
 import { ENV } from "./_core/env";
@@ -580,6 +586,42 @@ export async function upsertSchoolWorkspaceState(
 
     const existingState = parseSchoolState(JSON.parse(existing.stateJson));
     const incomingState = parseSchoolState(JSON.parse(input.stateJson));
+
+    // Create one automatic safety snapshot per 24 hours when the register
+    // already contains real school records. The snapshot is taken before the
+    // incoming write is merged, inside the same serialized workspace lock.
+    const latestBackup = await tx
+      .select({ createdAt: schoolWorkspaceBackups.createdAt })
+      .from(schoolWorkspaceBackups)
+      .where(eq(schoolWorkspaceBackups.workspaceId, workspaceId))
+      .orderBy(desc(schoolWorkspaceBackups.createdAt))
+      .limit(1);
+    const hasExistingRecords = existingState.students.length > 0 ||
+      existingState.teachers.length > 0 ||
+      existingState.attendanceRecords.length > 0 ||
+      existingState.examRecords.length > 0 ||
+      existingState.routineEntries.length > 0 ||
+      (existingState.continuousAssessments?.length ?? 0) > 0;
+    const lastBackupAt = latestBackup[0]?.createdAt?.getTime() ?? 0;
+    if (hasExistingRecords && Date.now() - lastBackupAt >= 24 * 60 * 60 * 1000) {
+      await tx.insert(schoolWorkspaceBackups).values({
+        workspaceId,
+        createdByEmail: "system@school.local",
+        backupType: "automatic",
+        stateJson: existing.stateJson,
+        stateUpdatedAt: existing.stateUpdatedAt,
+      });
+      const recentBackupRows = await tx.select({ id: schoolWorkspaceBackups.id })
+        .from(schoolWorkspaceBackups)
+        .where(eq(schoolWorkspaceBackups.workspaceId, workspaceId))
+        .orderBy(desc(schoolWorkspaceBackups.createdAt))
+        .limit(51);
+      const expiredBackupIds = recentBackupRows.slice(50).map((item) => item.id);
+      if (expiredBackupIds.length) {
+        await tx.delete(schoolWorkspaceBackups).where(inArray(schoolWorkspaceBackups.id, expiredBackupIds));
+      }
+    }
+
     const mergedState = mergeSchoolStates(incomingState, existingState);
     const stateUpdatedAt = new Date(
       Math.max(Date.now(), input.stateUpdatedAt.getTime(), existing.stateUpdatedAt.getTime()),
@@ -906,5 +948,206 @@ export async function consumeMobileOAuthCode(codeHash: string) {
     if (!code) return undefined;
     await tx.delete(mobileOAuthCodes).where(eq(mobileOAuthCodes.id, code.id));
     return code;
+  });
+}
+
+
+export async function createSchoolLeaveRequest(input: {
+  workspaceId: number;
+  teacherId: string;
+  teacherName: string;
+  teacherEmail: string;
+  leaveType: "casual" | "sick" | "personal" | "other";
+  startDate: string;
+  endDate: string;
+  reason: string;
+}): Promise<SchoolLeaveRequest> {
+  const database = await getDb();
+  if (!database) throw new Error("Cloud database is not available");
+  const result = await database.insert(schoolLeaveRequests).values({
+    ...input,
+    teacherEmail: normalizeEmail(input.teacherEmail),
+    reason: input.reason.trim(),
+    status: "pending",
+  });
+  const rows = await database.select().from(schoolLeaveRequests)
+    .where(eq(schoolLeaveRequests.id, Number(result[0].insertId))).limit(1);
+  if (!rows[0]) throw new Error("Leave request could not be saved");
+  return rows[0];
+}
+
+export async function listSchoolLeaveRequests(workspaceId: number, teacherEmail?: string): Promise<SchoolLeaveRequest[]> {
+  const database = await getDb();
+  if (!database) return [];
+  const filter = teacherEmail
+    ? and(eq(schoolLeaveRequests.workspaceId, workspaceId), eq(schoolLeaveRequests.teacherEmail, normalizeEmail(teacherEmail)))
+    : eq(schoolLeaveRequests.workspaceId, workspaceId);
+  return database.select().from(schoolLeaveRequests).where(filter)
+    .orderBy(desc(schoolLeaveRequests.createdAt)).limit(200);
+}
+
+export async function getSchoolLeaveRequest(workspaceId: number, id: number): Promise<SchoolLeaveRequest | undefined> {
+  const database = await getDb();
+  if (!database) return undefined;
+  const rows = await database.select().from(schoolLeaveRequests)
+    .where(and(eq(schoolLeaveRequests.workspaceId, workspaceId), eq(schoolLeaveRequests.id, id))).limit(1);
+  return rows[0];
+}
+
+export async function reviewSchoolLeaveRequest(input: {
+  workspaceId: number;
+  id: number;
+  status: "approved" | "rejected";
+  reviewerEmail: string;
+  reviewNote?: string;
+}): Promise<SchoolLeaveRequest | undefined> {
+  const database = await getDb();
+  if (!database) throw new Error("Cloud database is not available");
+  const result = await database.update(schoolLeaveRequests).set({
+    status: input.status,
+    reviewerEmail: normalizeEmail(input.reviewerEmail),
+    reviewNote: input.reviewNote?.trim() || null,
+    updatedAt: new Date(),
+  }).where(and(
+    eq(schoolLeaveRequests.workspaceId, input.workspaceId),
+    eq(schoolLeaveRequests.id, input.id),
+    eq(schoolLeaveRequests.status, "pending"),
+  ));
+  if (Number(result[0].affectedRows ?? 0) === 0) return undefined;
+  return getSchoolLeaveRequest(input.workspaceId, input.id);
+}
+
+export async function cancelSchoolLeaveRequest(input: {
+  workspaceId: number;
+  id: number;
+  teacherEmail: string;
+}): Promise<boolean> {
+  const database = await getDb();
+  if (!database) throw new Error("Cloud database is not available");
+  const result = await database.update(schoolLeaveRequests).set({
+    status: "cancelled",
+    updatedAt: new Date(),
+  }).where(and(
+    eq(schoolLeaveRequests.workspaceId, input.workspaceId),
+    eq(schoolLeaveRequests.id, input.id),
+    eq(schoolLeaveRequests.teacherEmail, normalizeEmail(input.teacherEmail)),
+    eq(schoolLeaveRequests.status, "pending"),
+  ));
+  return Number(result[0].affectedRows ?? 0) > 0;
+}
+
+export async function createSchoolAuditLog(input: {
+  workspaceId: number;
+  actorEmail: string;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  entityType: string;
+  entityId?: string;
+  summary: string;
+}): Promise<SchoolAuditLog> {
+  const database = await getDb();
+  if (!database) throw new Error("Cloud database is not available");
+  const result = await database.insert(schoolAuditLogs).values({
+    ...input,
+    actorEmail: normalizeEmail(input.actorEmail),
+    actorName: input.actorName.trim().slice(0, 255),
+    action: input.action.slice(0, 64),
+    entityType: input.entityType.slice(0, 64),
+    entityId: input.entityId?.slice(0, 96) ?? null,
+    summary: input.summary.trim().slice(0, 500),
+  });
+  const rows = await database.select().from(schoolAuditLogs)
+    .where(eq(schoolAuditLogs.id, Number(result[0].insertId))).limit(1);
+  if (!rows[0]) throw new Error("Audit event could not be saved");
+  return rows[0];
+}
+
+export async function listSchoolAuditLogs(workspaceId: number, limit = 100): Promise<SchoolAuditLog[]> {
+  const database = await getDb();
+  if (!database) return [];
+  return database.select().from(schoolAuditLogs)
+    .where(eq(schoolAuditLogs.workspaceId, workspaceId))
+    .orderBy(desc(schoolAuditLogs.createdAt))
+    .limit(Math.min(Math.max(limit, 1), 250));
+}
+
+export async function createSchoolWorkspaceBackup(input: {
+  workspaceId: number;
+  createdByEmail: string;
+  backupType: "automatic" | "manual" | "pre-restore";
+  stateJson: string;
+  stateUpdatedAt: Date;
+}): Promise<SchoolWorkspaceBackup> {
+  const database = await getDb();
+  if (!database) throw new Error("Cloud database is not available");
+  const result = await database.insert(schoolWorkspaceBackups).values({
+    ...input,
+    createdByEmail: normalizeEmail(input.createdByEmail),
+  });
+  const recentBackupRows = await database.select({ id: schoolWorkspaceBackups.id })
+    .from(schoolWorkspaceBackups)
+    .where(eq(schoolWorkspaceBackups.workspaceId, input.workspaceId))
+    .orderBy(desc(schoolWorkspaceBackups.createdAt))
+    .limit(51);
+  const expiredBackupIds = recentBackupRows.slice(50).map((item) => item.id);
+  if (expiredBackupIds.length) {
+    await database.delete(schoolWorkspaceBackups).where(inArray(schoolWorkspaceBackups.id, expiredBackupIds));
+  }
+  const rows = await database.select().from(schoolWorkspaceBackups)
+    .where(eq(schoolWorkspaceBackups.id, Number(result[0].insertId))).limit(1);
+  if (!rows[0]) throw new Error("School backup could not be saved");
+  return rows[0];
+}
+
+export async function listSchoolWorkspaceBackups(workspaceId: number, limit = 30) {
+  const database = await getDb();
+  if (!database) return [];
+  return database.select({
+    id: schoolWorkspaceBackups.id,
+    createdByEmail: schoolWorkspaceBackups.createdByEmail,
+    backupType: schoolWorkspaceBackups.backupType,
+    stateUpdatedAt: schoolWorkspaceBackups.stateUpdatedAt,
+    createdAt: schoolWorkspaceBackups.createdAt,
+  }).from(schoolWorkspaceBackups)
+    .where(eq(schoolWorkspaceBackups.workspaceId, workspaceId))
+    .orderBy(desc(schoolWorkspaceBackups.createdAt))
+    .limit(Math.min(Math.max(limit, 1), 100));
+}
+
+export async function getSchoolWorkspaceBackup(workspaceId: number, id: number): Promise<SchoolWorkspaceBackup | undefined> {
+  const database = await getDb();
+  if (!database) return undefined;
+  const rows = await database.select().from(schoolWorkspaceBackups)
+    .where(and(eq(schoolWorkspaceBackups.workspaceId, workspaceId), eq(schoolWorkspaceBackups.id, id))).limit(1);
+  return rows[0];
+}
+
+/** Exact replacement is reserved for an explicitly confirmed administrator restore. */
+export async function replaceSchoolWorkspaceState(
+  workspaceId: number,
+  input: { stateJson: string; stateUpdatedAt: Date },
+): Promise<SchoolWorkspaceState> {
+  const database = await getDb();
+  if (!database) throw new Error("Cloud database is not available");
+  return database.transaction(async (tx) => {
+    await tx.insert(schoolWorkspaceStates).values({
+      workspaceId,
+      stateJson: JSON.stringify(EMPTY_SCHOOL_STATE),
+      stateUpdatedAt: input.stateUpdatedAt,
+    }).onDuplicateKeyUpdate({ set: { updatedAt: new Date() } });
+    const rows = await tx.select().from(schoolWorkspaceStates)
+      .where(eq(schoolWorkspaceStates.workspaceId, workspaceId)).for("update").limit(1);
+    if (!rows[0]) throw new Error("School workspace state could not be locked for restore");
+    const normalized = parseSchoolState(JSON.parse(input.stateJson));
+    await tx.update(schoolWorkspaceStates).set({
+      stateJson: JSON.stringify(normalized),
+      stateUpdatedAt: input.stateUpdatedAt,
+      updatedAt: new Date(),
+    }).where(eq(schoolWorkspaceStates.workspaceId, workspaceId));
+    const saved = await tx.select().from(schoolWorkspaceStates)
+      .where(eq(schoolWorkspaceStates.workspaceId, workspaceId)).limit(1);
+    if (!saved[0]) throw new Error("Restored school register could not be verified");
+    return saved[0];
   });
 }

@@ -338,3 +338,70 @@ export const mobileOAuthCodes = mysqlTable(
     index("mobile_oauth_code_expiry_index").on(table.expiresAt),
   ],
 );
+
+
+/** Teacher leave requests are scoped to one school workspace. */
+export const schoolLeaveRequests = mysqlTable(
+  "school_leave_requests",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    teacherId: varchar("teacher_id", { length: 96 }).notNull(),
+    teacherName: varchar("teacher_name", { length: 255 }).notNull(),
+    teacherEmail: varchar("teacher_email", { length: 320 }).notNull(),
+    leaveType: mysqlEnum("leave_type", ["casual", "sick", "personal", "other"]).notNull(),
+    startDate: varchar("start_date", { length: 10 }).notNull(),
+    endDate: varchar("end_date", { length: 10 }).notNull(),
+    reason: text("reason").notNull(),
+    status: mysqlEnum("status", ["pending", "approved", "rejected", "cancelled"]).notNull().default("pending"),
+    reviewerEmail: varchar("reviewer_email", { length: 320 }),
+    reviewNote: varchar("review_note", { length: 1000 }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index("school_leave_workspace_status_index").on(table.workspaceId, table.status, table.createdAt),
+    index("school_leave_teacher_dates_index").on(table.workspaceId, table.teacherEmail, table.startDate, table.endDate),
+  ],
+);
+export type SchoolLeaveRequest = typeof schoolLeaveRequests.$inferSelect;
+
+/** Durable server-side audit trail for important school register changes. */
+export const schoolAuditLogs = mysqlTable(
+  "school_audit_logs",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    actorEmail: varchar("actor_email", { length: 320 }).notNull(),
+    actorName: varchar("actor_name", { length: 255 }).notNull(),
+    actorRole: varchar("actor_role", { length: 32 }).notNull(),
+    action: varchar("action", { length: 64 }).notNull(),
+    entityType: varchar("entity_type", { length: 64 }).notNull(),
+    entityId: varchar("entity_id", { length: 96 }),
+    summary: varchar("summary", { length: 500 }).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("school_audit_workspace_created_index").on(table.workspaceId, table.createdAt),
+    index("school_audit_workspace_entity_index").on(table.workspaceId, table.entityType, table.entityId),
+  ],
+);
+export type SchoolAuditLog = typeof schoolAuditLogs.$inferSelect;
+
+/** Immutable cloud snapshots protect the shared register before daily writes and restores. */
+export const schoolWorkspaceBackups = mysqlTable(
+  "school_workspace_backups",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    createdByEmail: varchar("created_by_email", { length: 320 }).notNull(),
+    backupType: mysqlEnum("backup_type", ["automatic", "manual", "pre-restore"]).notNull(),
+    stateJson: mediumtext("state_json").notNull(),
+    stateUpdatedAt: timestamp("state_updated_at").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("school_backup_workspace_created_index").on(table.workspaceId, table.createdAt),
+  ],
+);
+export type SchoolWorkspaceBackup = typeof schoolWorkspaceBackups.$inferSelect;

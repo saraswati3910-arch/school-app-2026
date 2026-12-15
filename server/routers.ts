@@ -40,6 +40,33 @@ const cloudAttendanceInput = z.object({
 
 const schoolClass = z.number().int().min(-2).max(10);
 const timestampText = z.string().datetime({ offset: true });
+async function recordSchoolAudit(
+  access: { workspace: { id: number }; member: { email: string; role: db.SchoolWorkspaceRole } },
+  actorName: string,
+  action: string,
+  entityType: string,
+  summary: string,
+  entityId?: string,
+) {
+  if (typeof db.createSchoolAuditLog !== "function") return;
+  try {
+    await db.createSchoolAuditLog({
+      workspaceId: access.workspace.id,
+      actorEmail: access.member.email,
+      actorName: actorName || access.member.email,
+      actorRole: access.member.role,
+      action,
+      entityType,
+      entityId,
+      summary,
+    });
+  } catch (error) {
+    // Audit logging must never turn a successful register save into a failed
+    // user operation, but the failure remains visible in server logs.
+    console.warn("[School audit] Could not record activity:", error);
+  }
+}
+
 async function recordLoginActivity(input: { workspaceId: number; email: string; role: db.SchoolWorkspaceRole; displayName: string; loginMethod: string }) {
   if (typeof db.recordSchoolLoginActivity !== "function") return;
   try {
@@ -762,10 +789,163 @@ export const appRouter = router({
           stateJson: JSON.stringify(mergedState),
           stateUpdatedAt: new Date(Math.max(Date.now(), Date.parse(input.stateUpdatedAt))),
         });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "sync", "register", "Synchronized school register.");
         return {
           state: schoolState.parse(parseJson(stored.stateJson, {})),
           stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString(),
         };
+      }),
+  }),
+  schoolBackups: router({
+    list: protectedProcedure.query(async ({ ctx }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      requireAdministrator(access);
+      return db.listSchoolWorkspaceBackups(access.workspace.id, 50);
+    }),
+    create: protectedProcedure
+      .mutation(async ({ ctx }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        const current = await db.getSchoolWorkspaceState(access.workspace.id);
+        if (!current) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "The school register has not reached Cloud yet. Sync the school data first, then create a Cloud backup." });
+        }
+        const state = parseSchoolState(parseJson(current.stateJson, {}));
+        const backup = await db.createSchoolWorkspaceBackup({
+          workspaceId: access.workspace.id,
+          createdByEmail: access.member.email,
+          backupType: "manual",
+          stateJson: JSON.stringify(state),
+          stateUpdatedAt: current.stateUpdatedAt,
+        });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "create", "backup", "Created a manual cloud backup.", String(backup.id));
+        return { id: backup.id, createdAt: new Date(backup.createdAt).toISOString(), backupType: backup.backupType };
+      }),
+    restore: protectedProcedure
+      .input(z.object({
+        backupId: z.number().int().positive().optional(),
+        state: schoolState.optional(),
+      }).refine((value) => Boolean(value.backupId || value.state), "Choose a cloud backup or provide a validated backup file."))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        const selectedBackup = input.backupId
+          ? await db.getSchoolWorkspaceBackup(access.workspace.id, input.backupId)
+          : undefined;
+        if (input.backupId && !selectedBackup) throw new TRPCError({ code: "NOT_FOUND", message: "The selected cloud backup was not found." });
+        const restoredState = parseSchoolState(input.state ?? parseJson(selectedBackup?.stateJson ?? "null", null));
+        const current = await db.getSchoolWorkspaceState(access.workspace.id);
+        if (current) {
+          await db.createSchoolWorkspaceBackup({
+            workspaceId: access.workspace.id,
+            createdByEmail: access.member.email,
+            backupType: "pre-restore",
+            stateJson: current.stateJson,
+            stateUpdatedAt: current.stateUpdatedAt,
+          });
+        }
+        const stored = await db.replaceSchoolWorkspaceState(access.workspace.id, {
+          stateJson: JSON.stringify(restoredState),
+          stateUpdatedAt: new Date(),
+        });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "restore", "backup", input.backupId ? "Restored a cloud backup." : "Restored a validated local backup file.", String(input.backupId ?? ""));
+        return {
+          state: schoolState.parse(parseJson(stored.stateJson, {})),
+          stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString(),
+        };
+      }),
+  }),
+  schoolAudit: router({
+    list: protectedProcedure
+      .input(z.object({ limit: z.number().int().min(1).max(250).default(100) }).optional())
+      .query(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        return db.listSchoolAuditLogs(access.workspace.id, input?.limit ?? 100);
+      }),
+  }),
+  schoolLeave: router({
+    listMine: protectedProcedure.query(async ({ ctx }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      if (access.member.role === "admin" || access.member.role === "guardian" || !access.member.teacherId) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "A linked teacher account is required to view personal leave requests." });
+      }
+      return db.listSchoolLeaveRequests(access.workspace.id, access.member.email);
+    }),
+    listForAdmin: protectedProcedure.query(async ({ ctx }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      requireAdministrator(access);
+      return db.listSchoolLeaveRequests(access.workspace.id);
+    }),
+    create: protectedProcedure
+      .input(z.object({
+        leaveType: z.enum(["casual", "sick", "personal", "other"]),
+        startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        reason: z.string().trim().min(3).max(1000),
+      }).refine((value) => value.endDate >= value.startDate, {
+        message: "The end date must be on or after the start date.",
+        path: ["endDate"],
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        if (access.member.role === "admin" || access.member.role === "guardian" || !access.member.teacherId ||
+            !["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"].includes(access.member.role)) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Only linked school staff can request leave." });
+        }
+        const state = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        const teacher = state.teachers.find((item) => item.id === access.member.teacherId);
+        if (!teacher) throw new TRPCError({ code: "FORBIDDEN", message: "The linked teacher profile is no longer active in the staff register." });
+        const existing = await db.listSchoolLeaveRequests(access.workspace.id, access.member.email);
+        const overlaps = existing.some((item) =>
+          (item.status === "pending" || item.status === "approved") &&
+          input.startDate <= item.endDate && input.endDate >= item.startDate,
+        );
+        if (overlaps) throw new TRPCError({ code: "CONFLICT", message: "A pending or approved leave request already overlaps these dates." });
+        const request = await db.createSchoolLeaveRequest({
+          workspaceId: access.workspace.id,
+          teacherId: teacher.id,
+          teacherName: teacher.fullName,
+          teacherEmail: access.member.email,
+          leaveType: input.leaveType,
+          startDate: input.startDate,
+          endDate: input.endDate,
+          reason: input.reason,
+        });
+        await recordSchoolAudit(access, ctx.user.name ?? teacher.fullName, "request", "leave", `Requested leave from ${input.startDate} to ${input.endDate}.`, String(request.id));
+        return request;
+      }),
+    cancel: protectedProcedure
+      .input(z.object({ id: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        if (!access.member.teacherId || access.member.role === "admin" || access.member.role === "guardian") {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Only the requesting teacher can withdraw a pending leave request." });
+        }
+        const cancelled = await db.cancelSchoolLeaveRequest({ workspaceId: access.workspace.id, id: input.id, teacherEmail: access.member.email });
+        if (!cancelled) throw new TRPCError({ code: "CONFLICT", message: "Only your pending leave requests can be withdrawn." });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "withdraw", "leave", "Withdrew a pending leave request.", String(input.id));
+        return { success: true } as const;
+      }),
+    review: protectedProcedure
+      .input(z.object({ id: z.number().int().positive(), status: z.enum(["approved", "rejected"]), reviewNote: z.string().trim().max(1000).optional() }))
+      .mutation(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        const existing = await db.getSchoolLeaveRequest(access.workspace.id, input.id);
+        if (!existing || existing.status !== "pending") {
+          throw new TRPCError({ code: "CONFLICT", message: "This leave request is missing or has already been reviewed." });
+        }
+        const updated = await db.reviewSchoolLeaveRequest({
+          workspaceId: access.workspace.id,
+          id: input.id,
+          status: input.status,
+          reviewerEmail: access.member.email,
+          reviewNote: input.reviewNote,
+        });
+        if (!updated) throw new TRPCError({ code: "CONFLICT", message: "This leave request was already reviewed by another administrator." });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, input.status, "leave", `${input.status === "approved" ? "Approved" : "Rejected"} leave request for ${existing.teacherName}.`, String(input.id));
+        return updated;
       }),
   }),
   schoolRoutine: router({
@@ -1032,6 +1212,7 @@ export const appRouter = router({
           }, ...(existingState.activityEntries ?? [])].slice(0, 500),
         };
         const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "save", "proxy", `Saved ${input.assignments.length} proxy period(s) for ${absentTeacher.fullName} on ${input.date}.`);
         const savedState = parseSchoolState(parseJson(stored.stateJson, {}));
         return {
           state: schoolState.parse(projectWorkspaceStateForMember(savedState, access)),
@@ -1066,6 +1247,7 @@ export const appRouter = router({
           }, ...(existingState.activityEntries ?? [])].slice(0, 500),
         };
         const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "remove", "proxy", `Removed proxy for ${assignment.classNumber}, Period ${assignment.period} on ${assignment.date}.`, assignment.id);
         const savedState = parseSchoolState(parseJson(stored.stateJson, {}));
         return {
           state: schoolState.parse(projectWorkspaceStateForMember(savedState, access)),
@@ -1129,6 +1311,9 @@ export const appRouter = router({
         stateJson: JSON.stringify(nextState),
         stateUpdatedAt: new Date(),
       });
+      const presentCount = Object.values(input.marks).filter((status) => status === "present").length;
+      const absentCount = Object.values(input.marks).filter((status) => status === "absent").length;
+      await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "save", "attendance", `Saved attendance for class ${input.classNumber} on ${input.date}: ${presentCount} present, ${absentCount} absent.`);
       if (access.member.role === "attendance_class_teacher" || access.member.role === "class_teacher") {
         const present = Object.values(input.marks).filter((status) => status === "present").length;
         const absent = Object.values(input.marks).filter((status) => status === "absent").length;
@@ -1160,6 +1345,7 @@ export const appRouter = router({
         const nextStudent = { ...input, id: `student-${crypto.randomUUID()}`, createdAt: timestamp, updatedAt: timestamp, isActive: true };
         const nextState = { ...existingState, students: [...existingState.students, nextStudent] };
         const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "create", "student", `Added ${nextStudent.fullName} in Class ${nextStudent.classNumber}.`, nextStudent.id);
         return { student: nextStudent, state: schoolState.parse(projectWorkspaceStateForMember(parseSchoolState(parseJson(stored.stateJson, {})), access)), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
       }),
     archive: protectedProcedure
@@ -1178,6 +1364,7 @@ export const appRouter = router({
         const timestamp = new Date().toISOString();
         const nextState = { ...existingState, students: existingState.students.map((item) => item.id === input.studentId ? { ...item, isActive: false, updatedAt: timestamp } : item) };
         const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "archive", "student", `Archived ${existingStudent.fullName} in Class ${existingStudent.classNumber}.`, existingStudent.id);
         return { state: schoolState.parse(projectWorkspaceStateForMember(parseSchoolState(parseJson(stored.stateJson, {})), access)), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
       }),
     updateDetails: protectedProcedure
@@ -1196,6 +1383,7 @@ export const appRouter = router({
         const nextStudent = { ...student, ...input.patch, updatedAt: new Date().toISOString() };
         const nextState = { ...existingState, students: existingState.students.map((item) => item.id === student.id ? nextStudent : item) };
         const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "update", "student", `Updated student details for ${student.fullName}.`, student.id);
         return { state: schoolState.parse(projectWorkspaceStateForMember(parseSchoolState(parseJson(stored.stateJson, {})), access)), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
       }),
     bulkUpdateDetails: protectedProcedure
@@ -1215,6 +1403,7 @@ export const appRouter = router({
         const timestamp = new Date().toISOString();
         const nextState = { ...existingState, students: existingState.students.map((student) => selectedIds.has(student.id) ? { ...student, ...input.patch, updatedAt: timestamp } : student) };
         const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "bulk-update", "student", `Bulk updated details for ${selectedStudents.length} students.`);
         return { state: schoolState.parse(projectWorkspaceStateForMember(parseSchoolState(parseJson(stored.stateJson, {})), access)), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
       }),
   }),
@@ -1265,6 +1454,7 @@ export const appRouter = router({
       });
       const nextState = { ...existingState, examRecords: nextRecords };
       const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+      await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "save", "exam-marks", `Saved ${input.component} marks for Class ${input.classNumber}, ${subject.name}, ${input.term}.`);
       return { state: schoolState.parse(projectWorkspaceStateForMember(parseSchoolState(parseJson(stored.stateJson, {})), access)), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
     }),
   }),
@@ -1284,6 +1474,7 @@ export const appRouter = router({
       const record = { ...input, id: existing?.id ?? `assessment-${crypto.randomUUID()}`, createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp };
       const nextState = { ...existingState, continuousAssessments: existing ? (existingState.continuousAssessments ?? []).map((item) => item.id === existing.id ? record : item) : [...(existingState.continuousAssessments ?? []), record] };
       const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+      await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "save", "assessment", `Saved assessment for Class ${input.classNumber}, ${input.area}, ${input.term ?? "Yearly"}.`, record.id);
       return { record, state: schoolState.parse(projectWorkspaceStateForMember(parseSchoolState(parseJson(stored.stateJson, {})), access)), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
     }),
   }),
@@ -1320,6 +1511,7 @@ export const appRouter = router({
           authorEmail: access.member.email,
           audience: input.audience,
         });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "publish", "notice", `Published a school notice: ${notice.title}.`, String(notice.id));
         const attachment = uploadedAttachment ? await db.createSchoolNoticeAttachment({
           workspaceId: access.workspace.id,
           noticeId: notice.id,
@@ -1337,6 +1529,7 @@ export const appRouter = router({
         const access = await requireWorkspaceAccess(ctx);
         requireAdministrator(access);
         await db.deleteSchoolNotice(access.workspace.id, input.id);
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "delete", "notice", "Deleted a school notice.", String(input.id));
         return { success: true } as const;
       }),
     attachmentUrl: protectedProcedure
@@ -1487,6 +1680,7 @@ export const appRouter = router({
           details: input.details,
           authorEmail: ctx.user.email ?? "unknown@school.local",
         });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "publish", "homework", `Published homework for Class ${input.classNumber}, ${input.subject}.`, String(homework.id));
         let attachment = null;
         if (uploadedAttachment) {
           attachment = await db.createSchoolHomeworkAttachment({ workspaceId: access.workspace.id, homeworkId: homework.id, storageKey: uploadedAttachment.key, fileName: uploadedAttachment.fileName, mimeType: uploadedAttachment.mimeType, byteSize: uploadedAttachment.byteSize });
@@ -1583,10 +1777,12 @@ export const appRouter = router({
         } else if (!input.studentId || !state.students.some((student) => student.id === input.studentId && student.isActive !== false)) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "Choose an active student for this guardian account." });
         }
-        return db.createSchoolLoginAccount({
+        const account = await db.createSchoolLoginAccount({
           workspaceId: access.workspace.id,
           ...input,
         });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "create", "account", `Created a ${input.accountRole} login for ${input.displayName} with ${input.accountRole === "teacher" ? input.teacherAccessRole : "guardian"} access.`, String(account.id));
+        return account;
       }),
     updateLoginAccount: protectedProcedure
       .input(z.object({
@@ -1599,6 +1795,7 @@ export const appRouter = router({
         requireAdministrator(access);
         const updated = await db.updateSchoolLoginAccount({ workspaceId: access.workspace.id, ...input });
         if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "Account not found." });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, input.password ? "reset-password" : "update", "account", `Updated the login details for ${updated.displayName}.`, String(updated.id));
         return updated;
       }),
     setLoginAccountActive: protectedProcedure
@@ -1608,6 +1805,7 @@ export const appRouter = router({
         requireAdministrator(access);
         const updated = await db.setSchoolLoginAccountActive(access.workspace.id, input.id, input.active);
         if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "Account not found." });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, input.active ? "enable" : "disable", "account", `${input.active ? "Enabled" : "Disabled"} login for ${updated.displayName}.`, String(updated.id));
         return updated;
       }),
     loginActivity: protectedProcedure
@@ -1628,12 +1826,14 @@ export const appRouter = router({
         if (input.email.trim().toLowerCase() === db.INITIAL_ADMIN_EMAIL) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "The initial administrator role cannot be changed." });
         }
-        return db.upsertSchoolWorkspaceMember({
+        const member = await db.upsertSchoolWorkspaceMember({
           workspaceId: access.workspace.id,
           email: input.email,
           role: input.role,
           teacherId: input.role === "attendance_teacher" || input.role === "class_teacher" || input.role === "attendance_class_teacher" ? input.teacherId : undefined,
         });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "assign", "staff-access", `Assigned ${input.role} access to ${member.email}.`, String(member.id));
+        return member;
       }),
     removeTeacher: protectedProcedure
       .input(z.object({ email: z.string().email().max(320) }))
@@ -1644,6 +1844,7 @@ export const appRouter = router({
           throw new TRPCError({ code: "BAD_REQUEST", message: "The initial administrator cannot be removed." });
         }
         await db.removeSchoolWorkspaceMember(access.workspace.id, input.email);
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "remove", "staff-access", `Removed school access for ${input.email.trim().toLowerCase()}.`);
         return { success: true } as const;
       }),
     guardianRequests: protectedProcedure.query(async ({ ctx }) => {
