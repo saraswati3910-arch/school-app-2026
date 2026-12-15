@@ -1777,10 +1777,12 @@ export const appRouter = router({
         } else if (!input.studentId || !state.students.some((student) => student.id === input.studentId && student.isActive !== false)) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "Choose an active student for this guardian account." });
         }
-        return db.createSchoolLoginAccount({
+        const account = await db.createSchoolLoginAccount({
           workspaceId: access.workspace.id,
           ...input,
         });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "create", "account", `Created a ${input.accountRole} login for ${input.displayName} with ${input.accountRole === "teacher" ? input.teacherAccessRole : "guardian"} access.`, String(account.id));
+        return account;
       }),
     updateLoginAccount: protectedProcedure
       .input(z.object({
@@ -1793,6 +1795,7 @@ export const appRouter = router({
         requireAdministrator(access);
         const updated = await db.updateSchoolLoginAccount({ workspaceId: access.workspace.id, ...input });
         if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "Account not found." });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, input.password ? "reset-password" : "update", "account", `Updated the login details for ${updated.displayName}.`, String(updated.id));
         return updated;
       }),
     setLoginAccountActive: protectedProcedure
@@ -1802,6 +1805,7 @@ export const appRouter = router({
         requireAdministrator(access);
         const updated = await db.setSchoolLoginAccountActive(access.workspace.id, input.id, input.active);
         if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "Account not found." });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, input.active ? "enable" : "disable", "account", `${input.active ? "Enabled" : "Disabled"} login for ${updated.displayName}.`, String(updated.id));
         return updated;
       }),
     loginActivity: protectedProcedure
@@ -1822,12 +1826,14 @@ export const appRouter = router({
         if (input.email.trim().toLowerCase() === db.INITIAL_ADMIN_EMAIL) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "The initial administrator role cannot be changed." });
         }
-        return db.upsertSchoolWorkspaceMember({
+        const member = await db.upsertSchoolWorkspaceMember({
           workspaceId: access.workspace.id,
           email: input.email,
           role: input.role,
           teacherId: input.role === "attendance_teacher" || input.role === "class_teacher" || input.role === "attendance_class_teacher" ? input.teacherId : undefined,
         });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "assign", "staff-access", `Assigned ${input.role} access to ${member.email}.`, String(member.id));
+        return member;
       }),
     removeTeacher: protectedProcedure
       .input(z.object({ email: z.string().email().max(320) }))
@@ -1838,6 +1844,7 @@ export const appRouter = router({
           throw new TRPCError({ code: "BAD_REQUEST", message: "The initial administrator cannot be removed." });
         }
         await db.removeSchoolWorkspaceMember(access.workspace.id, input.email);
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "remove", "staff-access", `Removed school access for ${input.email.trim().toLowerCase()}.`);
         return { success: true } as const;
       }),
     guardianRequests: protectedProcedure.query(async ({ ctx }) => {
