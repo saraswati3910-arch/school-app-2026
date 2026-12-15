@@ -127,7 +127,7 @@ export default function RoutineScreen() {
         ignoredRows={ignoredRoutineRows}
         imageUri={routineImageUri}
         onClose={() => setRoutineReviewVisible(false)}
-        onSaved={() => { setRoutineReviewVisible(false); setClassNumber(routineDrafts[0]?.classNumber ?? classNumber); setTerm(routineImportTerm); setDay(routineDrafts[0]?.day ?? "All days"); }}
+        onSaved={(savedTerm) => { setRoutineReviewVisible(false); setClassNumber(routineDrafts[0]?.classNumber ?? classNumber); setTerm(savedTerm); setDay(routineDrafts[0]?.day ?? "All days"); }}
         setEntries={setRoutineDrafts}
         term={routineImportTerm}
         visible={routineReviewVisible}
@@ -218,7 +218,7 @@ function RoutineImageReviewModal({ entries, setEntries, teachers, imageUri, igno
   term: string;
   visible: boolean;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (savedTerm: string) => void;
 }) {
   const { saveRoutineEntriesBulk, state } = useSchoolData();
   const [activeTerm, setActiveTerm] = useState(term);
@@ -271,7 +271,7 @@ function RoutineImageReviewModal({ entries, setEntries, teachers, imageUri, igno
               teacherIds: entry.teacherIds,
             })));
             Alert.alert("Routine Import सफल", `${entries.length} वटा period सुरक्षित गरियो। अब Teacher/Class अनुसार Routine र Proxy मा प्रयोग हुन्छ।`);
-            onSaved();
+            onSaved(activeTerm.trim());
           },
         },
       ],
@@ -287,13 +287,18 @@ function RoutineImageReviewModal({ entries, setEntries, teachers, imageUri, igno
         {ignoredRows > 0 ? <View style={styles.importWarning}><Text style={styles.importWarningText}>{ignoredRows} वटा अस्पष्ट/अपूर्ण cell छुटाइएको छ। Original timetable सँग तुलना गर्नुहोस्।</Text></View> : null}
         {entries.map((entry, index) => (
           <View key={`${entry.classNumber}-${entry.day}-${entry.period}-${index}`} style={styles.importEntryCard}>
-            <Text style={styles.importEntryTitle}>Entry {index + 1}</Text>
+            <View style={styles.importEntryHead}>
+              <Text style={styles.importEntryTitle}>Entry {index + 1}</Text>
+              <Pressable accessibilityRole="button" onPress={() => setEntries(entries.filter((_, entryIndex) => entryIndex !== index))}>
+                <Text style={styles.importRemoveText}>Remove</Text>
+              </Pressable>
+            </View>
             <PillSelector items={CLASS_OPTIONS} label="Class" onChange={(value) => updateEntry(index, { classNumber: value })} value={entry.classNumber} />
             <PillSelector items={DAY_OPTIONS} label="Day" onChange={(value) => updateEntry(index, { day: value })} value={entry.day} />
             <PillSelector items={PERIOD_OPTIONS} label="Period" onChange={(value) => updateEntry(index, { period: value })} value={entry.period} />
             <Field label="Subject" onChangeText={(value) => updateEntry(index, { subject: value })} value={entry.subject} />
             {entry.unmatchedTeacherNames.length ? <View style={styles.importWarning}><Text style={styles.importWarningText}>नमिलेको नाम: {entry.unmatchedTeacherNames.join(", ")}। तलबाट सही Teacher छान्नुहोस्।</Text></View> : null}
-            <TeacherMultiSelect selectedIds={entry.teacherIds} teachers={teachers} onChange={(value) => updateEntry(index, { teacherIds: value })} />
+            <TeacherMultiSelect selectedIds={entry.teacherIds} teachers={teachers} onChange={(value) => updateEntry(index, { teacherIds: value, unmatchedTeacherNames: value.length ? [] : entry.unmatchedTeacherNames })} />
           </View>
         ))}
         <View style={schoolStyles.formActions}>
@@ -310,7 +315,9 @@ const styles = StyleSheet.create({
   importIntro: { color: "#334E68", fontSize: 13, lineHeight: 19, fontWeight: "600" },
   importImage: { width: "100%", height: 170, backgroundColor: "#F3F7FC", borderRadius: 12 },
   importEntryCard: { borderColor: "#D9E2EF", borderWidth: 1, borderRadius: 14, padding: 12, gap: 10 },
+  importEntryHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   importEntryTitle: { color: "#1D4ED8", fontSize: 13, fontWeight: "800" },
+  importRemoveText: { color: "#B42318", fontSize: 12, fontWeight: "800", padding: 5 },
   importWarning: { backgroundColor: "#FFF7E6", borderColor: "#F6D79B", borderWidth: 1, borderRadius: 10, padding: 10 },
   importWarningText: { color: "#7A4A00", fontSize: 12, lineHeight: 17, fontWeight: "700" },
   linkCard: { alignItems: "flex-start", backgroundColor: "#EAF7EE", borderRadius: 14, flexDirection: "row", gap: 10, padding: 13 },
