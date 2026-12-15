@@ -2,7 +2,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import * as XLSX from "xlsx";
-import type { AssessmentFramework, ContinuousAssessmentRecord, Student } from "@/lib/school-data";
+import type { AssessmentFramework, ContinuousAssessmentRecord, ExamTerm, Student } from "@/lib/school-data";
 import { calculateSubjectAchievementGrades, gradeAchievementPercentage } from "./assessment-grade-data";
 export { getFinalAssessedOutcomes } from "./assessment-grade-data";
 
