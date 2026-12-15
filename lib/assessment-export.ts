@@ -126,7 +126,7 @@ export function getFinalAssessedOutcomes(records: ContinuousAssessmentRecord[], 
   for (const record of records) {
     const recordTerm = record.term ?? "Yearly";
     if (term && recordTerm !== term) continue;
-    const key = [recordTerm, record.framework, record.classNumber, record.area, record.lesson ?? "", record.indicator].join("::");
+    const key = [term ? recordTerm : "all-terms", record.framework, record.classNumber, record.area, record.lesson ?? "", record.indicator].join("::");
     const previous = selected.get(key);
     if (!previous || isLaterAssessment(record, previous)) selected.set(key, record);
   }
@@ -155,7 +155,7 @@ export function buildStudentSubjectGradeSheetHtml(input: {
   schoolAddress: string;
   student: Student;
   framework: AssessmentFramework;
-  term: ExamTerm;
+  term?: ExamTerm;
   records: ContinuousAssessmentRecord[];
   subjectAreas: string[];
 }) {
@@ -182,7 +182,7 @@ export function buildStudentSubjectGradeSheetHtml(input: {
     <h2>विद्यार्थीको विषयगत समग्र उपलब्धि ग्रेडसिट</h2>
     <div class="meta"><div><b>विद्यार्थी:</b> ${esc(input.student.fullName)}</div><div><b>कक्षा:</b> ${input.student.classNumber}</div>
       <div><b>अभिभावक:</b> ${esc(input.student.guardianName)}</div><div><b>मूल्याङ्कन समूह:</b> ${frameworkLabel}</div>
-      <div><b>अवधि:</b> ${esc(input.term)}</div><div><b>मूल्याङ्कन भएका सिकाइ उपलब्धि:</b> ${totalOutcomes}</div>
+      <div><b>अवधि:</b> ${esc(input.term ?? "समग्र (सबै term)")}</div><div><b>मूल्याङ्कन भएका सिकाइ उपलब्धि:</b> ${totalOutcomes}</div>
     </div>
     <table><thead><tr><th>क्र.सं.</th><th>विषय / विषयक्षेत्र</th><th>मूल्याङ्कन गरिएका उपलब्धि</th><th>उपलब्धि प्रतिशत</th><th>ग्रेड</th><th>GP</th><th>उपलब्धि स्तर</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="foot"><b>गणना विधि:</b> (मूल्याङ्कन गरिएका सिकाइ उपलब्धिका स्तरको जम्मा ÷ (४ × मूल्याङ्कन गरिएका सिकाइ उपलब्धिको सङ्ख्या)) × १००। मूल्याङ्कन नभएका उपलब्धि शून्य मानिएको छैन। सहयोगपछि पुनर्मूल्याङ्कन गरिएको भए सोही उपलब्धिको पछिल्लो सहयोगपछिको स्तर मात्र गणना गरिएको छ।<br/>
@@ -197,7 +197,7 @@ export async function printStudentSubjectGradeSheet(input: {
   schoolAddress: string;
   student: Student;
   framework: AssessmentFramework;
-  term: ExamTerm;
+  term?: ExamTerm;
   records: ContinuousAssessmentRecord[];
   subjectAreas: string[];
 }) {
@@ -219,7 +219,7 @@ export async function printStudentSubjectGradeSheet(input: {
 export async function printBulkStudentSubjectGradeSheets(
   schoolName: string,
   schoolAddress: string,
-  reports: Array<{ student: Student; framework: AssessmentFramework; term: ExamTerm; records: ContinuousAssessmentRecord[]; subjectAreas: string[] }>,
+  reports: Array<{ student: Student; framework: AssessmentFramework; term?: ExamTerm; records: ContinuousAssessmentRecord[]; subjectAreas: string[] }>,
 ) {
   if (!reports.length) throw new Error("Select at least one student to print subject grade sheets.");
   const sections = reports.map((report) => {
