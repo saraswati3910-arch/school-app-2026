@@ -24,7 +24,7 @@ describe("class-wise student details Excel export", () => {
     expect(rows[3]).toEqual(["Class-wise Student Details Register"]);
     expect(rows[5]).toEqual(["Total students", 2]);
     expect(rows[7]).toEqual(["S.N.", "Student name", "Class", "Date of birth (B.S.)", "Parent name(s)", "Guardian name", "Guardian phone", "Address", "Notes"]);
-    expect(rows[8]).toEqual([1, "Anil Karki", "Class 4", "2072-02-10", "Ramesh Karki and Sita Karki", "Sita Karki", "9800000000", "Kanakai-2", "—"]);
+    expect(rows[8]).toEqual([1, "Anil Karki", "Class 4", "2072-02-10", "Ramesh Karki and Sita Karki", "Sita Karki", "9800000000", "Kanakai-2", ""]);
     expect(rows[9]).toEqual([2, "Bina Rai", "Class 4", "2072-04-15", "Kamal Rai and Maya Rai", "Maya Rai", "9812345678", "Jamunabari", "Bus route A"]);
   });
 });
