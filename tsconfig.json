@@ -24,6 +24,9 @@
   ],
   "exclude": [
     "node_modules",
-    "dist"
+    "dist",
+    "db.ts",
+    "routers.ts",
+    "storage.ts"
   ]
 }
