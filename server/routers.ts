@@ -1509,6 +1509,7 @@ export const appRouter = router({
           authorEmail: access.member.email,
           audience: input.audience,
         });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "publish", "notice", `Published a school notice: ${notice.title}.`, String(notice.id));
         const attachment = uploadedAttachment ? await db.createSchoolNoticeAttachment({
           workspaceId: access.workspace.id,
           noticeId: notice.id,
@@ -1526,6 +1527,7 @@ export const appRouter = router({
         const access = await requireWorkspaceAccess(ctx);
         requireAdministrator(access);
         await db.deleteSchoolNotice(access.workspace.id, input.id);
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "delete", "notice", "Deleted a school notice.", String(input.id));
         return { success: true } as const;
       }),
     attachmentUrl: protectedProcedure
@@ -1676,6 +1678,7 @@ export const appRouter = router({
           details: input.details,
           authorEmail: ctx.user.email ?? "unknown@school.local",
         });
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "publish", "homework", `Published homework for Class ${input.classNumber}, ${input.subject}.`, String(homework.id));
         let attachment = null;
         if (uploadedAttachment) {
           attachment = await db.createSchoolHomeworkAttachment({ workspaceId: access.workspace.id, homeworkId: homework.id, storageKey: uploadedAttachment.key, fileName: uploadedAttachment.fileName, mimeType: uploadedAttachment.mimeType, byteSize: uploadedAttachment.byteSize });
