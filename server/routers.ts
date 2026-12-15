@@ -943,7 +943,7 @@ export const appRouter = router({
           reviewerEmail: access.member.email,
           reviewNote: input.reviewNote,
         });
-        if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "Leave request could not be reviewed." });
+        if (!updated) throw new TRPCError({ code: "CONFLICT", message: "This leave request was already reviewed by another administrator." });
         await recordSchoolAudit(access, ctx.user.name ?? access.member.email, input.status, "leave", `${input.status === "approved" ? "Approved" : "Rejected"} leave request for ${existing.teacherName}.`, String(input.id));
         return updated;
       }),
