@@ -20,7 +20,7 @@ export default function ProxyScreen() {
   const { access, state, saveProxyAssignments, removeProxyAssignmentSecure } = useSchoolData();
   const canManageTeacherProxy = ["attendance_teacher", "class_teacher", "attendance_class_teacher"].includes(access.role) && Boolean(access.teacherId);
   const canManageProxy = access.canManageSchool || canManageTeacherProxy;
-  const selectableAbsentTeachers = access.canManageSchool ? state.teachers : state.teachers.filter((teacher) => teacher.id === access.teacherId);
+  const selectableAbsentTeachers = state.teachers;
   const [date, setDate] = useState(getTodayKey());
   const [term, setTerm] = useState("Term 1");
   const [day, setDay] = useState<RoutineDay>("All days");
@@ -165,7 +165,7 @@ export default function ProxyScreen() {
             </View>
             <Text style={styles.listTitle}>Saved proxy schedule · {date}</Text>
           </View>}
-          renderItem={({ item }) => <AssignmentRow assignment={item} state={state} canDelete={access.canManageSchool || (canManageTeacherProxy && item.absentTeacherId === access.teacherId)} onDelete={() => void removeProxyAssignmentSecure(item.id).catch((error) => Alert.alert("Could not remove proxy", error instanceof Error ? error.message : "Please try again."))} />}
+          renderItem={({ item }) => <AssignmentRow assignment={item} state={state} canDelete={canManageProxy} onDelete={() => void removeProxyAssignmentSecure(item.id).catch((error) => Alert.alert("Could not remove proxy", error instanceof Error ? error.message : "Please try again."))} />}
           showsVerticalScrollIndicator={false}
         />
       </View>
