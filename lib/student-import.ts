@@ -33,7 +33,21 @@ export async function pickStudentWorkbook(defaultClass?: SchoolClass): Promise<S
   const workbook = XLSX.read(base64, { type: "base64", cellDates: true });
   const rows = workbook.SheetNames
     .filter((sheetName) => sheetName.trim().toLowerCase() !== "overview")
-    .flatMap((sheetName) => XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets[sheetName]!, { defval: "" }));
+    .flatMap((sheetName) => {
+      const sheet = workbook.Sheets[sheetName]!;
+      const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "" });
+      const normalizeHeader = (value: unknown) => text(value).toLowerCase().replace(/[^a-z0-9]+/g, "");
+      const headerIndex = matrix.findIndex((line) =>
+        line.some((cell) => ["studentname", "fullname", "name"].includes(normalizeHeader(cell))),
+      );
+      if (headerIndex >= 0) {
+        const headers = matrix[headerIndex]!.map((cell) => text(cell));
+        return matrix.slice(headerIndex + 1).map((line) =>
+          Object.fromEntries(headers.map((header, index) => [header, line[index] ?? ""])),
+        );
+      }
+      return XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
+    });
   return rows.flatMap((row) => {
     const entries = Object.entries(row);
     const normalized = Object.fromEntries(entries.map(([key, value]) => [key.trim().toLowerCase().replace(/[^a-z0-9]+/g, ""), value]));
