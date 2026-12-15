@@ -33,22 +33,57 @@ async function startServer() {
   const app = express();
   const server = createServer(app);
 
-  // Enable CORS for all routes - reflect the request origin to support credentials
+  // Only allow the published school app and explicitly configured trusted origins.
+  // Reflecting arbitrary Origin headers together with credentials would expose
+  // cookie-authenticated mutations to cross-site requests.
+  const configuredCorsOrigins = new Set(
+    (process.env.CORS_ALLOWED_ORIGINS ?? "")
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean),
+  );
+  const isAllowedCorsOrigin = (origin: string) => {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.origin !== origin) return false;
+      if (origin === "https://school-app-2026.onrender.com") return true;
+      if (configuredCorsOrigins.has(origin)) return true;
+      if (
+        process.env.NODE_ENV !== "production" &&
+        (parsed.hostname === "localhost" ||
+          parsed.hostname === "127.0.0.1" ||
+          parsed.hostname === "::1")
+      ) return true;
+      return false;
+    } catch {
+      return false;
+    }
+  };
+
   app.use((req, res, next) => {
     const origin = req.headers.origin;
+    if (origin && !isAllowedCorsOrigin(origin)) {
+      if (req.method === "OPTIONS") {
+        res.sendStatus(403);
+        return;
+      }
+      res.status(403).json({ error: "Origin not allowed" });
+      return;
+    }
+
     if (origin) {
+      res.header("Vary", "Origin");
       res.header("Access-Control-Allow-Origin", origin);
+      res.header("Access-Control-Allow-Credentials", "true");
     }
     res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
     res.header(
       "Access-Control-Allow-Headers",
-      "Origin, X-Requested-With, Content-Type, Accept, Authorization",
+      "Origin, X-Requested-With, Content-Type, Accept, Authorization, X-School-Workspace",
     );
-    res.header("Access-Control-Allow-Credentials", "true");
 
-    // Handle preflight requests
     if (req.method === "OPTIONS") {
-      res.sendStatus(200);
+      res.sendStatus(204);
       return;
     }
     next();
