@@ -186,17 +186,24 @@ function sharedGuestDisplayState(state: SchoolState): SchoolState {
 
 function classTeacherDisplayState(state: SchoolState, teacherId?: string | null): SchoolState {
   const teacher = state.teachers.find((item) => item.id === teacherId);
-  if (!teacherId || teacher?.homeClass === undefined) {
-    return { ...EMPTY_SCHOOL_STATE, schoolIdentity: state.schoolIdentity, academicYear: state.academicYear };
+  if (!teacherId) {
+    return {
+      ...EMPTY_SCHOOL_STATE,
+      schoolIdentity: state.schoolIdentity,
+      academicYear: state.academicYear,
+      students: state.students,
+    };
   }
 
-  const homeClass = teacher.homeClass;
+  const homeClass = teacher?.homeClass;
   const marksPermissions = (state.marksPermissions ?? []).filter((item) => item.teacherId === teacherId);
   const assessmentPermissions = (state.assessmentPermissions ?? []).filter((item) => item.teacherId === teacherId);
   // Teachers can view the full student register; only marks/assessment
   // records remain scoped by their explicit class-subject permissions.
   const studentIds = new Set(state.students.map((student) => student.id));
-  const classRoutines = state.routineEntries.filter((entry) => entry.classNumber === homeClass);
+  const classRoutines = homeClass === undefined
+    ? []
+    : state.routineEntries.filter((entry) => entry.classNumber === homeClass);
   const teacherIds = new Set(classRoutines.flatMap((entry) => entry.teacherIds));
   teacherIds.add(teacherId);
   const promotionHistory = (state.promotionHistory ?? [])
@@ -239,14 +246,14 @@ function classTeacherDisplayState(state: SchoolState, teacherId?: string | null)
     ),
     examRecords: state.examRecords
       .filter((record) => {
-        if (record.classNumber === homeClass) return studentIds.has(record.studentId);
+        if (homeClass !== undefined && record.classNumber === homeClass) return studentIds.has(record.studentId);
         if (!studentIds.has(record.studentId)) return false;
         return marksPermissions.some((permission) =>
           permission.classNumber === record.classNumber && permission.term === record.term,
         );
       })
       .map((record) => {
-        if (record.classNumber === homeClass) return record;
+        if (homeClass !== undefined && record.classNumber === homeClass) return record;
         const allowedSubjectIds = new Set(marksPermissions
           .filter((permission) => permission.classNumber === record.classNumber && permission.term === record.term)
           .map((permission) => permission.subjectId));
@@ -264,7 +271,7 @@ function classTeacherDisplayState(state: SchoolState, teacherId?: string | null)
         };
       }),
     continuousAssessments: (state.continuousAssessments ?? []).filter((record) =>
-      record.classNumber === homeClass
+      homeClass !== undefined && record.classNumber === homeClass
         ? studentIds.has(record.studentId)
         : studentIds.has(record.studentId) && assessmentPermissions.some((permission) =>
           permission.classNumber === record.classNumber &&
