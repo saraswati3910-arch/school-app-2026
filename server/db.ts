@@ -611,6 +611,15 @@ export async function upsertSchoolWorkspaceState(
         stateJson: existing.stateJson,
         stateUpdatedAt: existing.stateUpdatedAt,
       });
+      const recentBackupRows = await tx.select({ id: schoolWorkspaceBackups.id })
+        .from(schoolWorkspaceBackups)
+        .where(eq(schoolWorkspaceBackups.workspaceId, workspaceId))
+        .orderBy(desc(schoolWorkspaceBackups.createdAt))
+        .limit(51);
+      const expiredBackupIds = recentBackupRows.slice(50).map((item) => item.id);
+      if (expiredBackupIds.length) {
+        await tx.delete(schoolWorkspaceBackups).where(inArray(schoolWorkspaceBackups.id, expiredBackupIds));
+      }
     }
 
     const mergedState = mergeSchoolStates(incomingState, existingState);
@@ -1004,6 +1013,7 @@ export async function reviewSchoolLeaveRequest(input: {
     eq(schoolLeaveRequests.id, input.id),
     eq(schoolLeaveRequests.status, "pending"),
   ));
+  if (Number(result[0].affectedRows ?? 0) === 0) return undefined;
   return getSchoolLeaveRequest(input.workspaceId, input.id);
 }
 
@@ -1075,6 +1085,15 @@ export async function createSchoolWorkspaceBackup(input: {
     ...input,
     createdByEmail: normalizeEmail(input.createdByEmail),
   });
+  const recentBackupRows = await database.select({ id: schoolWorkspaceBackups.id })
+    .from(schoolWorkspaceBackups)
+    .where(eq(schoolWorkspaceBackups.workspaceId, input.workspaceId))
+    .orderBy(desc(schoolWorkspaceBackups.createdAt))
+    .limit(51);
+  const expiredBackupIds = recentBackupRows.slice(50).map((item) => item.id);
+  if (expiredBackupIds.length) {
+    await database.delete(schoolWorkspaceBackups).where(inArray(schoolWorkspaceBackups.id, expiredBackupIds));
+  }
   const rows = await database.select().from(schoolWorkspaceBackups)
     .where(eq(schoolWorkspaceBackups.id, Number(result[0].insertId))).limit(1);
   if (!rows[0]) throw new Error("School backup could not be saved");
