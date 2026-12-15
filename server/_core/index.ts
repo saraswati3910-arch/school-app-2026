@@ -121,15 +121,19 @@ async function startServer() {
     res.sendFile(path.join(webDistPath, "index.html"));
   });
 
-  const preferredPort = parseInt(process.env.PORT || "3000");
-  const port = await findAvailablePort(preferredPort);
+  const configuredPort = Number.parseInt(process.env.PORT ?? "", 10);
+  const port = Number.isInteger(configuredPort) && configuredPort > 0
+    ? configuredPort
+    : await findAvailablePort(3000);
 
-  if (port !== preferredPort) {
-    console.log(`Port ${preferredPort} is busy, using port ${port} instead`);
-  }
-
-  server.listen(port, () => {
-    console.log(`[api] server listening on port ${port}`);
+  // Bind explicitly to all IPv4 interfaces so Render's external port scanner
+  // can reach the process. On Render, always use the exact injected PORT.
+  server.on("error", (error) => {
+    console.error(`[api] failed to bind on 0.0.0.0:${port}`, error);
+  });
+  console.log(`[api] starting HTTP listener on 0.0.0.0:${port}`);
+  server.listen(port, "0.0.0.0", () => {
+    console.log(`[api] server listening on 0.0.0.0:${port}`);
   });
 }
 
