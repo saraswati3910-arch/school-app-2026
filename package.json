@@ -20,7 +20,8 @@
     "android:preview": "npx eas-cli build --platform android --profile preview",
     "ios": "expo start --ios",
     "qr": "node scripts/generate_qr.mjs",
-    "ota:update": "npx eas-cli update --branch production"
+    "ota:update": "npx eas-cli update --branch production",
+    "ota:publish": "npx eas-cli update --branch production --message \"School app OTA update\""
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
