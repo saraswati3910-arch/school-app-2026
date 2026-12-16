@@ -65,6 +65,8 @@ jobs:
           EAS_LOCAL_BUILD_ARTIFACTS_DIR: ./artifacts
           EAS_LOCAL_BUILD_WORKINGDIR: ${{ runner.temp }}/eas-local-build
           EAS_LOCAL_BUILD_SKIP_CLEANUP: "1"
+          JAVA_TOOL_OPTIONS: "-Xmx3g -XX:MaxMetaspaceSize=1024m -XX:ReservedCodeCacheSize=256m"
+          GRADLE_OPTS: "-Dorg.gradle.workers.max=2 -Dorg.gradle.parallel=false"
         shell: bash
         run: |
           set -o pipefail
