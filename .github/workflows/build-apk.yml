@@ -68,8 +68,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.gradle/init.d"
-          cat > "$HOME/.gradle/gradle.properties" <<'EOF'
+          GRADLE_HOME_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$GRADLE_HOME_DIR/init.d"
+          cat > "$GRADLE_HOME_DIR/gradle.properties" <<'EOF'
           org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1024m -XX:ReservedCodeCacheSize=256m -Dfile.encoding=UTF-8
           org.gradle.workers.max=2
           org.gradle.parallel=false
@@ -84,7 +85,7 @@ jobs:
 
           # Add the mirror before Maven Central in Gradle plugin, buildscript,
           # settings-level and project-level repositories.
-          cat > "$HOME/.gradle/init.d/00-maven-central-mirror.gradle" <<'EOF'
+          cat > "$GRADLE_HOME_DIR/init.d/00-maven-central-mirror.gradle" <<'EOF'
           import org.gradle.api.initialization.resolve.RepositoriesMode
 
           def centralMirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2/"
@@ -113,7 +114,7 @@ jobs:
           EOF
 
           echo "Gradle properties:"
-          cat "$HOME/.gradle/gradle.properties"
+          cat "$GRADLE_HOME_DIR/gradle.properties"
           echo "Google-hosted Maven Central mirror configured first."
 
       - name: Build APK locally with retained diagnostics
