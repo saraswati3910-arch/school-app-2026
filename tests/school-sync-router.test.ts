@@ -285,6 +285,15 @@ describe("shared school workspace router", () => {
     const caller = appRouter.createCaller(authenticatedContext("teacher@gmail.com"));
     await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 45 } })).resolves.toMatchObject({ state: { examRecords: [{ marks: { "subject-1": 45 } }] } });
     await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-2", marksByStudent: { "student-1": 45 } })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    dbMocks.getSchoolWorkspaceState.mockResolvedValue({
+      stateJson: JSON.stringify({
+        ...marksState,
+        marksPermissions: [{ id: "permission-2", teacherId: "teacher-1", classNumber: 4, subjectId: "subject-2", term: "First Term", createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() }],
+      }),
+      stateUpdatedAt,
+      workspaceId: workspace.id,
+    });
+    await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-2", marksByStudent: { "student-1": 45 } })).resolves.toMatchObject({ state: { examRecords: [{ marks: { "subject-2": 45 } }] } });
     await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 101 } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
     dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("viewer", "teacher-2"));
