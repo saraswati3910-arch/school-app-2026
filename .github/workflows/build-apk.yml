@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build-apk:
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha)
     name: Build Android preview APK (diagnostic local runner)
     runs-on: ubuntu-latest
     timeout-minutes: 75
