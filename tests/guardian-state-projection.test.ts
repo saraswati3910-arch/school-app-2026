@@ -110,7 +110,7 @@ describe("guardian school-state privacy projection", () => {
 
 
 describe("class teacher home-class projection", () => {
-  it("returns all student details and the full staff timetable while scoping attendance and academic records", () => {
+  it("returns all student details, staff timetable, and all-class attendance while scoping academic records", () => {
     const state: SchoolState = {
       ...EMPTY_SCHOOL_STATE,
       students: [
@@ -150,7 +150,8 @@ describe("class teacher home-class projection", () => {
     expect(result.teachers[0]?.loginEmail).toBeUndefined();
     expect(result.teachers[0]?.accessRole).toBeUndefined();
     expect(result.teachers[0]?.notes).toBeUndefined();
-    expect(result.attendanceRecords.map((record) => record.id)).toEqual(["attendance-4"]);
+    expect(result.attendanceRecords.map((record) => record.id)).toEqual(["attendance-4", "attendance-5"]);
+    expect(result.attendanceRecords[1]?.marks).toEqual({ "student-b": "absent" });
     expect(result.examSubjects.map((subject) => subject.id)).toEqual(["subject-4"]);
     expect(result.examRecords.map((record) => record.id)).toEqual(["exam-4"]);
     expect(result.continuousAssessments?.map((record) => record.id)).toEqual(["assessment-a"]);
