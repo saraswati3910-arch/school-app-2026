@@ -12,7 +12,7 @@ permissions:
 jobs:
   build-apk:
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
-    name: Build Android preview APK
+    name: Build Android preview APK (local runner)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout latest main
@@ -25,6 +25,19 @@ jobs:
         with:
           node-version: 22
 
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: |
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006"
+
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
@@ -33,7 +46,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build APK with EAS
+      - name: Build APK locally (does not use EAS cloud build)
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx --yes eas-cli@latest build --platform android --profile preview --non-interactive --no-wait
+          EAS_LOCAL_BUILD_ARTIFACTS_DIR: ./artifacts
+        run: npx --yes eas-cli@latest build --platform android --profile preview --local --non-interactive
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: school-admin-android-apk
+          path: artifacts/*.apk
+          if-no-files-found: error
+          retention-days: 14
