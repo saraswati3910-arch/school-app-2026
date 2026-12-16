@@ -64,17 +64,56 @@ jobs:
       - name: Prepare build diagnostics
         run: mkdir -p artifacts "${{ runner.temp }}/eas-local-build"
 
-      - name: Configure Gradle daemon memory
+      - name: Configure Gradle memory and Maven Central mirror
+        shell: bash
         run: |
-          mkdir -p "$HOME/.gradle"
+          set -euo pipefail
+          mkdir -p "$HOME/.gradle/init.d"
           cat > "$HOME/.gradle/gradle.properties" <<'EOF'
           org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1024m -XX:ReservedCodeCacheSize=256m -Dfile.encoding=UTF-8
           org.gradle.workers.max=2
           org.gradle.parallel=false
           org.gradle.caching=true
           EOF
-          echo "Gradle daemon memory and worker limits configured."
+
+          # Verify the Google-hosted Maven Central mirror before Gradle starts.
+          MIRROR_POM="https://maven-central.storage-download.googleapis.com/maven2/com/google/code/gson/gson/2.9.1/gson-2.9.1.pom"
+          curl --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 30 "$MIRROR_POM" --output /dev/null
+          echo "Maven Central mirror preflight passed."
+
+          # Add the mirror before Maven Central in Gradle plugin, buildscript,
+          # settings-level and project-level repositories.
+          cat > "$HOME/.gradle/init.d/00-maven-central-mirror.gradle" <<'EOF'
+          import org.gradle.api.initialization.resolve.RepositoriesMode
+
+          def centralMirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+          def addMirrorFirst = { repositoryHandler ->
+              def mirror = repositoryHandler.maven { repo ->
+                  repo.name = "GoogleMavenCentralMirror"
+                  repo.url = uri(centralMirrorUrl)
+              }
+              repositoryHandler.remove(mirror)
+              repositoryHandler.addFirst(mirror)
+          }
+
+          gradle.beforeSettings { settings ->
+              addMirrorFirst(settings.pluginManagement.repositories)
+              addMirrorFirst(settings.dependencyResolutionManagement.repositories)
+          }
+
+          gradle.beforeProject { project ->
+              addMirrorFirst(project.buildscript.repositories)
+              def repositoriesMode = project.gradle.settings.dependencyResolutionManagement.repositoriesMode.get()
+              if (repositoriesMode != RepositoriesMode.FAIL_ON_PROJECT_REPOS) {
+                  addMirrorFirst(project.repositories)
+              }
+          }
+          EOF
+
+          echo "Gradle properties:"
           cat "$HOME/.gradle/gradle.properties"
+          echo "Google-hosted Maven Central mirror configured first."
 
       - name: Build APK locally with retained diagnostics
         env:
