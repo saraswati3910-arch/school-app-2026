@@ -103,7 +103,6 @@ export function projectClassTeacherState(state: SchoolState, teacherId: string, 
     students: state.students,
     teachers: state.teachers.map((teacher) => ({ ...teacher, loginEmail: undefined, accessRole: undefined, notes: undefined })),
     attendanceRecords: state.attendanceRecords
-      .filter((record) => record.classNumber === homeClass)
       .map((record) => ({
         ...record,
         marks: Object.fromEntries(Object.entries(record.marks).filter(([id]) => studentIds.has(id))),
