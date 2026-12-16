@@ -821,10 +821,10 @@ export const appRouter = router({
       if (access.member.role !== "admin") {
         const teacher = existingState.teachers.find((item) => item.id === access.member.teacherId);
         const explicitlyAssigned = Boolean(teacher && existingState.marksPermissions?.some((permission) => permission.teacherId === teacher.id && permission.classNumber === input.classNumber && permission.subjectId === input.subjectId && permission.term === input.term));
-        const teacherSubjects = (teacher?.subject ?? "").split(/[,;/|]+/).map((value) => value.trim().toLocaleLowerCase().replace(/\\s+/g, " ")).filter(Boolean);
+        const teacherSubjects = (teacher?.subject ?? "").split(/[,;/|]+/).map((value) => value.trim().toLocaleLowerCase().replace(/\s+/g, " ")).filter(Boolean);
         const ownHomeClassSubject = Boolean(
           teacher?.homeClass === input.classNumber &&
-          teacherSubjects.includes(subject.name.trim().toLocaleLowerCase().replace(/\\s+/g, " ")),
+          teacherSubjects.includes(subject.name.trim().toLocaleLowerCase().replace(/\s+/g, " ")),
         );
         if (!explicitlyAssigned && !ownHomeClassSubject) throw new TRPCError({ code: "FORBIDDEN", message: "You may enter marks only for your own subject in your Home Class or a subject explicitly assigned by the administrator." });
       }
