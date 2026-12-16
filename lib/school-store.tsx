@@ -230,6 +230,10 @@ function classTeacherDisplayState(state: SchoolState, teacherId?: string | null)
     }))
     .filter((record) => record.promotedStudentIds.length || record.retainedStudentIds.length || record.graduatingStudentIds.length);
   const assignedSubjectIds = new Set(marksPermissions.map((item) => item.subjectId));
+  const ownHomeClassSubjectIds = new Set(state.examSubjects
+    .filter((subject) => subject.classNumber === homeClass && (teacher?.subject ?? "").split(/[,;/|]+/).some((name) => name.trim().toLocaleLowerCase() === subject.name.trim().toLocaleLowerCase()))
+    .map((subject) => subject.id));
+  const permittedSubjectIds = new Set([...assignedSubjectIds, ...ownHomeClassSubjectIds]);
   const filterMarks = (marks?: Record<string, number>, allowedSubjectIds?: Set<string>) =>
     marks ? Object.fromEntries(Object.entries(marks).filter(([id]) => allowedSubjectIds?.has(id))) : undefined;
 
@@ -251,24 +255,26 @@ function classTeacherDisplayState(state: SchoolState, teacherId?: string | null)
     proxyAssignments: state.proxyAssignments,
     routineEntries: classRoutines,
     examSubjects: state.examSubjects.filter((subject) =>
-      subject.classNumber === homeClass ||
+      (subject.classNumber === homeClass && ownHomeClassSubjectIds.has(subject.id)) ||
       (assignedSubjectIds.has(subject.id) && marksPermissions.some((permission) =>
         permission.classNumber === subject.classNumber && permission.subjectId === subject.id,
       )),
     ),
     examRecords: state.examRecords
       .filter((record) => {
-        if (homeClass !== undefined && record.classNumber === homeClass) return studentIds.has(record.studentId);
         if (!studentIds.has(record.studentId)) return false;
+        if (homeClass !== undefined && record.classNumber === homeClass) return permittedSubjectIds.size > 0;
         return marksPermissions.some((permission) =>
           permission.classNumber === record.classNumber && permission.term === record.term,
         );
       })
       .map((record) => {
-        if (homeClass !== undefined && record.classNumber === homeClass) return record;
-        const allowedSubjectIds = new Set(marksPermissions
-          .filter((permission) => permission.classNumber === record.classNumber && permission.term === record.term)
-          .map((permission) => permission.subjectId));
+        const allowedSubjectIds = new Set([
+          ...marksPermissions
+            .filter((permission) => permission.classNumber === record.classNumber && permission.term === record.term)
+            .map((permission) => permission.subjectId),
+          ...(record.classNumber === homeClass ? [...ownHomeClassSubjectIds] : []),
+        ]);
         return {
           ...record,
           marks: filterMarks(record.marks, allowedSubjectIds) ?? {},
@@ -1151,7 +1157,10 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
       saveSubjectMarks: async (classNumber, term, subjectId, marksByStudent, component = "external") => {
         if (!canManageSchool) {
           if (!isAuthenticated) throw new Error("Sign in is required before saving marks.");
-          if (!canTeacherEditMarks(stateRef.current.marksPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subjectId)) throw new Error("You are not assigned to enter marks for this class, subject, and examination term.");
+          const currentState = stateRef.current;
+          const teacher = currentState.teachers.find((item) => item.id === schoolAccessQuery.data?.teacherId);
+          const subject = currentState.examSubjects.find((item) => item.id === subjectId && item.classNumber === classNumber);
+          if (!canTeacherEditMarks(currentState.marksPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subjectId, teacher, subject?.name)) throw new Error("You may enter marks only for your own subject in your Home Class or a subject explicitly assigned by the administrator.");
         }
         const timestamp = now();
         commit((previous) => {
@@ -1256,7 +1265,12 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         if (!isAdministrator) throw new Error("Only the administrator can remove marks-entry access.");
         commit((previous) => ({ ...previous, marksPermissions: (previous.marksPermissions ?? []).filter((item) => item.id !== id) }));
       },
-      canEditMarks: (classNumber, term, subjectId) => canManageSchool || canTeacherEditMarks(state.marksPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subjectId),
+      canEditMarks: (classNumber, term, subjectId) => {
+        if (canManageSchool) return true;
+        const teacher = state.teachers.find((item) => item.id === schoolAccessQuery.data?.teacherId);
+        const subject = state.examSubjects.find((item) => item.id === subjectId && item.classNumber === classNumber);
+        return canTeacherEditMarks(state.marksPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subjectId, teacher, subject?.name);
+      },
       assignAssessmentPermissionsBulk: (inputs) => {
         if (!isAdministrator) throw new Error("Only the administrator can assign assessment-entry access.");
         const timestamp = now();
