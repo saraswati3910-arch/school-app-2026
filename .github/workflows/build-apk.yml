@@ -112,6 +112,8 @@ jobs:
         run: mkdir -p artifacts "${{ runner.temp }}/eas-local-build"
 
       - name: Validate Expo config and native dependency versions
+        env:
+          NODE_ENV: production
         shell: bash
         run: |
           set -euo pipefail
@@ -157,6 +159,8 @@ jobs:
           NODE
 
       - name: Run Expo Doctor before native compilation
+        env:
+          NODE_ENV: production
         shell: bash
         run: |
           set -euo pipefail
@@ -253,6 +257,7 @@ jobs:
 
       - name: Build APK locally with retained diagnostics
         env:
+          NODE_ENV: production
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EAS_LOCAL_BUILD_ARTIFACTS_DIR: ./artifacts
           EAS_LOCAL_BUILD_WORKINGDIR: ${{ runner.temp }}/eas-local-build
