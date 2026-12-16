@@ -77,9 +77,10 @@ jobs:
           EOF
 
           # Verify the Google-hosted Maven Central mirror before Gradle starts.
-          MIRROR_POM="https://maven-central.storage-download.googleapis.com/maven2/com/google/code/gson/gson/2.9.1/gson-2.9.1.pom"
-          curl --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 30 "$MIRROR_POM" --output /dev/null
-          echo "Maven Central mirror preflight passed."
+          MIRROR_BASE="https://maven-central.storage-download.googleapis.com/maven2/com/google/code/gson/gson/2.9.1"
+          curl --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 30 "$MIRROR_BASE/gson-2.9.1.pom" --output /dev/null
+          curl --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 30 "$MIRROR_BASE/gson-2.9.1.jar" --output /dev/null
+          echo "Maven Central mirror POM and JAR preflight passed."
 
           # Add the mirror before Maven Central in Gradle plugin, buildscript,
           # settings-level and project-level repositories.
@@ -89,9 +90,9 @@ jobs:
           def centralMirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2/"
 
           def addMirrorFirst = { repositoryHandler ->
-              def mirror = repositoryHandler.maven { repo ->
-                  repo.name = "GoogleMavenCentralMirror"
-                  repo.url = uri(centralMirrorUrl)
+              def mirror = repositoryHandler.maven {
+                  name = "GoogleMavenCentralMirror"
+                  url = centralMirrorUrl
               }
               repositoryHandler.remove(mirror)
               repositoryHandler.addFirst(mirror)
