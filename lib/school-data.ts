@@ -360,7 +360,7 @@ export function canTeacherEditMarks(
     permission.subjectId === subjectId,
   );
   if (explicitlyAssigned) return true;
-  const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\\s+/g, " ");
+  const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
   const teacherSubjects = (teacher?.subject ?? "").split(/[,;/|]+/).map(normalize).filter(Boolean);
   return Boolean(
     teacher?.homeClass === classNumber &&
