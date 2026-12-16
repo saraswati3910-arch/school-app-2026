@@ -273,15 +273,19 @@ describe("shared school workspace router", () => {
     const marksState = {
       ...emptyState,
       students: [{ id: "student-1", fullName: "Student One", classNumber: 4, dateOfBirth: "2075-01-01", parentNames: "Parent", guardianName: "Guardian", guardianPhone: "9800000000", createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() }],
-      teachers: [{ id: "teacher-1", fullName: "Teacher One", subject: "English", isAvailable: true, createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() }],
-      examSubjects: [{ id: "subject-1", classNumber: 4, name: "English", fullMarks: 100, passMarks: 35, createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() }],
-      marksPermissions: [{ id: "permission-1", teacherId: "teacher-1", classNumber: 4, subjectId: "subject-1", term: "First Term", createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() }],
+      teachers: [{ id: "teacher-1", fullName: "Teacher One", subject: "English", homeClass: 4, isAvailable: true, createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() }],
+      examSubjects: [
+        { id: "subject-1", classNumber: 4, name: "English", fullMarks: 100, passMarks: 35, createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() },
+        { id: "subject-2", classNumber: 4, name: "Mathematics", fullMarks: 100, passMarks: 35, createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() },
+      ],
+      marksPermissions: [],
     };
     dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("attendance_teacher", "teacher-1"));
     dbMocks.getSchoolWorkspaceState.mockResolvedValue({ stateJson: JSON.stringify(marksState), stateUpdatedAt, workspaceId: workspace.id });
     const caller = appRouter.createCaller(authenticatedContext("teacher@gmail.com"));
     await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 45 } })).resolves.toMatchObject({ state: { examRecords: [{ marks: { "subject-1": 45 } }] } });
-    await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 51 } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-2", marksByStudent: { "student-1": 45 } })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 101 } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
     dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("viewer", "teacher-2"));
     await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 45 } })).rejects.toMatchObject({ code: "FORBIDDEN" });
