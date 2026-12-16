@@ -173,6 +173,7 @@ export default function HomeScreen() {
               <QuickAction icon="help-outline" title="प्रयोग सहायता" subtitle="B.S. मिति, Gmail login र sync कसरी गर्ने" onPress={() => router.push("/help" as never)} />
               <QuickAction icon="assignment-ind" title="Arrange proxy class" subtitle="Assign an available teacher" onPress={() => router.push("/proxy")} last />
             </View>
+            <Text style={styles.createdBy}>Created by Sandeep</Text>
           </>
         }
         style={schoolStyles.page}
@@ -257,6 +258,7 @@ const styles = StyleSheet.create({
   schoolLogo: { backgroundColor: "rgba(255,255,255,0.92)", borderColor: "#D9E2EF", borderRadius: 16, borderWidth: 1, height: 60, resizeMode: "contain", width: 60 },
   schoolIdentityCopy: { flex: 1 },
   content: { padding: 18, paddingBottom: 126, gap: 10 },
+  createdBy: { color: "#8290A5", fontSize: 11, lineHeight: 16, fontWeight: "600", textAlign: "center", marginTop: 10, marginBottom: 8 },
   hero: { padding: 20, borderRadius: 22, backgroundColor: "#102A43", overflow: "hidden" },
   heroTop: { flexDirection: "row", alignItems: "center", gap: 10 },
   heroIcon: { width: 38, height: 38, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "#1D4ED8" },
