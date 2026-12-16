@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
+import { getClassLabel, type SchoolClass } from "@/lib/school-data";
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -12,6 +13,7 @@ Notifications.setNotificationHandler({
 });
 
 export const SCHOOL_NOTIFICATION_CHANNEL = "school-alerts";
+export const ATTENDANCE_REMINDER_CHANNEL = "attendance-reminders";
 
 export type SchoolNoticePushRegistration = {
   expoPushToken: string;
@@ -45,24 +47,41 @@ export async function registerForSchoolNoticePush(): Promise<SchoolNoticePushReg
   return { expoPushToken: token.data, platform: Platform.OS };
 }
 
-export async function scheduleAttendanceReminder() {
+export async function scheduleAttendanceReminder(homeClass?: SchoolClass) {
   if (Platform.OS === "web") return;
   const permission = await Notifications.getPermissionsAsync();
   if (permission.status !== "granted") return;
+
+  if (Platform.OS === "android") {
+    await Notifications.setNotificationChannelAsync(ATTENDANCE_REMINDER_CHANNEL, {
+      name: "Attendance reminders",
+      description: "Daily reminder to update the assigned Home Class attendance.",
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 350, 150, 350],
+      lightColor: "#1D4ED8",
+      sound: "default",
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+    });
+  }
+
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
   for (const item of scheduled) {
-    const trigger = item.trigger;
-    if (item.content.data?.kind === "attendance-reminder" || (trigger && "hour" in trigger && trigger.hour === 10 && trigger.minute === 30)) {
+    if (item.content.data?.kind === "attendance-reminder") {
       await Notifications.cancelScheduledNotificationAsync(item.identifier);
     }
   }
+
+  // Do not leave a previous teacher's reminder active for a guardian or
+  // account without an assigned Home Class.
+  if (homeClass === undefined) return;
+
   await Notifications.scheduleNotificationAsync({
     content: {
-      title: "Attendance reminder",
-      body: "Please record today’s regular attendance after the first period.",
+      title: "बिहान ११ बजे: हाजिरी अपडेट",
+      body: `${getClassLabel(homeClass)} को आजको हाजिरी अपडेट गर्नुहोस्।`,
       sound: "default",
-      data: { kind: "attendance-reminder", screen: "/attendance" },
-      ...(Platform.OS === "android" ? { channelId: SCHOOL_NOTIFICATION_CHANNEL } : {}),
+      data: { kind: "attendance-reminder", screen: "/attendance", classNumber: homeClass },
+      ...(Platform.OS === "android" ? { channelId: ATTENDANCE_REMINDER_CHANNEL } : {}),
     },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: 11, minute: 0 },
   });
