@@ -19,9 +19,7 @@
     "android": "expo start --android",
     "android:preview": "npx eas-cli build --platform android --profile preview",
     "ios": "expo start --ios",
-    "qr": "node scripts/generate_qr.mjs",
-    "ota:update": "npx eas-cli update --branch production",
-    "ota:publish": "npx eas-cli update --branch production --message \"School app OTA update\""
+    "qr": "node scripts/generate_qr.mjs"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
@@ -79,8 +77,7 @@
     "superjson": "^1.13.3",
     "tailwind-merge": "^2.6.0",
     "xlsx": "^0.18.5",
-    "zod": "^4.2.1",
-    "expo-updates": "~29.0.20"
+    "zod": "^4.2.1"
   },
   "devDependencies": {
     "@expo/ngrok": "^4.1.3",
