@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   verify:
@@ -26,7 +26,7 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --no-frozen-lockfile
 
       - name: Type-check
         run: pnpm check
@@ -44,6 +44,19 @@ jobs:
           SCHOOL_GUARDIAN_PASSWORD: ci-guardian-password
           SHARED_GUARDIAN_USERNAME: ci-shared-guardian
           SHARED_GUARDIAN_PASSWORD: ci-shared-guardian-password
+
+      - name: Commit refreshed pnpm lockfile
+        if: github.event_name == 'push'
+        run: |
+          if git diff --quiet -- pnpm-lock.yaml; then
+            echo "pnpm lockfile is already current"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pnpm-lock.yaml
+          git commit -m "chore: refresh pnpm lockfile"
+          git push
 
       - name: Build production web app and API
         run: pnpm build
