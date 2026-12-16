@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "651614031980",
+    "project_id": "school-admin-2026",
+    "storage_bucket": "school-admin-2026.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:651614031980:android:2010413db4c569dd2e8849",
+        "android_client_info": {
+          "package_name": "com.app.schoolclassadmin"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAW4KP25zoorarAn0DuAIA9dn3XgRU7QOo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
