@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: read
 
 # Keep only the newest APK build active; avoid overlapping duplicate builds.
@@ -21,6 +22,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
+      - name: Cancel superseded Android APK builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t stale_runs < <(
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs?per_page=100" \
+              --jq ".workflow_runs[] | select(.name == \"Build Android APK\" and .head_branch == \"main\" and (.status == \"in_progress\" or .status == \"queued\") and ((.id | tostring) != \"${CURRENT_RUN_ID}\")) | .id"
+          )
+          for run_id in "${stale_runs[@]}"; do
+            echo "Canceling superseded APK build run ${run_id}"
+            gh api --silent --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/cancel"
+          done
+          echo "Only the current APK build will remain active."
+
       - name: Checkout latest main
         uses: actions/checkout@v4
         with:
