@@ -72,6 +72,7 @@ const config = {
     edgeToEdgeEnabled: true,
     predictiveBackGestureEnabled: false,
     package: env.androidPackage,
+    googleServicesFile: "./google-services.json",
     versionCode: 6,
     permissions: ["POST_NOTIFICATIONS"],
     intentFilters: [
