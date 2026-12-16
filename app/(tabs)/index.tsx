@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
+import { AppUpdateQuickAction } from "@/components/app-update-banner";
 import { AppButton, schoolStyles } from "@/components/school-ui";
 import { useAuth } from "@/hooks/use-auth";
 import { getAttendanceTotals, getDailyClassAttendanceSummaries, getStudentsNeedingFollowUp, type ClassAttendanceSummary } from "@/lib/attendance-dashboard";
@@ -148,6 +149,7 @@ export default function HomeScreen() {
 
             <View style={[schoolStyles.card, styles.quickCard]}>
               <Text style={styles.quickTitle}>Quick actions</Text>
+              <AppUpdateQuickAction />
               {access.isAdministrator || access.teacherId ? <QuickAction icon="event-available" title="Teacher leave" subtitle={access.isAdministrator ? "Review staff leave requests" : "Request leave and check approval status"} onPress={() => router.push("/leave-requests" as never)} /> : null}
               <QuickAction icon="person-add" title="Student register" subtitle="Add or update family details" onPress={() => router.push("/students")} />
               <QuickAction icon="schedule" title="Edit class routine" subtitle="Add or update the term and day schedule" onPress={() => router.push("/routine" as never)} />
