@@ -28,7 +28,7 @@ const schemeFromBundleId = `manus${timestamp}`;
 const env = {
   // App branding - update these values directly (do not use env vars)
   appName: "Shree Saraswati Secondary School",
-  appSlug: "school-class-admin",
+  appSlug: "school-admin-2026",
   // S3 URL of the app logo - set this to the URL returned by generate_image when creating custom logo
   // Leave empty to use the default icon from assets/images/icon.png
   logoUrl: "/manus-storage/school-class-admin-icon_6c1598a1.png",
