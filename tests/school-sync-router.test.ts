@@ -287,11 +287,15 @@ describe("shared school workspace router", () => {
     await expect(caller.schoolMarks.save({ classNumber: 4, term: "First Term", subjectId: "subject-1", marksByStudent: { "student-1": 45 } })).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
-  it("authorizes attendance teachers only for their linked Period 1 teacher in the selected weekday override", async () => {
+  it("authorizes attendance teachers only for their assigned Home Class", async () => {
     const routineState = {
       ...emptyState,
+      teachers: [
+        { id: "teacher-1", fullName: "Attendance teacher", subject: "All", homeClass: 4, isAvailable: true, createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() },
+      ],
       students: [
         { id: "student-1", fullName: "Attendance test pupil", classNumber: 4, dateOfBirth: "", parentNames: "", guardianName: "", guardianPhone: "", createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString(), isActive: true },
+        { id: "student-2", fullName: "Other class pupil", classNumber: 5, dateOfBirth: "", parentNames: "", guardianName: "", guardianPhone: "", createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString(), isActive: true },
       ],
       routineEntries: [
         { id: "term-1", classNumber: 4, term: "Term 1", day: "All days", period: "1", subject: "English", teacherIds: ["other-teacher"], createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() },
@@ -304,7 +308,8 @@ describe("shared school workspace router", () => {
     const marks = { "student-1": "present" as const };
 
     await expect(caller.schoolAttendance.save({ classNumber: 4, date: "2083-05-10", term: "Term 2", day: "Tuesday", marks })).resolves.toMatchObject({ record: { classNumber: 4, date: "2083-05-10", marks } });
-    await expect(caller.schoolAttendance.save({ classNumber: 4, date: "2083-05-11", term: "Term 1", day: "All days", marks })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(caller.schoolAttendance.save({ classNumber: 4, date: "2083-05-11", term: "Term 1", day: "All days", marks })).resolves.toMatchObject({ record: { classNumber: 4, date: "2083-05-11", marks } });
+    await expect(caller.schoolAttendance.save({ classNumber: 5, date: "2083-05-12", term: "Term 1", day: "All days", marks: { "student-2": "present" } })).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
   it("allows a linked teacher to request leave and blocks overlapping pending or approved dates", async () => {
     const teacher = { id: "teacher-2", fullName: "Teacher Two", subject: "Science", isAvailable: true, createdAt: stateUpdatedAt.toISOString(), updatedAt: stateUpdatedAt.toISOString() };
