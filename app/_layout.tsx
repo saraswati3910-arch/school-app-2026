@@ -21,6 +21,7 @@ import { initManusRuntime, subscribeSafeAreaInsets } from "@/lib/_core/manus-run
 import { SchoolDataProvider } from "@/lib/school-store";
 import { NoticeAlert } from "@/components/notice-alert";
 import { NoticePushObserver } from "@/components/notice-push-observer";
+import { AppUpdateBanner } from "@/components/app-update-banner";
 
 const DEFAULT_WEB_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 const DEFAULT_WEB_FRAME: Rect = { x: 0, y: 0, width: 0, height: 0 };
@@ -100,6 +101,7 @@ export default function RootLayout() {
             </Stack>
             <NoticeAlert />
             <NoticePushObserver />
+            <AppUpdateBanner />
             <StatusBar style="dark" />
           </SchoolDataProvider>
         </QueryClientProvider>
