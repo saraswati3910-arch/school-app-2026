@@ -304,6 +304,8 @@ describe("shared school workspace router", () => {
     };
     dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("attendance_teacher", "teacher-1"));
     dbMocks.getSchoolWorkspaceState.mockResolvedValue({ stateJson: JSON.stringify(routineState), stateUpdatedAt, workspaceId: workspace.id });
+    dbMocks.listSchoolWorkspaceMembers.mockResolvedValue([]);
+    dbMocks.listSchoolNoticeDevices.mockResolvedValue([]);
     const caller = appRouter.createCaller(authenticatedContext("teacher@gmail.com"));
     const marks = { "student-1": "present" as const };
 
