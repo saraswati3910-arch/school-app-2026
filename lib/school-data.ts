@@ -349,8 +349,24 @@ export function canTeacherEditMarks(
   classNumber: SchoolClass,
   term: ExamTerm,
   subjectId: string,
+  teacher?: Pick<Teacher, "homeClass" | "subject">,
+  subjectName?: string,
 ) {
-  return Boolean(teacherId && permissions.some((permission) => permission.teacherId === teacherId && permission.classNumber === classNumber && permission.term === term && permission.subjectId === subjectId));
+  if (!teacherId) return false;
+  const explicitlyAssigned = permissions.some((permission) =>
+    permission.teacherId === teacherId &&
+    permission.classNumber === classNumber &&
+    permission.term === term &&
+    permission.subjectId === subjectId,
+  );
+  if (explicitlyAssigned) return true;
+  const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\\s+/g, " ");
+  const teacherSubjects = (teacher?.subject ?? "").split(/[,;/|]+/).map(normalize).filter(Boolean);
+  return Boolean(
+    teacher?.homeClass === classNumber &&
+    subjectName &&
+    teacherSubjects.includes(normalize(subjectName)),
+  );
 }
 
 export function canTeacherEditAssessment(
