@@ -22,10 +22,9 @@ export default function AttendanceScreen() {
   const { access, schoolIdentity, state, saveAttendance, cloudSync } = useSchoolData();
   const router = useRouter();
   const params = useLocalSearchParams<{ classNumber?: string }>();
-  const [classNumber, setClassNumber] = useState<SchoolClass>(access.role === "attendance_class_teacher" && access.homeClass ? access.homeClass : 1);
-  const classOptions = access.role === "attendance_class_teacher"
-    ? access.homeClass ? [{ label: getClassLabel(access.homeClass), value: access.homeClass }] : []
-    : CLASS_OPTIONS;
+  const [classNumber, setClassNumber] = useState<SchoolClass>(access.homeClass ?? 1);
+  // Teachers can inspect every class; canEditAttendance keeps saving scoped to Home Class.
+  const classOptions = CLASS_OPTIONS;
   const [date, setDate] = useState(getTodayKey());
   const [term, setTerm] = useState("Term 1");
   const [day, setDay] = useState<RoutineDay>("All days");
@@ -43,12 +42,12 @@ export default function AttendanceScreen() {
 
   useEffect(() => {
     const requestedClass = Number(params.classNumber);
-    if (access.role === "attendance_class_teacher" && access.homeClass) {
-      setClassNumber(access.homeClass);
-    } else if (CLASS_NUMBERS.includes(requestedClass as SchoolClass)) {
+    if (CLASS_NUMBERS.includes(requestedClass as SchoolClass)) {
       setClassNumber(requestedClass as SchoolClass);
+    } else if (access.homeClass !== undefined) {
+      setClassNumber(access.homeClass);
     }
-  }, [access.homeClass, access.role, params.classNumber]);
+  }, [access.homeClass, params.classNumber]);
 
   useEffect(() => {
     const previousRecord = getAttendanceRecord(state.attendanceRecords, classNumber, date);
@@ -141,9 +140,10 @@ export default function AttendanceScreen() {
                 <Text style={schoolStyles.pageTitle}>Attendance</Text>
                 <Text style={schoolStyles.pageSubtitle}>Record regular attendance by class.</Text>
               </View>
-              {access.role === "attendance_class_teacher" && !access.homeClass
-                ? <View style={styles.accessNotice}><Text style={styles.accessNoticeTitle}>Home Class not assigned</Text><Text style={styles.accessNoticeText}>Ask the administrator to assign your teacher profile to a Home Class before recording attendance.</Text></View>
-                : <PillSelector items={classOptions} label="Class" onChange={setClassNumber} value={classNumber} /> }
+              <PillSelector items={classOptions} label="Class to view" onChange={setClassNumber} value={classNumber} />
+              {(["class_teacher", "attendance_class_teacher", "attendance_teacher"].includes(access.role) && !access.homeClass)
+                ? <View style={styles.accessNotice}><Text style={styles.accessNoticeTitle}>Home Class not assigned</Text><Text style={styles.accessNoticeText}>You can view all class attendance. Ask the administrator to assign your Home Class before recording attendance.</Text></View>
+                : null}
               <Field autoCapitalize="none" label="Attendance date (B.S.)" onChangeText={setDate} placeholder="YYYY-MM-DD (B.S.)" value={date} />
               <PillSelector items={terms.map((item) => ({ label: item, value: item }))} label="Routine term" onChange={setTerm} value={term} />
               <PillSelector items={ROUTINE_DAYS.map((item) => ({ label: item, value: item }))} label="Routine day" onChange={setDay} value={day} />
@@ -155,6 +155,29 @@ export default function AttendanceScreen() {
                   <Text style={styles.syncText}>{cloudSync.detail}</Text>
                 </View>
                 <AppButton compact disabled={cloudSync.isSyncing} icon={cloudSync.status === "sign-in" ? "login" : "sync"} label={cloudSync.status === "sign-in" ? "Guardian login" : cloudSync.isSyncing ? "Syncing" : "Sync now"} onPress={() => { if (cloudSync.status === "sign-in") router.push("/guest-login" as never); else void cloudSync.syncNow(); }} variant={cloudSync.status === "sign-in" ? "outline" : "secondary"} />
+              </View>
+              <View style={styles.classStatusPanel}>
+                <Text style={styles.classStatusTitle}>All-class attendance status · {date}</Text>
+                <View style={styles.classStatusGrid}>
+                  {CLASS_NUMBERS.map((number) => {
+                    const record = getAttendanceRecord(state.attendanceRecords, number, date);
+                    const absent = record ? Object.values(record.marks).filter((status) => status === "absent").length : 0;
+                    return (
+                      <View key={number} style={styles.classStatusItem}>
+                        <View style={styles.classStatusTop}>
+                          <Text style={styles.classStatusClass}>{getClassLabel(number)}</Text>
+                          <Text style={[styles.classStatusState, record ? styles.classStatusDone : styles.classStatusPending]}>{record ? "Updated" : "Not updated"}</Text>
+                        </View>
+                        {record ? (
+                          <>
+                            <Text style={styles.classStatusMeta}>By {record.updatedByName || "Teacher name not recorded"}</Text>
+                            <Text style={styles.classStatusMeta}>{absent} absent · {new Date(record.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</Text>
+                          </>
+                        ) : <Text style={styles.classStatusMeta}>Awaiting attendance</Text>}
+                      </View>
+                    );
+                  })}
+                </View>
               </View>
               <View style={styles.summaryRow}>
                 <Count label="Present" value={statusCount("present")} variant="green" />
@@ -201,6 +224,16 @@ function AttendanceRow({ student, marks, absenceReason, onChange, onReasonChange
 
 const styles = StyleSheet.create({
   header: { gap: 14, marginBottom: 2 },
+  classStatusPanel: { backgroundColor: "#F3F7FC", borderColor: "#D9E2EF", borderRadius: 14, borderWidth: 1, gap: 9, padding: 12 },
+  classStatusTitle: { color: "#243B53", fontSize: 13, fontWeight: "800" },
+  classStatusGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  classStatusItem: { backgroundColor: "#FFFFFF", borderColor: "#E1E8F0", borderRadius: 10, borderWidth: 1, gap: 3, padding: 9, width: "48%" },
+  classStatusTop: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", gap: 4 },
+  classStatusClass: { color: "#243B53", fontSize: 12, fontWeight: "800", flexShrink: 1 },
+  classStatusState: { fontSize: 10, fontWeight: "800" },
+  classStatusDone: { color: "#15803D" },
+  classStatusPending: { color: "#B45309" },
+  classStatusMeta: { color: "#62738C", fontSize: 10, lineHeight: 14 },
   summaryRow: { flexDirection: "row", gap: 8 },
   count: { flex: 1, paddingVertical: 10, borderRadius: 13, alignItems: "center" },
   countValue: { fontSize: 19, lineHeight: 23, fontWeight: "800" },
