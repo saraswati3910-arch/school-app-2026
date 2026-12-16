@@ -82,6 +82,31 @@ jobs:
       - name: Prepare build diagnostics
         run: mkdir -p artifacts "${{ runner.temp }}/eas-local-build"
 
+      - name: Validate Expo config and native dependency versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec expo install --check
+          pnpm exec expo config --type public --json > artifacts/expo-config.json
+          node --input-type=commonjs <<'NODE'
+          const fs = require("node:fs");
+          const config = JSON.parse(fs.readFileSync("artifacts/expo-config.json", "utf8"));
+          const expectedPackage = "com.app.schoolclassadmin";
+          if (config.android?.package !== expectedPackage) {
+            throw new Error(`Android package mismatch: ${config.android?.package}`);
+          }
+          if (config.android?.googleServicesFile !== "./google-services.json") {
+            throw new Error(`Unexpected Firebase config path: ${config.android?.googleServicesFile}`);
+          }
+          if (!fs.existsSync(config.android.googleServicesFile)) {
+            throw new Error("google-services.json is missing from the project root.");
+          }
+          if (config.updates?.url !== "https://u.expo.dev/8800b05a-00d7-4bfb-828e-5bd7773dc0a1") {
+            throw new Error("Expo Updates project URL does not match the configured EAS project.");
+          }
+          console.log("Expo config, Android package, Firebase file and Updates project ID validated.");
+          NODE
+
       - name: Configure Gradle memory and Maven Central mirror
         shell: bash
         run: |
@@ -122,10 +147,18 @@ jobs:
               addMirrorFirst(settings.dependencyResolutionManagement.repositories)
           }
 
+          // Read the final repository mode after settings.gradle has been evaluated.
+          // Gradle's Gradle object has no "settings" property; keep the Settings instance
+          // supplied by the official settingsEvaluated callback instead.
+          def resolvedRepositoriesMode = RepositoriesMode.PREFER_PROJECT
+
+          gradle.settingsEvaluated { settings ->
+              resolvedRepositoriesMode = settings.dependencyResolutionManagement.repositoriesMode.get()
+          }
+
           gradle.beforeProject { project ->
               addMirrorFirst(project.buildscript.repositories)
-              def repositoriesMode = project.gradle.settings.dependencyResolutionManagement.repositoriesMode.get()
-              if (repositoriesMode != RepositoriesMode.FAIL_ON_PROJECT_REPOS) {
+              if (resolvedRepositoriesMode != RepositoriesMode.FAIL_ON_PROJECT_REPOS) {
                   addMirrorFirst(project.repositories)
               }
           }
