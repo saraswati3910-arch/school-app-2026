@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# Keep only the newest APK build active; avoid overlapping duplicate builds.
+concurrency:
+  group: school-app-android-apk
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
@@ -58,6 +63,18 @@ jobs:
 
       - name: Prepare build diagnostics
         run: mkdir -p artifacts "${{ runner.temp }}/eas-local-build"
+
+      - name: Configure Gradle daemon memory
+        run: |
+          mkdir -p "$HOME/.gradle"
+          cat > "$HOME/.gradle/gradle.properties" <<'EOF'
+          org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1024m -XX:ReservedCodeCacheSize=256m -Dfile.encoding=UTF-8
+          org.gradle.workers.max=2
+          org.gradle.parallel=false
+          org.gradle.caching=true
+          EOF
+          echo "Gradle daemon memory and worker limits configured."
+          cat "$HOME/.gradle/gradle.properties"
 
       - name: Build APK locally with retained diagnostics
         env:
