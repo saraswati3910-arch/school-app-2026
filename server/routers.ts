@@ -1400,8 +1400,13 @@ export const appRouter = router({
       if (!subject) throw new TRPCError({ code: "NOT_FOUND", message: "The selected class subject was not found." });
       if (access.member.role !== "admin") {
         const teacher = existingState.teachers.find((item) => item.id === access.member.teacherId);
-        const allowed = Boolean(teacher && existingState.marksPermissions?.some((permission) => permission.teacherId === teacher.id && permission.classNumber === input.classNumber && permission.subjectId === input.subjectId && permission.term === input.term));
-        if (!allowed) throw new TRPCError({ code: "FORBIDDEN", message: "You are not assigned to enter marks for this class, subject, and examination term." });
+        const explicitlyAssigned = Boolean(teacher && existingState.marksPermissions?.some((permission) => permission.teacherId === teacher.id && permission.classNumber === input.classNumber && permission.subjectId === input.subjectId && permission.term === input.term));
+        const teacherSubjects = (teacher?.subject ?? "").split(/[,;/|]+/).map((value) => value.trim().toLocaleLowerCase().replace(/\s+/g, " ")).filter(Boolean);
+        const ownHomeClassSubject = Boolean(
+          teacher?.homeClass === input.classNumber &&
+          teacherSubjects.includes(subject.name.trim().toLocaleLowerCase().replace(/\s+/g, " ")),
+        );
+        if (!explicitlyAssigned && !ownHomeClassSubject) throw new TRPCError({ code: "FORBIDDEN", message: "You may enter marks only for your own subject in your Home Class or a subject explicitly assigned by the administrator." });
       }
       const componentMax = getExamComponentMax(input.classNumber as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10, input.component, subject.name);
       if (componentMax <= 0) throw new TRPCError({ code: "BAD_REQUEST", message: "This marks component is not available for the selected class." });
