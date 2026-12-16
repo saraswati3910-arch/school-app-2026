@@ -38,7 +38,7 @@ const env = {
   androidPackage: bundleId,
 };
 
-const easProjectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID ?? process.env.EAS_PROJECT_ID;
+const easProjectId = "8800b05a-00d7-4bfb-828e-5bd7773dc0a1";
 
 const config: ExpoConfig = {
   name: env.appName,
