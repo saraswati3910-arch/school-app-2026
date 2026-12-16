@@ -10,10 +10,10 @@ permissions:
   actions: write
   contents: read
 
-# Keep only the newest APK build active; avoid overlapping duplicate builds.
+# Each run gets a unique queue slot. The first step safely cancels only older runs.
 concurrency:
-  group: school-app-android-apk
-  cancel-in-progress: true
+  group: school-app-android-apk-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   build-apk:
@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
           mapfile -t stale_runs < <(
             gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs?per_page=100" \
-              --jq ".workflow_runs[] | select(.name == \"Build Android APK\" and .head_branch == \"main\" and (.status == \"in_progress\" or .status == \"queued\") and ((.id | tostring) != \"${CURRENT_RUN_ID}\")) | .id"
+              --jq ".workflow_runs[] | select(.name == \"Build Android APK\" and .head_branch == \"main\" and (.status == \"in_progress\" or .status == \"queued\") and .id < ${CURRENT_RUN_ID}) | .id"
           )
           for run_id in "${stale_runs[@]}"; do
             echo "Canceling superseded APK build run ${run_id}"
@@ -101,10 +101,30 @@ jobs:
           if (!fs.existsSync(config.android.googleServicesFile)) {
             throw new Error("google-services.json is missing from the project root.");
           }
+          const firebase = JSON.parse(fs.readFileSync(config.android.googleServicesFile, "utf8"));
+          const hasMatchingFirebaseClient = firebase.client?.some(
+            (entry) => entry.client_info?.android_client_info?.package_name === expectedPackage
+          );
+          if (!hasMatchingFirebaseClient) {
+            throw new Error("Firebase Android package does not match the app package.");
+          }
+          if (config.extra?.eas?.projectId !== "8800b05a-00d7-4bfb-828e-5bd7773dc0a1") {
+            throw new Error("Expo EAS project ID does not match the linked project.");
+          }
           if (config.updates?.url !== "https://u.expo.dev/8800b05a-00d7-4bfb-828e-5bd7773dc0a1") {
             throw new Error("Expo Updates project URL does not match the configured EAS project.");
           }
-          console.log("Expo config, Android package, Firebase file and Updates project ID validated.");
+          for (const asset of [
+            "assets/images/icon.png",
+            "assets/images/android-icon-foreground.png",
+            "assets/images/android-icon-background.png",
+            "assets/images/android-icon-monochrome.png",
+            "assets/images/favicon.png",
+            "assets/images/splash-icon.png"
+          ]) {
+            if (!fs.existsSync(asset)) throw new Error(`Missing Expo asset: ${asset}`);
+          }
+          console.log("Expo config, Firebase package, EAS project ID and required assets validated.");
           NODE
 
       - name: Configure Gradle memory and Maven Central mirror
@@ -120,31 +140,59 @@ jobs:
           org.gradle.caching=true
           EOF
 
-          # Verify the Google-hosted Maven Central mirror before Gradle starts.
-          MIRROR_BASE="https://maven-central.storage-download.googleapis.com/maven2/com/google/code/gson/gson/2.9.1"
-          curl --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 30 "$MIRROR_BASE/gson-2.9.1.pom" --output /dev/null
-          curl --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 30 "$MIRROR_BASE/gson-2.9.1.jar" --output /dev/null
-          echo "Maven Central mirror POM and JAR preflight passed."
+          # Probe multiple Maven Central mirrors for the exact artifact that
+          # previously hit HTTP 429. Use every healthy mirror in priority order.
+          ARTIFACT_PATH="com/google/code/gson/gson/2.9.1"
+          CANDIDATES=(
+            "https://maven-central.storage-download.googleapis.com/maven2"
+            "https://repo1.maven.org/maven2"
+            "https://repo.maven.apache.org/maven2"
+          )
+          AVAILABLE_MIRRORS=()
+          for base in "${CANDIDATES[@]}"; do
+            if curl --fail --silent --show-error --location --retry 2 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 30 "$base/$ARTIFACT_PATH/gson-2.9.1.pom" --output /dev/null \
+              && curl --fail --silent --show-error --location --retry 2 --retry-all-errors --retry-delay 2 --connect-timeout 10 --max-time 30 "$base/$ARTIFACT_PATH/gson-2.9.1.jar" --output /dev/null; then
+              echo "Verified Maven mirror: $base"
+              AVAILABLE_MIRRORS+=("$base")
+            else
+              echo "::warning::Maven mirror unavailable or rate-limited: $base"
+            fi
+          done
+          if [ "${#AVAILABLE_MIRRORS[@]}" -eq 0 ]; then
+            echo "::error::No Maven Central mirror passed the POM/JAR preflight."
+            exit 1
+          fi
+          MIRRORS_CSV="$(IFS=,; echo "${AVAILABLE_MIRRORS[*]}")"
+          echo "ANDROID_MAVEN_MIRRORS=$MIRRORS_CSV" >> "$GITHUB_ENV"
+          echo "Verified ${#AVAILABLE_MIRRORS[@]} Maven mirror(s); Gradle will try them in priority order."
 
-          # Add the mirror before Maven Central in Gradle plugin, buildscript,
-          # settings-level and project-level repositories.
+          # Add verified mirrors before Maven Central in plugin, buildscript,
+          # settings-level and project-level repository handlers.
           cat > "$GRADLE_HOME_DIR/init.d/00-maven-central-mirror.gradle" <<'EOF'
           import org.gradle.api.initialization.resolve.RepositoriesMode
 
-          def centralMirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2/"
+          def centralMirrorUrls = (System.getenv("ANDROID_MAVEN_MIRRORS") ?: "")
+              .split(",")
+              .findAll { it != null && !it.trim().isEmpty() }
 
-          def addMirrorFirst = { repositoryHandler ->
-              def mirror = repositoryHandler.maven {
-                  name = "GoogleMavenCentralMirror"
-                  url = centralMirrorUrl
+          if (centralMirrorUrls.isEmpty()) {
+              throw new GradleException("No verified Maven Central mirror was supplied to Gradle.")
+          }
+
+          def addMirrorsFirst = { repositoryHandler ->
+              centralMirrorUrls.reverse().eachWithIndex { mirrorUrl, index ->
+                  def mirror = repositoryHandler.maven {
+                      name = "VerifiedCentralMirror${index}"
+                      url = mirrorUrl
+                  }
+                  repositoryHandler.remove(mirror)
+                  repositoryHandler.addFirst(mirror)
               }
-              repositoryHandler.remove(mirror)
-              repositoryHandler.addFirst(mirror)
           }
 
           gradle.beforeSettings { settings ->
-              addMirrorFirst(settings.pluginManagement.repositories)
-              addMirrorFirst(settings.dependencyResolutionManagement.repositories)
+              addMirrorsFirst(settings.pluginManagement.repositories)
+              addMirrorsFirst(settings.dependencyResolutionManagement.repositories)
           }
 
           // Read the final repository mode after settings.gradle has been evaluated.
@@ -157,9 +205,9 @@ jobs:
           }
 
           gradle.beforeProject { project ->
-              addMirrorFirst(project.buildscript.repositories)
+              addMirrorsFirst(project.buildscript.repositories)
               if (resolvedRepositoriesMode != RepositoriesMode.FAIL_ON_PROJECT_REPOS) {
-                  addMirrorFirst(project.repositories)
+                  addMirrorsFirst(project.repositories)
               }
           }
           EOF
