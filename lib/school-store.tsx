@@ -240,7 +240,6 @@ function classTeacherDisplayState(state: SchoolState, teacherId?: string | null)
     students: state.students,
     teachers: state.teachers.map((item) => ({ ...item, loginEmail: undefined, accessRole: undefined, notes: undefined })),
     attendanceRecords: state.attendanceRecords
-      .filter((record) => record.classNumber === homeClass)
       .map((record) => ({
         ...record,
         marks: Object.fromEntries(Object.entries(record.marks).filter(([id]) => studentIds.has(id))),
@@ -478,8 +477,12 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
       setPushStatus("Sign in to the school account first, then register this phone for notifications.");
       return;
     }
-    const registrationKey = getSchoolPushRegistrationKey(access);
+    const assignedHomeClass = access.teacherId
+      ? stateRef.current.teachers.find((teacher) => teacher.id === access.teacherId)?.homeClass
+      : undefined;
+    const registrationKey = getSchoolPushRegistrationKey({ ...access, homeClass: assignedHomeClass });
     if (pushRegistrationKey.current === registrationKey) {
+      await scheduleAttendanceReminder(access.role === "guardian" ? undefined : assignedHomeClass);
       setPushStatus("Push notifications are enabled.");
       return;
     }
@@ -491,7 +494,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         return;
       }
       await registerNoticeDevice.mutateAsync(device);
-      if (access.role !== "guardian") await scheduleAttendanceReminder();
+      await scheduleAttendanceReminder(access.role === "guardian" ? undefined : assignedHomeClass);
       pushRegistrationKey.current = registrationKey;
       setPushStatus("Push notifications are enabled.");
     } catch (error) {
@@ -499,7 +502,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
       setPushStatus(error instanceof Error ? error.message : "Push registration failed. Check notification permission and app project configuration.");
       throw error;
     }
-  }, [isAuthenticated, registerNoticeDevice, schoolAccessQuery.data]);
+  }, [isAuthenticated, registerNoticeDevice, schoolAccessQuery.data, state.teachers]);
 
   useEffect(() => {
     if (!isAuthenticated || !schoolAccessQuery.data?.email) {
@@ -622,14 +625,15 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
   const canRecordAttendance = useCallback(
     (classNumber: SchoolClass, term: string, day: RoutineDay) => {
       if (!isAuthenticated || isAdministrator) return true;
-      if (accessRole === "attendance_class_teacher") {
-        return state.teachers.some((teacher) => teacher.id === schoolAccessQuery.data?.teacherId && teacher.homeClass === classNumber);
-      }
-      if (accessRole !== "attendance_teacher" || !schoolAccessQuery.data?.teacherId) return false;
-      const entry = state.routineEntries.find(
-        (item) => item.classNumber === classNumber && item.period === "1" && item.term === term && (item.day === day || item.day === "All days"),
+      if (
+        accessRole !== "class_teacher" &&
+        accessRole !== "attendance_class_teacher" &&
+        accessRole !== "attendance_teacher"
+      ) return false;
+      if (!schoolAccessQuery.data?.teacherId) return false;
+      return state.teachers.some(
+        (teacher) => teacher.id === schoolAccessQuery.data?.teacherId && teacher.homeClass === classNumber,
       );
-      return Boolean(entry?.teacherIds.includes(schoolAccessQuery.data.teacherId));
     },
     [accessRole, isAdministrator, isAuthenticated, schoolAccessQuery.data?.teacherId, state.routineEntries, state.teachers],
   );
@@ -844,7 +848,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         }),
       saveAttendance: async (classNumber, date, marks, routine, absenceReasons = {}) => {
         if (!canRecordAttendance(classNumber, routine?.term ?? "Term 1", routine?.day ?? "All days")) {
-          throw new Error("You may record attendance only for the class assigned to you in Period 1 for the selected routine term and day.");
+          throw new Error("You may record attendance only for your assigned Home Class.");
         }
         const existing = stateRef.current.attendanceRecords.find(
           (record) => record.classNumber === classNumber && record.date === date,
@@ -858,6 +862,8 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
           proxyAssignments: stateRef.current.proxyAssignments.filter(
             (assignment) => assignment.classNumber === classNumber && assignment.date === date,
           ),
+          updatedByName: user?.name ?? undefined,
+          updatedByEmail: user?.email ?? undefined,
           updatedAt: now(),
         };
         commit((previous) => ({
@@ -871,7 +877,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
             actorEmail: user?.email ?? undefined,
           }),
         }));
-        if (isAuthenticated && (accessRole === "attendance_teacher" || accessRole === "attendance_class_teacher")) {
+        if (isAuthenticated && (accessRole === "attendance_teacher" || accessRole === "attendance_class_teacher" || accessRole === "class_teacher")) {
           if (!routine) throw new Error("Choose the routine term and day before saving attendance.");
           try {
             const result = await schoolAttendanceSave.mutateAsync({
