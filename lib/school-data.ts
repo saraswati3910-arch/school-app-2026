@@ -120,6 +120,8 @@ export type AttendanceRecord = {
   marks: Record<string, AttendanceStatus>;
   absenceReasons?: Record<string, string>;
   proxyAssignments?: ProxyAssignment[];
+  updatedByName?: string;
+  updatedByEmail?: string;
   updatedAt: string;
 };
 
