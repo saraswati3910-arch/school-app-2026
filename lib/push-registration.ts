@@ -4,5 +4,6 @@ export function getSchoolPushRegistrationKey(input: {
   role: string;
   homeClass?: number;
 }) {
-  return `${input.workspaceKey ?? "school"}:${input.email.trim().toLowerCase()}:${input.role}:${input.homeClass ?? "no-home-class"}`;
+  const baseKey = `${input.workspaceKey ?? "school"}:${input.email.trim().toLowerCase()}:${input.role}`;
+  return input.homeClass === undefined ? baseKey : `${baseKey}:${input.homeClass}`;
 }
