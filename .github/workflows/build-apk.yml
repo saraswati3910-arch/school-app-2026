@@ -1,9 +1,9 @@
 name: Build Android APK
 
 on:
-  push:
-    branches:
-      - main
+  workflow_run:
+    workflows: ["Verify school app"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -11,11 +11,14 @@ permissions:
 
 jobs:
   build-apk:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     name: Build Android preview APK
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout latest main
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
