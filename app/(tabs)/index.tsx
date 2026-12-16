@@ -173,7 +173,7 @@ export default function HomeScreen() {
               <QuickAction icon="help-outline" title="प्रयोग सहायता" subtitle="B.S. मिति, Gmail login र sync कसरी गर्ने" onPress={() => router.push("/help" as never)} />
               <QuickAction icon="assignment-ind" title="Arrange proxy class" subtitle="Assign an available teacher" onPress={() => router.push("/proxy")} last />
             </View>
-            <Text style={styles.createdBy}>Created by Sandeep</Text>
+            <Text style={styles.createdBy}>Created by Sandy</Text>
           </>
         }
         style={schoolStyles.page}
