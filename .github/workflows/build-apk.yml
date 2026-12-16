@@ -12,9 +12,9 @@ permissions:
 jobs:
   build-apk:
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
-    name: Build Android preview APK (local runner)
+    name: Build Android preview APK (diagnostic local runner)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 75
     steps:
       - name: Checkout latest main
         uses: actions/checkout@v4
@@ -56,30 +56,40 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build APK locally (does not use EAS cloud build)
+      - name: Prepare build diagnostics
+        run: mkdir -p artifacts "${{ runner.temp }}/eas-local-build"
+
+      - name: Build APK locally with retained diagnostics
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EAS_LOCAL_BUILD_ARTIFACTS_DIR: ./artifacts
+          EAS_LOCAL_BUILD_WORKINGDIR: ${{ runner.temp }}/eas-local-build
+          EAS_LOCAL_BUILD_SKIP_CLEANUP: "1"
         shell: bash
         run: |
-          for attempt in 1 2 3; do
-            echo "APK build attempt ${attempt}/3"
-            if npx --yes eas-cli@latest build --platform android --profile preview --local --non-interactive; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              delay=$((attempt * 60))
-              echo "Build failed; retrying after ${delay}s to allow transient Maven/Gradle rate limits to clear."
-              sleep "$delay"
-            fi
-          done
-          echo "APK build failed after 3 attempts."
-          exit 1
+          set -o pipefail
+          echo "Starting one instrumented local EAS build."
+          echo "Android package: com.app.schoolclassadmin"
+          timeout --signal=TERM --kill-after=60s 55m \
+            npx --yes eas-cli@latest build --platform android --profile preview --local --non-interactive \
+            2>&1 | tee artifacts/eas-build.log
 
       - name: Upload APK artifact
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: school-admin-android-apk
           path: artifacts/*.apk
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: school-admin-android-build-diagnostics
+          path: |
+            artifacts/eas-build.log
+            ${{ runner.temp }}/eas-local-build
+          if-no-files-found: warn
           retention-days: 14
