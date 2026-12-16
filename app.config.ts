@@ -43,13 +43,6 @@ const config = {
   name: env.appName,
   slug: env.appSlug,
   version: "1.2.1",
-  runtimeVersion: { policy: "appVersion" },
-  updates: {
-    url: "https://u.expo.dev/8800b05a-00d7-4bfb-828e-5bd7773dc0a1",
-    enabled: true,
-    checkAutomatically: "ON_LOAD",
-    fallbackToCacheTimeout: 0,
-  },
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   scheme: env.scheme,
