@@ -14,6 +14,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     name: Build Android preview APK (local runner)
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - name: Checkout latest main
         uses: actions/checkout@v4
@@ -54,7 +55,7 @@ jobs:
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EAS_LOCAL_BUILD_ARTIFACTS_DIR: ./artifacts
-        run: npx --yes eas-cli@latest build --platform android --profile preview --local --non-interactive
+        run: npx --yes eas-cli@latest build --platform android --profile preview --local --non-interactive --verbose
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
