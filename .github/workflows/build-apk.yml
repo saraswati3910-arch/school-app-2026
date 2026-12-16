@@ -156,6 +156,12 @@ jobs:
           console.log("Expo config, Firebase package, EAS project ID and required assets validated.");
           NODE
 
+      - name: Run Expo Doctor before native compilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes expo-doctor
+
       - name: Configure Gradle memory and Maven Central mirror
         shell: bash
         run: |
