@@ -150,7 +150,10 @@ const attendanceRecord = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   classNumber: schoolClass,
   marks: z.record(z.string().min(1).max(96), attendanceStatus),
+  absenceReasons: z.record(z.string().min(1).max(96), z.string().max(500)).optional(),
   proxyAssignments: z.array(syncedProxyAssignment).max(16).optional(),
+  updatedByName: z.string().trim().max(255).optional(),
+  updatedByEmail: z.string().email().max(320).optional(),
   updatedAt: timestampText,
 });
 const examSubject = z.object({
@@ -472,37 +475,22 @@ async function listClassHomeworkDevices(workspaceId: number, classNumber: number
 
 
 
-function assertFirstPeriodAttendanceAccess(
+function assertHomeClassAttendanceAccess(
   access: WorkspaceAccess,
   state: ReturnType<typeof parseSchoolState>,
   classNumber: number,
-  term: string,
-  day: z.infer<typeof routineDay>,
 ) {
   if (access.member.role === "admin") return;
-  if (!access.member.teacherId) throw new TRPCError({ code: "FORBIDDEN", message: "This account has view-only access." });
-  if (access.member.role === "attendance_class_teacher") {
-    const teacher = state.teachers.find((item) => item.id === access.member.teacherId);
-    if (!teacher?.homeClass || teacher.homeClass !== classNumber) {
-      throw new TRPCError({ code: "FORBIDDEN", message: "Class teachers may record attendance only for their assigned home class." });
-    }
-    return;
+  const isTeacher =
+    access.member.role === "class_teacher" ||
+    access.member.role === "attendance_class_teacher" ||
+    access.member.role === "attendance_teacher";
+  if (!isTeacher || !access.member.teacherId) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "This account has view-only attendance access." });
   }
-  if (access.member.role !== "attendance_teacher") {
-    throw new TRPCError({ code: "FORBIDDEN", message: "This account has view-only access." });
-  }
-  const firstPeriod = getRoutineEntry(
-    state.routineEntries,
-    classNumber as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10,
-    "1",
-    term,
-    day,
-  );
-  if (!firstPeriod?.teacherIds.includes(access.member.teacherId)) {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "This teacher may record attendance only for a class assigned to them in the first period routine.",
-    });
+  const teacher = state.teachers.find((item) => item.id === access.member.teacherId);
+  if (!teacher?.homeClass || teacher.homeClass !== classNumber) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "Attendance can be recorded only for your assigned Home Class." });
   }
 }
 
@@ -1264,22 +1252,17 @@ export const appRouter = router({
           throw new TRPCError({ code: "FORBIDDEN", message: "Guardian accounts cannot access guardian phone contacts." });
         }
         const state = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
-        const isHomeClassRole = access.member.role === "class_teacher" || access.member.role === "attendance_class_teacher";
-        const homeClass = isHomeClassRole
-          ? state.teachers.find((teacher) => teacher.id === access.member.teacherId)?.homeClass
-          : undefined;
-        if (isHomeClassRole && homeClass === undefined) return [];
         const absentIds = new Set(state.attendanceRecords
-          .filter((record) => record.date === input.date && (!isHomeClassRole || record.classNumber === homeClass))
+          .filter((record) => record.date === input.date)
           .flatMap((record) => Object.entries(record.marks).filter(([, status]) => status === "absent").map(([studentId]) => studentId)));
         return state.students
-          .filter((student) => student.isActive !== false && absentIds.has(student.id) && (!isHomeClassRole || student.classNumber === homeClass))
+          .filter((student) => student.isActive !== false && absentIds.has(student.id))
           .map((student) => ({ studentId: student.id, guardianPhone: student.guardianPhone }));
       }),
     save: protectedProcedure.input(schoolAttendanceSave).mutation(async ({ ctx, input }) => {
       const access = await requireWorkspaceAccess(ctx);
       const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
-      assertFirstPeriodAttendanceAccess(access, existingState, input.classNumber, input.term, input.day);
+      assertHomeClassAttendanceAccess(access, existingState, input.classNumber);
       if (access.member.role !== "admin") {
         const allowedStudentIds = new Set(existingState.students
           .filter((student) => student.isActive !== false && student.classNumber === input.classNumber)
@@ -1299,6 +1282,8 @@ export const appRouter = router({
         marks: input.marks,
         absenceReasons: Object.fromEntries(Object.entries(input.absenceReasons ?? {}).filter(([studentId, reason]) => input.marks[studentId] === "absent" && reason.trim()).map(([studentId, reason]) => [studentId, reason.trim()])),
         proxyAssignments: current?.proxyAssignments,
+        updatedByName: ctx.user.name ?? access.member.email,
+        updatedByEmail: access.member.email,
         updatedAt: new Date().toISOString(),
       };
       const nextState = {
@@ -1314,7 +1299,7 @@ export const appRouter = router({
       const presentCount = Object.values(input.marks).filter((status) => status === "present").length;
       const absentCount = Object.values(input.marks).filter((status) => status === "absent").length;
       await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "save", "attendance", `Saved attendance for class ${input.classNumber} on ${input.date}: ${presentCount} present, ${absentCount} absent.`);
-      if (access.member.role === "attendance_class_teacher" || access.member.role === "class_teacher") {
+      if (access.member.role === "attendance_class_teacher" || access.member.role === "class_teacher" || access.member.role === "attendance_teacher") {
         const present = Object.values(input.marks).filter((status) => status === "present").length;
         const absent = Object.values(input.marks).filter((status) => status === "absent").length;
         const teacher = existingState.teachers.find((item) => item.id === access.member.teacherId);
