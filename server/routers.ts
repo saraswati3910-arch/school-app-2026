@@ -1477,7 +1477,9 @@ export const appRouter = router({
       .input(z.object({ title: z.string().trim().min(2).max(180), body: z.string().trim().min(2).max(3000), audience: z.enum(["all", "teachers", "guardians"]).default("all"), attachment: noticeAttachment.optional() }))
       .mutation(async ({ ctx, input }) => {
         const access = await requireWorkspaceAccess(ctx);
-        requireAdministrator(access);
+        if (access.member.role === "guardian") {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Guardian accounts can send messages to the administrator but cannot publish school-wide notices." });
+        }
         let uploadedAttachment: { key: string; fileName: string; mimeType: string; byteSize: number } | undefined;
         if (input.attachment) {
           const bytes = Buffer.from(input.attachment.base64, "base64");
