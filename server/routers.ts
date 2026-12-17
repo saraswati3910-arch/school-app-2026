@@ -1600,10 +1600,17 @@ export const appRouter = router({
       .input(z.object({ body: z.string().trim().min(2).max(3000) }))
       .mutation(async ({ ctx, input }) => {
         const access = await requireWorkspaceAccess(ctx);
-        if (access.member.role !== "viewer" && access.member.role !== "attendance_teacher" && access.member.role !== "class_teacher" && access.member.role !== "attendance_class_teacher") {
-          throw new TRPCError({ code: "FORBIDDEN", message: "Only assigned teachers or viewers can message the school administrator." });
+        if (access.member.role !== "guardian" && access.member.role !== "viewer" && access.member.role !== "attendance_teacher" && access.member.role !== "class_teacher" && access.member.role !== "attendance_class_teacher") {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Only a linked guardian, assigned teacher, or viewer can message the school administrator." });
         }
-        const message = await db.createSchoolAdminMessage({ workspaceId: access.workspace.id, senderEmail: access.member.email, body: input.body });
+        let messageBody = input.body;
+        if (access.member.role === "guardian") {
+          const state = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+          const child = state.students.find((student) => student.id === access.member.studentId);
+          if (!child) throw new TRPCError({ code: "FORBIDDEN", message: "This guardian account is not linked to an active student." });
+          messageBody = `Guardian message for: ${child.fullName} (Class ${child.classNumber}, Roll ${child.rollNumber ?? "N/A"})\n\n${input.body}`;
+        }
+        const message = await db.createSchoolAdminMessage({ workspaceId: access.workspace.id, senderEmail: access.member.email, body: messageBody });
         void deliverAdminMessagePush(access.workspace.id, message);
         return message;
       }),
