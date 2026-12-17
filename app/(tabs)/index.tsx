@@ -108,7 +108,7 @@ export default function HomeScreen() {
             {cloudSync.isAuthenticated ? <View style={[schoolStyles.card, styles.accessCard]}>
               <MaterialIcons color="#1D4ED8" name={access.isAdministrator ? "admin-panel-settings" : access.role === "attendance_teacher" || access.role === "class_teacher" || access.role === "attendance_class_teacher" ? "how-to-reg" : "visibility"} size={22} />
               <View style={styles.accessCopy}>
-                <Text style={styles.accessTitle}>{access.isAdministrator ? "Administrator access" : access.role === "principal" ? "Principal access" : access.role === "attendance_class_teacher" ? "Attendance + class teacher access" : access.role === "attendance_teacher" ? "Attendance teacher access" : access.role === "class_teacher" ? "Class teacher access" : access.role === "viewer" ? "Viewer access" : "School access pending"}</Text>
+                <Text style={[styles.accessTitle, access.role === "principal" && styles.principalAccessTitle]}>{access.isAdministrator ? "Administrator access" : access.role === "principal" ? "PRINCIPAL" : access.role === "attendance_class_teacher" ? "Attendance + class teacher access" : access.role === "attendance_teacher" ? "Attendance teacher access" : access.role === "class_teacher" ? "Class teacher access" : access.role === "viewer" ? "Viewer access" : "School access pending"}</Text>
                 <Text style={styles.accessDetail}>{access.teacherName ? `${access.teacherName} · ${access.email ?? "school login"}` : access.email ?? "No linked teacher profile"}</Text>
                 <Text style={styles.accessDetail}>{access.isAdministrator ? "Manage teachers, student records, routine, proxy, exams, and staff permissions." : access.role === "principal" ? "Record attendance in any class, manage proxy assignments, and post homework. Admin controls remain restricted." : access.role === "attendance_class_teacher" ? `Record first-period attendance and update student details in ${access.teacherName ?? "your linked teacher"}'s home class.` : access.role === "attendance_teacher" ? "Record attendance only where your linked teacher profile teaches Period 1." : access.role === "class_teacher" ? `Update student details only in ${access.teacherName ?? "your linked teacher"}'s home class.` : access.role === "viewer" ? "View school records, reports, routines, and attendance without changing them." : "Ask the administrator to add this account in the teacher details screen."}</Text>
               </View>
@@ -319,6 +319,7 @@ const styles = StyleSheet.create({
   accessCard: { alignItems: "flex-start", flexDirection: "row", gap: 11, padding: 14 },
   accessCopy: { flex: 1 },
   accessTitle: { color: "#102A43", fontSize: 14, fontWeight: "800", lineHeight: 19 },
+  principalAccessTitle: { color: "#1D4ED8", fontSize: 22, lineHeight: 28, letterSpacing: 1.5, fontWeight: "900" },
   accessDetail: { color: "#486581", fontSize: 12, lineHeight: 17, marginTop: 2 },
   logoutButton: { alignItems: "center", backgroundColor: "#FDECEC", borderRadius: 10, flexDirection: "row", gap: 4, paddingHorizontal: 9, paddingVertical: 8 },
   logoutText: { color: "#B91C1C", fontSize: 11, fontWeight: "800" },
