@@ -19,7 +19,7 @@ export default function ProxyScreen() {
   const router = useRouter();
   const { access, state, saveProxyAssignments, removeProxyAssignmentSecure } = useSchoolData();
   const canManageTeacherProxy = ["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"].includes(access.role) && Boolean(access.teacherId);
-  const canManageProxy = access.canManageSchool || canManageTeacherProxy;
+  const canManageProxy = access.canManageSchool || access.role === "principal" || canManageTeacherProxy;
   const selectableAbsentTeachers = state.teachers;
   const [date, setDate] = useState(getTodayKey());
   const [term, setTerm] = useState("Term 1");
@@ -36,7 +36,7 @@ export default function ProxyScreen() {
   const assignments = useMemo(() => state.proxyAssignments.filter((assignment) => assignment.date === date).sort((left, right) => `${right.period}-${right.classNumber}`.localeCompare(`${left.period}-${left.classNumber}`)), [date, state.proxyAssignments]);
 
   useEffect(() => {
-    setAbsentTeacherId(access.canManageSchool ? "" : access.teacherId ?? "");
+    setAbsentTeacherId(access.canManageSchool || access.role === "principal" ? "" : access.teacherId ?? "");
     setCoverSelections({});
     setManualNames({});
     setManualOverride(false);
