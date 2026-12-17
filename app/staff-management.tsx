@@ -26,6 +26,7 @@ export default function StaffManagementScreen() {
   const updateLoginAccount = trpc.schoolAccess.updateLoginAccount.useMutation({ onSuccess: () => void utils.schoolAccess.loginAccounts.invalidate() });
   const setLoginAccountActive = trpc.schoolAccess.setLoginAccountActive.useMutation({ onSuccess: () => void utils.schoolAccess.loginAccounts.invalidate() });
   const [accountRole, setAccountRole] = useState<"teacher" | "guardian">("teacher");
+  const [accountListRole, setAccountListRole] = useState<"teacher" | "guardian">("teacher");
   const [accountName, setAccountName] = useState("");
   const [accountUsername, setAccountUsername] = useState("");
   const [accountPassword, setAccountPassword] = useState("");
@@ -254,8 +255,9 @@ export default function StaffManagementScreen() {
               </View>
               <AppButton disabled={createLoginAccount.isPending} icon="person-add" label={createLoginAccount.isPending ? "Creating…" : "Create login account"} onPress={() => void saveLoginAccount()} />
               <Text style={styles.assignmentTitle}>Existing individual accounts</Text>
+              <PillSelector items={[{ label: "Teacher", value: "teacher" as const }, { label: "Guardian", value: "guardian" as const }]} label="Show login accounts" onChange={setAccountListRole} value={accountListRole} />
               {loginAccountsQuery.isLoading ? <Text style={styles.helper}>Loading accounts…</Text> : null}
-              {loginAccounts.map((account) => {
+              {loginAccounts.filter((account) => account.accountRole === accountListRole).map((account) => {
                 const linkedTeacher = account.teacherId ? state.teachers.find((teacher) => teacher.id === account.teacherId) : undefined;
                 const linkedStudent = account.studentId ? state.students.find((student) => student.id === account.studentId) : undefined;
                 const linkedName = account.accountRole === "teacher" ? linkedTeacher?.fullName ?? "Teacher profile not found" : linkedStudent?.fullName ?? "Student not found";
