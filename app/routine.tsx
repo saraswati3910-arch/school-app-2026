@@ -74,6 +74,11 @@ export default function RoutineScreen() {
     }
   };
   const terms = useMemo(() => Array.from(new Set([...ROUTINE_TERMS, ...state.routineEntries.map((entry) => entry.term)])), [state.routineEntries]);
+  useEffect(() => {
+    if (access.role === "guardian" && state.students[0]) {
+      setClassNumber(state.students[0].classNumber);
+    }
+  }, [access.role, state.students]);
   const lessons = useMemo(() => getRoutineForClass(state.routineEntries, classNumber, term, day), [classNumber, day, state.routineEntries, term]);
   const routineReport = useMemo(() => ({ schoolName: schoolIdentity.name, schoolAddress: schoolIdentity.address, classNumber, term, day, rows: lessons.map((lesson) => ({ period: lesson.period, time: getRoutinePeriod(lesson.period)?.time ?? "", subject: lesson.subject, teachers: lesson.teacherIds.map((teacherId) => state.teachers.find((teacher) => teacher.id === teacherId)?.fullName ?? "Removed teacher").join(" · ") })) }), [classNumber, day, lessons, schoolIdentity.address, schoolIdentity.name, state.teachers, term]);
 
