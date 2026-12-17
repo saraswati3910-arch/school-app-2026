@@ -188,7 +188,7 @@ export default function AttendanceScreen() {
               {relatedProxyAssignments.length > 0 ? <View style={styles.proxyContext}><Text style={styles.proxyContextTitle}>Proxy coverage included in this report</Text>{report.proxyCoverage.map((coverage) => <Text key={coverage.period} style={styles.proxyContextText}>Period {coverage.period}: {coverage.absentTeacher} → {coverage.coverTeacher}</Text>)}</View> : null}
             </View>
           }
-          renderItem={({ item }) => <AttendanceRow disabled={!canEditAttendance} marks={marks} absenceReason={absenceReasons[item.id] ?? ""} onChange={(status) => { setMarks((previous) => ({ ...previous, [item.id]: status })); if (status !== "absent") setAbsenceReasons((previous) => { const next = { ...previous }; delete next[item.id]; return next; }); }} onReasonChange={(reason) => setAbsenceReasons((previous) => ({ ...previous, [item.id]: reason }))} student={item} />}
+          renderItem={({ item, index }) => <AttendanceRow rollNumber={index + 1} disabled={!canEditAttendance} marks={marks} absenceReason={absenceReasons[item.id] ?? ""} onChange={(status) => { setMarks((previous) => ({ ...previous, [item.id]: status })); if (status !== "absent") setAbsenceReasons((previous) => { const next = { ...previous }; delete next[item.id]; return next; }); }} onReasonChange={(reason) => setAbsenceReasons((previous) => ({ ...previous, [item.id]: reason }))} student={item} />}
           showsVerticalScrollIndicator={false}
           ListFooterComponent={students.length > 0 ? <View style={styles.footer}><AppButton disabled={!canEditAttendance} icon="save" label="Save attendance" onPress={() => { void handleSave(); }} /><View style={styles.exportPanel}><Text style={styles.exportTitle}>Daily attendance report</Text><Text style={styles.exportText}>Download the selected class and B.S. date with proxy coverage.</Text><View style={styles.exportRow}><View style={styles.exportButton}><AppButton icon="table-view" label="Export Excel" onPress={() => { void exportExcel(); }} variant="outline" /></View><View style={styles.exportButton}><AppButton icon="picture-as-pdf" label="Export PDF" onPress={() => { void exportPdf(); }} variant="outline" /></View></View></View></View> : null}
         />
@@ -208,12 +208,12 @@ function Count({ label, value, variant }: { label: string; value: number; varian
   );
 }
 
-function AttendanceRow({ student, marks, absenceReason, onChange, onReasonChange, disabled }: { student: Student; marks: Record<string, AttendanceStatus>; absenceReason: string; onChange: (status: AttendanceStatus) => void; onReasonChange: (reason: string) => void; disabled: boolean }) {
+function AttendanceRow({ student, rollNumber, marks, absenceReason, onChange, onReasonChange, disabled }: { student: Student; rollNumber: number; marks: Record<string, AttendanceStatus>; absenceReason: string; onChange: (status: AttendanceStatus) => void; onReasonChange: (reason: string) => void; disabled: boolean }) {
   const selectedStatus = marks[student.id] ?? "present";
   return (
     <View style={[schoolStyles.card, styles.row]}>
       <View style={styles.rowCopy}>
-        <Text style={schoolStyles.itemTitle}>{student.fullName}</Text>
+        <Text style={schoolStyles.itemTitle}>{String(rollNumber).padStart(2, "0")} · {student.fullName}</Text>
         <Text style={schoolStyles.itemSubtitle}>{student.guardianName}</Text>
       </View>
       <PillSelector items={STATUS_OPTIONS} onChange={disabled ? () => undefined : onChange} value={selectedStatus} />
