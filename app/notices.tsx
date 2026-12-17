@@ -14,12 +14,13 @@ export default function NoticesScreen() {
   const utils = trpc.useUtils();
   const createNotice = trpc.schoolNotices.create.useMutation();
   const deleteNotice = trpc.schoolNotices.delete.useMutation();
+  const testPush = trpc.schoolNotices.testPush.useMutation();
   const [showComposer, setShowComposer] = useState(false);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [attachment, setAttachment] = useState<NoticeAttachmentDraft>();
   const [audience, setAudience] = useState<"all" | "teachers" | "guardians">("all");
-  const canPublish = cloudSync.isAuthenticated && access.role !== "unassigned" && access.role !== "guardian" && !access.sharedGuest;
+  const canPublish = cloudSync.isAuthenticated && access.isAdministrator && !access.sharedGuest;
   const items = useMemo(() => [...notices.items].sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()), [notices.items]);
 
   const publish = async () => {
@@ -35,13 +36,13 @@ export default function NoticesScreen() {
       setAudience("all");
       setShowComposer(false);
       await utils.schoolNotices.list.invalidate();
-      Alert.alert("Notice sent", "Invited staff will see the new notice in the app and registered installed devices will receive a push alert.");
+      Alert.alert("Notice sent", "The notice is saved to the shared notice board for the selected group. Registered phones will also receive a push notification.");
     } catch (error) {
       Alert.alert("Notice could not be sent", error instanceof Error ? error.message : "Please try again.");
     }
   };
 
-  const chooseAttachment = async () => {
+  const sendPushTest = async () => {\n    try {\n      const result = await testPush.mutateAsync();\n      Alert.alert("Test notification sent", `${result.tickets} notification ticket(s) accepted for ${result.devices} registered device(s).`);\n    } catch (error) {\n      Alert.alert("Notification test failed", error instanceof Error ? error.message : "Check this device’s notification permission and try again.");\n    }\n  };\n\n  const chooseAttachment = async () => {
     try {
       const selected = await pickNoticeAttachment();
       if (selected) setAttachment(selected);
@@ -67,7 +68,7 @@ export default function NoticesScreen() {
         contentContainerStyle={schoolStyles.listContent}
         data={items}
         keyExtractor={(item) => String(item.id)}
-        ListEmptyComponent={<EmptyState icon="notifications-none" title="No school notices yet" message="New announcements sent by invited school staff will appear here." />}
+        ListEmptyComponent={<EmptyState icon="notifications-none" title="No school notices yet" message="New announcements published by the school administrator will appear here." />}
         ListHeaderComponent={
           <View style={styles.header}>
             <View style={styles.navigationRow}>
@@ -87,7 +88,10 @@ export default function NoticesScreen() {
               </View>
               {notices.unreadCount ? <Pressable onPress={notices.markAllAsRead} style={({ pressed }) => [styles.readButton, pressed && styles.pressed]}><Text style={styles.readButtonText}>Mark read</Text></Pressable> : null}
             </View>
-            {canPublish ? <AppButton icon="campaign" label="Send school notice" onPress={() => setShowComposer(true)} /> : <View style={styles.readOnlyCard}><MaterialIcons color="#486581" name="visibility" size={19} /><Text style={styles.readOnlyText}>{access.role === "guardian" ? "Guardian access is read-only. You can view notices shared with families." : "Sign in with an invited Gmail to send school notices. Only the administrator can remove notices."}</Text></View>}
+            {canPublish ? <>
+              <AppButton icon="campaign" label="Send school notice" onPress={() => setShowComposer(true)} />
+              <AppButton compact disabled={testPush.isPending} icon="notifications-active" label={testPush.isPending ? "Testing notification…" : "Test phone notification"} onPress={() => void sendPushTest()} variant="outline" />
+            </> : <View style={styles.readOnlyCard}><MaterialIcons color="#486581" name="visibility" size={19} /><Text style={styles.readOnlyText}>{access.role === "guardian" ? "Guardian access is read-only. You can read notices and send a message or notice suggestion to the administrator from Quick Actions → Message admin." : "Only the administrator can publish school-wide notices. Sign in with an administrator account to send notices."}</Text></View>}
             <Text style={styles.listLabel}>LATEST ANNOUNCEMENTS</Text>
           </View>
         }
@@ -98,8 +102,8 @@ export default function NoticesScreen() {
           <View style={schoolStyles.formContent}>
             <View style={styles.composerHint}><MaterialIcons color="#1D4ED8" name="info-outline" size={19} /><Text style={styles.composerHintText}>Choose who should see this notice. Registered installed devices in the selected group will receive a mobile notification.</Text></View>
             <Field label="Notice title" onChangeText={setTitle} placeholder="e.g. Staff meeting tomorrow" value={title} />
-            <Field label="Announcement" multiline onChangeText={setBody} placeholder="Write the notice for all staff…" value={body} />
-            <PillSelector items={[{ label: "Everyone", value: "all" as const }, { label: "Teachers", value: "teachers" as const }, { label: "Guardians", value: "guardians" as const }]} label="Send to" onChange={setAudience} value={audience} />
+            <Field label="Announcement" multiline onChangeText={setBody} placeholder="Write the notice for the selected group…" value={body} />
+            <PillSelector items={[{ label: "Everyone", value: "all" as const }, { label: "Teachers", value: "teachers" as const }, { label: "Students / guardians", value: "guardians" as const }]} label="Send to" onChange={setAudience} value={audience} />
             <View style={styles.attachmentSection}>
               <AppButton icon="attach-file" label="Attach photo or PDF" onPress={() => void chooseAttachment()} variant="secondary" />
               {attachment ? <View style={styles.selectedAttachment}><MaterialIcons color="#1D4ED8" name={attachment.mimeType === "application/pdf" ? "picture-as-pdf" : "image"} size={20} /><View style={styles.selectedCopy}><Text numberOfLines={1} style={styles.selectedName}>{attachment.fileName}</Text><Text style={styles.selectedMeta}>{Math.ceil(attachment.byteSize / 1024)} KB · {attachment.mimeType === "application/pdf" ? "PDF" : "Photo"}</Text></View><Pressable accessibilityLabel="Remove selected attachment" onPress={() => setAttachment(undefined)} style={({ pressed }) => [styles.removeAttachmentButton, pressed && styles.pressed]}><MaterialIcons color="#B91C1C" name="close" size={20} /></Pressable></View> : <Text style={styles.attachmentHelp}>One JPG, PNG, WEBP photo or PDF file, up to 2.5 MB.</Text>}
