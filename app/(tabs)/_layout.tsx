@@ -42,7 +42,7 @@ export default function TabLayout() {
         name="students"
         options={{
           title: "Students",
-          href: undefined,
+          href: guardian ? null : undefined,
           tabBarIcon: ({ color }) => <IconSymbol size={27} name="person.2.fill" color={color} />,
         }}
       />
@@ -64,7 +64,7 @@ export default function TabLayout() {
         name="assessment"
         options={{
           title: "Assessment",
-          href: guardian ? null : undefined,
+          href: undefined,
           tabBarIcon: ({ color }) => <IconSymbol size={27} name="chart.bar.fill" color={color} />,
         }}
       />
@@ -79,7 +79,7 @@ export default function TabLayout() {
         name="teachers"
         options={{
           title: "Teachers",
-          href: guardian ? null : undefined,
+          href: undefined,
           tabBarIcon: ({ color }) => <IconSymbol size={27} name="person.3.fill" color={color} />,
         }}
       />
@@ -87,7 +87,7 @@ export default function TabLayout() {
         name="proxy"
         options={{
           title: "Proxy",
-          href: guardian ? null : undefined,
+          href: undefined,
           tabBarIcon: ({ color }) => <IconSymbol size={27} name="calendar.badge.clock" color={color} />,
         }}
       />
