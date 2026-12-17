@@ -19,6 +19,7 @@ export default function TeachersScreen() {
   const { access, state, isLoading } = useSchoolData();
   const [formVisible, setFormVisible] = useState(false);
   const [selectedTeacher, setSelectedTeacher] = useState<Teacher | undefined>();
+  const [detailsTeacher, setDetailsTeacher] = useState<Teacher | undefined>();
   const teachers = useMemo(() => [...state.teachers].sort((left, right) => left.fullName.localeCompare(right.fullName)), [state.teachers]);
 
   return (
@@ -44,11 +45,22 @@ export default function TeachersScreen() {
               </View>
             </View>
           }
-          renderItem={({ item }) => <TeacherRow onPress={() => { if (access.canManageSchool) { setSelectedTeacher(item); setFormVisible(true); } }} teacher={item} />}
+          renderItem={({ item }) => <TeacherRow onPress={() => { if (access.canManageSchool) { setSelectedTeacher(item); setFormVisible(true); } else { setDetailsTeacher(item); } }} teacher={item} />}
           showsVerticalScrollIndicator={false}
         />
       </View>
       <TeacherForm onClose={() => setFormVisible(false)} teacher={selectedTeacher} visible={formVisible} />
+      <AppModal onClose={() => setDetailsTeacher(undefined)} title="Teacher details" visible={Boolean(detailsTeacher)}>
+        <View style={schoolStyles.formContent}>
+          <View style={styles.detailBlock}>
+            <Text style={styles.detailName}>{detailsTeacher?.fullName ?? ""}</Text>
+            <Text style={styles.detailLine}>Subject / role: {detailsTeacher?.subject ?? "Not specified"}</Text>
+            <Text style={styles.detailLine}>Home class: {detailsTeacher?.homeClass ? getClassLabel(detailsTeacher.homeClass) : "Not specified"}</Text>
+            <Text style={styles.detailLine}>Proxy availability: {detailsTeacher?.isAvailable ? "Available" : "Unavailable"}</Text>
+          </View>
+          <AppButton label="Close" onPress={() => setDetailsTeacher(undefined)} variant="outline" />
+        </View>
+      </AppModal>
     </ScreenContainer>
   );
 }
@@ -164,6 +176,9 @@ const styles = StyleSheet.create({
   infoBox: { flexDirection: "row", gap: 10, borderRadius: 14, padding: 13, backgroundColor: "#E7EFFD", alignItems: "flex-start" },
   infoText: { flex: 1, color: "#1E3A8A", fontSize: 13, lineHeight: 18, fontWeight: "600" },
   teacherRow: { minHeight: 77, flexDirection: "row", alignItems: "center", gap: 10 },
+  detailBlock: { backgroundColor: "#F1F5FF", borderColor: "#D7E3FC", borderRadius: 14, borderWidth: 1, gap: 9, padding: 15 },
+  detailName: { color: "#102A43", fontSize: 18, fontWeight: "800" },
+  detailLine: { color: "#334E68", fontSize: 14, lineHeight: 20 },
   rowPressed: { opacity: 0.7 },
   avatar: { width: 42, height: 42, borderRadius: 14, backgroundColor: "#EEF2FF", alignItems: "center", justifyContent: "center" },
   avatarText: { color: "#4338CA", fontSize: 17, fontWeight: "800" },
