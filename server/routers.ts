@@ -1784,36 +1784,46 @@ export const appRouter = router({
         const usedUsernames = new Set(existingAccounts.map((account) => account.username.trim().toLocaleLowerCase()));
         let created = 0;
         let alreadyHadAccount = 0;
-        const duplicateNames: string[] = [];
+        const failedNames: string[] = [];
         for (const student of state.students.filter((item) => item.isActive !== false)) {
           if (linkedStudentIds.has(student.id)) { alreadyHadAccount += 1; continue; }
-          const baseName = student.fullName.trim().replace(/\\s+/g, " ").slice(0, 40).trim();
-          if (baseName.length < 3) { duplicateNames.push(student.fullName); continue; }
-          let username = baseName;
-          let suffix = 2;
-          while (usedUsernames.has(username.toLocaleLowerCase())) {
-            const tail = ` ${suffix++}`;
-            username = `${baseName.slice(0, 40 - tail.length).trimEnd()}${tail}`;
+          const baseName = student.fullName.trim().split(/\\s+/).join(" ").slice(0, 40).trim();
+          if (baseName.length < 3) { failedNames.push(student.fullName); continue; }
+          let suffix = 1;
+          let accountCreated = false;
+          while (suffix <= 50 && !accountCreated) {
+            const tail = suffix === 1 ? "" : ` ${suffix}`;
+            const username = `${baseName.slice(0, 40 - tail.length).trimEnd()}${tail}`.toLocaleLowerCase();
+            suffix += 1;
+            if (usedUsernames.has(username)) continue;
+            try {
+              await db.createSchoolLoginAccount({
+                workspaceId: access.workspace.id,
+                username,
+                password: "12345678",
+                displayName: student.fullName,
+                accountRole: "guardian",
+                studentId: student.id,
+              });
+              usedUsernames.add(username);
+              linkedStudentIds.add(student.id);
+              created += 1;
+              accountCreated = true;
+            } catch (error) {
+              const message = error instanceof Error ? error.message : String(error);
+              const duplicate = message.includes("ER_DUP_ENTRY") || message.includes("already in use") || message.includes("Duplicate entry");
+              if (!duplicate) {
+                console.error("[Guardian accounts] Account creation failed for one student:", message);
+                break;
+              }
+              // Database collation may treat names as equal even when JavaScript does not.
+              // Try the next numbered username instead of aborting the whole batch.
+            }
           }
-          try {
-            await db.createSchoolLoginAccount({
-              workspaceId: access.workspace.id,
-              username,
-              password: "12345678",
-              displayName: student.fullName,
-              accountRole: "guardian",
-              studentId: student.id,
-            });
-            usedUsernames.add(username.toLocaleLowerCase());
-            linkedStudentIds.add(student.id);
-            created += 1;
-          } catch (error) {
-            console.warn("[Guardian accounts] Could not create account for student", student.id, error);
-            duplicateNames.push(student.fullName);
-          }
+          if (!accountCreated) failedNames.push(student.fullName);
         }
         await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "bulk-create", "guardian-account", `Created ${created} individual guardian login accounts.`);
-        return { created, alreadyHadAccount, failedNames: duplicateNames };
+        return { created, alreadyHadAccount, failedNames };
       }),
     updateLoginAccount: protectedProcedure
       .input(z.object({
