@@ -80,7 +80,7 @@ export default function HomeScreen() {
                 </View>
                 <Text style={styles.heroDate}>B.S. {getCurrentBsDateLabel()}</Text>
               </View>
-              <Text style={styles.heroTitle}>{isLoading ? "Preparing your register" : "Regular attendance dashboard"}</Text>
+              <Text style={styles.heroTitle}>{isLoading ? "Preparing your register" : access.role === "guardian" ? "My child’s school dashboard" : "Regular attendance dashboard"}</Text>
               <Text style={styles.heroText}>
                 {state.students.length === 0
                   ? "Begin by adding students and teachers to create your class register."
@@ -198,7 +198,7 @@ function RoleConfirmationCard({ access, onDismiss }: { access: { role: "admin" |
       : access.role === "class_teacher"
         ? ["View school records and routines", `Update student details in ${access.homeClass ? getClassLabel(access.homeClass) : "your home class"}`]
         : access.role === "guardian"
-          ? ["View class names, routines, proxy, homework, and attendance", "Family details, marks, and editing are hidden"]
+          ? ["View only your linked child’s profile, attendance, results, homework and notices", "Read-only: cannot edit student records, marks or attendance"]
           : ["View school records, reports, routines, and attendance", "Editing and administration are disabled"];
   return <View accessibilityRole="summary" style={styles.roleConfirmCard}>
     <View style={styles.roleConfirmTop}><View style={styles.roleConfirmIcon}><MaterialIcons color="#FFFFFF" name={access.isAdministrator ? "verified-user" : access.role === "guardian" ? "family-restroom" : "school"} size={20} /></View><View style={styles.roleConfirmHeading}><Text style={styles.roleConfirmEyebrow}>SIGNED IN SUCCESSFULLY</Text><Text style={styles.roleConfirmTitle}>{roleTitle}</Text></View><Pressable accessibilityLabel="Dismiss role confirmation" onPress={onDismiss} style={({ pressed }) => [styles.roleConfirmClose, pressed && styles.actionPressed]}><MaterialIcons color="#486581" name="close" size={19} /></Pressable></View>
