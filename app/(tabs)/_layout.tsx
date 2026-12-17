@@ -64,6 +64,7 @@ export default function TabLayout() {
         name="assessment"
         options={{
           title: "Assessment",
+          href: guardian ? null : undefined,
           tabBarIcon: ({ color }) => <IconSymbol size={27} name="chart.bar.fill" color={color} />,
         }}
       />
