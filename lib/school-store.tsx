@@ -117,7 +117,7 @@ type SchoolDataContextValue = {
   assignTeacherAccess: (teacher: Teacher) => Promise<void>;
   removeTeacherAccess: (email: string) => Promise<void>;
   access: {
-    role: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian" | "local" | "unassigned";
+    role: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian" | "principal" | "local" | "unassigned";
     teacherName?: string;
     teacherId?: string;
     homeClass?: SchoolClass;
@@ -488,7 +488,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
       : undefined;
     const registrationKey = getSchoolPushRegistrationKey({ ...access, homeClass: assignedHomeClass });
     if (pushRegistrationKey.current === registrationKey) {
-      await scheduleAttendanceReminder(access.role === "guardian" ? undefined : assignedHomeClass);
+      await scheduleAttendanceReminder(access.role === "guardian" || access.role === "principal" ? undefined : assignedHomeClass);
       setPushStatus("Push notifications are enabled.");
       return;
     }
@@ -500,7 +500,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         return;
       }
       await registerNoticeDevice.mutateAsync(device);
-      await scheduleAttendanceReminder(access.role === "guardian" ? undefined : assignedHomeClass);
+      await scheduleAttendanceReminder(access.role === "guardian" || access.role === "principal" ? undefined : assignedHomeClass);
       pushRegistrationKey.current = registrationKey;
       setPushStatus("Push notifications are enabled.");
     } catch (error) {
@@ -630,7 +630,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
   const canManageSchool = !isAuthenticated || isAdministrator;
   const canRecordAttendance = useCallback(
     (classNumber: SchoolClass, term: string, day: RoutineDay) => {
-      if (!isAuthenticated || isAdministrator) return true;
+      if (!isAuthenticated || isAdministrator || accessRole === "principal") return true;
       if (
         accessRole !== "class_teacher" &&
         accessRole !== "attendance_class_teacher" &&
@@ -883,7 +883,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
             actorEmail: user?.email ?? undefined,
           }),
         }));
-        if (isAuthenticated && (accessRole === "attendance_teacher" || accessRole === "attendance_class_teacher" || accessRole === "class_teacher")) {
+        if (isAuthenticated && (accessRole === "attendance_teacher" || accessRole === "attendance_class_teacher" || accessRole === "class_teacher" || accessRole === "principal")) {
           if (!routine) throw new Error("Choose the routine term and day before saving attendance.");
           try {
             const result = await schoolAttendanceSave.mutateAsync({
