@@ -11,11 +11,11 @@ UPDATE `school_login_accounts`
 SET `teacher_access_role` = 'principal', `session_version` = `session_version` + 1
 WHERE `account_role` = 'teacher' AND LOWER(`username`) = 'narayan';
 --> statement-breakpoint
-UPDATE `school_workspace_members` AS member
+UPDATE `school_workspace_members` AS workspace_row
 JOIN `school_login_accounts` AS account
-  ON member.`workspace_id` = account.`workspace_id`
- AND member.`email` = CONCAT('school-login-', account.`id`, '@school.local')
-SET member.`role` = 'principal', member.`teacher_id` = account.`teacher_id`, member.`student_id` = NULL
+  ON workspace_row.`workspace_id` = account.`workspace_id`
+ AND workspace_row.`email` = CONCAT('school-login-', account.`id`, '@school.local')
+SET workspace_row.`role` = 'principal', workspace_row.`teacher_id` = account.`teacher_id`, workspace_row.`student_id` = NULL
 WHERE account.`account_role` = 'teacher'
   AND LOWER(account.`username`) = 'narayan'
   AND account.`teacher_access_role` = 'principal';
