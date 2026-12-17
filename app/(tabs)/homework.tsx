@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Alert, FlatList, Image, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { AppButton, AppModal, EmptyState, Field, PillSelector, schoolStyles } from "@/components/school-ui";
@@ -22,9 +22,12 @@ type HomeworkItem = {
 };
 
 export default function HomeworkScreen() {
-  const { access, cloudSync, recordActivity } = useSchoolData();
+  const { access, state, cloudSync, recordActivity } = useSchoolData();
   const utils = trpc.useUtils();
-  const [classNumber, setClassNumber] = useState<SchoolClass>(1);
+  const [classNumber, setClassNumber] = useState<SchoolClass>(state.students[0]?.classNumber ?? 1);
+  useEffect(() => {
+    if (access.role === "guardian" && state.students[0]) setClassNumber(state.students[0].classNumber);
+  }, [access.role, state.students]);
   const [showComposer, setShowComposer] = useState(false);
   const [subject, setSubject] = useState("");
   const [homeworkDate, setHomeworkDate] = useState(getTodayKey());
@@ -84,7 +87,7 @@ export default function HomeworkScreen() {
         ListHeaderComponent={
           <View style={styles.header}>
             <View><Text style={schoolStyles.pageTitle}>Homework</Text><Text style={schoolStyles.pageSubtitle}>Class-wise assignments with optional board-work or worksheet photos.</Text></View>
-            <PillSelector items={CLASS_OPTIONS} label="Class" onChange={setClassNumber} value={classNumber} />
+            {access.role === "guardian" ? <View style={styles.readOnlyCard}><Text style={styles.readOnlyText}>Your child · {getClassLabel(classNumber)}</Text></View> : <PillSelector items={CLASS_OPTIONS} label="Class" onChange={setClassNumber} value={classNumber} />}
             {canPost ? <AppButton icon="add-a-photo" label="Post homework" onPress={() => setShowComposer(true)} /> : <View style={styles.readOnlyCard}><Text style={styles.readOnlyText}>Sign in with an invited Gmail to view and post shared homework.</Text></View>}
             <View style={styles.syncCard}><Text style={styles.syncTitle}>{homeworkQuery.isFetching ? "Refreshing shared homework…" : "Shared homework board"}</Text><Text style={styles.syncText}>{cloudSync.isAuthenticated ? "Updates refresh automatically across signed-in school devices." : "Homework is available after secure school sign-in."}</Text></View>
             <Text style={styles.listLabel}>CLASS {classNumber} ASSIGNMENTS</Text>
