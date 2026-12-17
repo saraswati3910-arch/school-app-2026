@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import * as Updates from "expo-updates";
 
@@ -9,6 +9,7 @@ type UpdateState = "checking" | "current" | "available" | "downloading" | "error
 export function AppUpdateQuickAction() {
   const [state, setState] = useState<UpdateState>("checking");
   const [message, setMessage] = useState("");
+  const checkingRef = useRef(false);
 
   const checkForUpdate = useCallback(async (showCurrent = false) => {
     if (Platform.OS === "web" || !Updates.isEnabled) {
@@ -16,13 +17,15 @@ export function AppUpdateQuickAction() {
       if (showCurrent) setMessage("यो सुविधा Android एपमा मात्र उपलब्ध छ।");
       return;
     }
+    if (checkingRef.current) return;
+    checkingRef.current = true;
     setState("checking");
     setMessage("");
     try {
       const result = await Updates.checkForUpdateAsync();
       if (result.isAvailable) {
         setState("available");
-        setMessage("नयाँ अपडेट उपलब्ध छ।");
+        setMessage("नयाँ अपडेट उपलब्ध छ। Update थिचेर लागू गर्नुहोस्।");
       } else {
         setState("current");
         if (showCurrent) setMessage("तपाईंको एप नयाँ संस्करणमै छ।");
@@ -30,29 +33,41 @@ export function AppUpdateQuickAction() {
     } catch {
       setState("error");
       setMessage("अपडेट जाँच हुन सकेन। इन्टरनेट जाँचेर फेरि प्रयास गर्नुहोस्।");
+    } finally {
+      checkingRef.current = false;
     }
   }, []);
 
   const applyUpdate = useCallback(async () => {
+    if (Platform.OS === "web" || !Updates.isEnabled) return;
     setState("downloading");
     setMessage("नयाँ अपडेट डाउनलोड हुँदैछ...");
     try {
-      await Updates.fetchUpdateAsync();
+      const result = await Updates.fetchUpdateAsync();
+      if (!result.isNew) {
+        setState("current");
+        setMessage("नयाँ अपडेट उपलब्ध छैन।");
+        return;
+      }
       setMessage("अपडेट तयार भयो। एप पुनः सुरु हुँदैछ...");
       await Updates.reloadAsync();
     } catch {
       setState("error");
-      setMessage("अपडेट डाउनलोड भएन। पछि फेरि प्रयास गर्नुहोस्।");
+      setMessage("अपडेट डाउनलोड भएन। इन्टरनेट जाँचेर फेरि प्रयास गर्नुहोस्।");
     }
   }, []);
 
   useEffect(() => {
     void checkForUpdate(false);
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") void checkForUpdate(false);
+    });
+    return () => subscription.remove();
   }, [checkForUpdate]);
 
   const busy = state === "checking" || state === "downloading";
-  const title = state === "available" ? "एप अपडेट उपलब्ध छ" : "एप अपडेट जाँच्नुहोस्";
-  const subtitle = message || (state === "available" ? "थिचेर नयाँ संस्करण इन्स्टल गर्नुहोस्" : "नयाँ संस्करण उपलब्ध छ कि छैन जाँच गर्नुहोस्");
+  const title = state === "available" ? "एप अपडेट उपलब्ध छ" : "एप अपडेट";
+  const subtitle = message || (state === "available" ? "Update थिचेर नयाँ संस्करण लागू गर्नुहोस्" : "नयाँ संस्करण उपलब्ध छ कि छैन जाँच गर्नुहोस्");
   const actionLabel = state === "available" ? "Update" : state === "downloading" ? "डाउनलोड..." : state === "checking" ? "जाँच..." : "जाँच्नुहोस्";
 
   return (
