@@ -76,7 +76,7 @@ export default function NoticesScreen() {
               </Pressable>
               <View style={styles.titleCopy}>
                 <Text style={schoolStyles.pageTitle}>Notice board</Text>
-                <Text style={schoolStyles.pageSubtitle}>School announcements for all invited staff.</Text>
+                <Text style={schoolStyles.pageSubtitle}>School announcements for families and school staff.</Text>
               </View>
             </View>
             <View style={[schoolStyles.card, styles.infoCard]}>
@@ -87,7 +87,7 @@ export default function NoticesScreen() {
               </View>
               {notices.unreadCount ? <Pressable onPress={notices.markAllAsRead} style={({ pressed }) => [styles.readButton, pressed && styles.pressed]}><Text style={styles.readButtonText}>Mark read</Text></Pressable> : null}
             </View>
-            {canPublish ? <AppButton icon="campaign" label="Send school notice" onPress={() => setShowComposer(true)} /> : <View style={styles.readOnlyCard}><MaterialIcons color="#486581" name="visibility" size={19} /><Text style={styles.readOnlyText}>Sign in with an invited Gmail to send school notices. Only the administrator can remove notices.</Text></View>}
+            {canPublish ? <AppButton icon="campaign" label="Send school notice" onPress={() => setShowComposer(true)} /> : <View style={styles.readOnlyCard}><MaterialIcons color="#486581" name="visibility" size={19} /><Text style={styles.readOnlyText}>{access.role === "guardian" ? "Guardian access is read-only. You can view notices shared with families." : "Sign in with an invited Gmail to send school notices. Only the administrator can remove notices."}</Text></View>}
             <Text style={styles.listLabel}>LATEST ANNOUNCEMENTS</Text>
           </View>
         }
