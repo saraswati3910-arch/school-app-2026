@@ -13,6 +13,7 @@ const ROLE_OPTIONS = [
   { label: "Attendance teacher", value: "attendance_teacher" as const },
   { label: "Class teacher", value: "class_teacher" as const },
   { label: "Attendance + Class teacher", value: "attendance_class_teacher" as const },
+  { label: "Principal", value: "principal" as const },
 ];
 type StaffRole = (typeof ROLE_OPTIONS)[number]["value"];
 
@@ -36,6 +37,7 @@ export default function StaffManagementScreen() {
   const [editingAccountId, setEditingAccountId] = useState<number | null>(null);
   const [editingUsername, setEditingUsername] = useState("");
   const [editingPassword, setEditingPassword] = useState("");
+  const [editingAccountAccessRole, setEditingAccountAccessRole] = useState<StaffRole>("viewer");
   const assign = trpc.schoolAccess.assignTeacher.useMutation({ onSuccess: () => void utils.schoolAccess.members.invalidate() });
   const remove = trpc.schoolAccess.removeTeacher.useMutation({ onSuccess: () => void utils.schoolAccess.members.invalidate() });
   const [email, setEmail] = useState("");
@@ -128,6 +130,7 @@ export default function StaffManagementScreen() {
     setEditingAccountId(account.id);
     setEditingUsername(account.username);
     setEditingPassword("");
+    setEditingAccountAccessRole(account.teacherAccessRole ?? "viewer");
   };
 
   const saveLoginAccountChanges = async () => {
@@ -144,8 +147,9 @@ export default function StaffManagementScreen() {
         id: editingAccountId,
         username: editingUsername.trim().toLowerCase(),
         ...(editingPassword ? { password: editingPassword } : {}),
+        ...(loginAccounts.find((account) => account.id === editingAccountId)?.accountRole === "teacher" ? { teacherAccessRole: editingAccountAccessRole } : {}),
       });
-      Alert.alert("Login details updated", "The previous session has been signed out. The account must sign in again.");
+      Alert.alert("Login details and permission updated", "The previous session has been signed out. The account must sign in again.");
       setEditingAccountId(null);
       setEditingUsername("");
       setEditingPassword("");
@@ -173,7 +177,7 @@ export default function StaffManagementScreen() {
     }
     try {
       await assign.mutateAsync({ email: email.trim(), role, teacherId: role === "attendance_teacher" || role === "class_teacher" || role === "attendance_class_teacher" ? teacherId : undefined });
-      Alert.alert("Access saved", `${email.trim().toLowerCase()} now has ${role === "viewer" ? "viewer" : role === "class_teacher" ? "class teacher" : role === "attendance_class_teacher" ? "attendance + class teacher" : "attendance teacher"} access in this school.`);
+      Alert.alert("Access saved", `${email.trim().toLowerCase()} now has ${role === "viewer" ? "viewer" : role === "class_teacher" ? "class teacher" : role === "attendance_class_teacher" ? "attendance + class teacher" : role === "principal" ? "principal" : "attendance teacher"} access in this school.`);
       setEmail(""); setTeacherId(""); setRole("viewer");
     } catch (error) {
       Alert.alert("Could not save access", error instanceof Error ? error.message : "Please check the Gmail and try again.");
@@ -241,7 +245,7 @@ export default function StaffManagementScreen() {
             </View>
             <View style={[schoolStyles.card, styles.formCard]}>
               <Text style={styles.formTitle}>Individual username and password accounts</Text>
-              <Text style={styles.helper}>Teacher र Guardian का अलग-अलग login बनाउनुहोस्। Password सुरक्षित hash का रूपमा मात्र राखिन्छ। Guardian account एक विद्यार्थीमा मात्र जोडिन्छ; Teacher account शिक्षकको permission सँग जोडिन्छ।</Text>
+              <Text style={styles.helper}>Teacher र Guardian का अलग-अलग login बनाउनुहोस्। Principal permission भएको Teacher account ले सबै कक्षाको attendance र proxy manage गर्न तथा homework पोस्ट गर्न सक्छ। Password सुरक्षित hash का रूपमा मात्र राखिन्छ।</Text>
               <PillSelector items={[{ label: "Teacher", value: "teacher" as const }, { label: "Guardian", value: "guardian" as const }]} label="Account type" onChange={(value) => setAccountRole(value)} value={accountRole} />
               <Field label="Person's name" onChangeText={setAccountName} placeholder={accountRole === "teacher" ? "Teacher full name" : "Guardian name"} value={accountName} />
               {accountRole === "teacher" ? <>
@@ -275,7 +279,8 @@ export default function StaffManagementScreen() {
                   {editingAccountId === account.id ? <View style={styles.accountEdit}>
                     <Field autoCapitalize="none" label="New username" onChangeText={setEditingUsername} value={editingUsername} />
                     <View style={styles.loginField}>
-                      <Text style={styles.loginFieldLabel}>New password (leave blank to keep current)</Text>
+                      {account.accountRole === "teacher" ? <PillSelector items={ROLE_OPTIONS} label="Teacher permission" onChange={setEditingAccountAccessRole} value={editingAccountAccessRole} /> : null}
+                    <Text style={styles.loginFieldLabel}>New password (leave blank to keep current)</Text>
                       <TextInput autoCapitalize="none" autoCorrect={false} onChangeText={setEditingPassword} placeholder="At least 8 characters" placeholderTextColor="#8290A5" secureTextEntry style={styles.loginInput} value={editingPassword} />
                     </View>
                     <View style={styles.accountActions}>
@@ -323,7 +328,7 @@ export default function StaffManagementScreen() {
           </View>
         }
         ListEmptyComponent={<EmptyState icon="people" title="No staff members" message="Add a Gmail address above to invite a staff member." />}
-        renderItem={({ item }) => <View style={[schoolStyles.card, styles.memberCard]}><View style={styles.copy}><Text style={styles.email}>{item.email}</Text><Text style={styles.role}>{item.role === "attendance_teacher" ? "Attendance teacher" : item.role === "class_teacher" ? "Class teacher" : item.role === "attendance_class_teacher" ? "Attendance + Class teacher" : item.role === "admin" ? "Administrator" : item.role === "guardian" ? "Guardian" : "Viewer"}</Text>{item.teacherId ? <Text style={styles.linked}>Linked teacher: {state.teachers.find((teacher) => teacher.id === item.teacherId)?.fullName ?? item.teacherId}</Text> : null}</View>{item.email !== access.email && item.role !== "admin" ? <AppButton compact disabled={remove.isPending} icon="delete" label="Remove" onPress={() => removeMember(item.email)} variant="danger" /> : <View style={styles.adminBadge}><Text style={styles.adminText}>{item.email === access.email ? "You" : "Protected admin"}</Text></View>}</View>}
+        renderItem={({ item }) => <View style={[schoolStyles.card, styles.memberCard]}><View style={styles.copy}><Text style={styles.email}>{item.email}</Text><Text style={styles.role}>{item.role === "attendance_teacher" ? "Attendance teacher" : item.role === "class_teacher" ? "Class teacher" : item.role === "attendance_class_teacher" ? "Attendance + Class teacher" : item.role === "principal" ? "Principal" : item.role === "admin" ? "Administrator" : item.role === "guardian" ? "Guardian" : "Viewer"}</Text>{item.teacherId ? <Text style={styles.linked}>Linked teacher: {state.teachers.find((teacher) => teacher.id === item.teacherId)?.fullName ?? item.teacherId}</Text> : null}</View>{item.email !== access.email && item.role !== "admin" ? <AppButton compact disabled={remove.isPending} icon="delete" label="Remove" onPress={() => removeMember(item.email)} variant="danger" /> : <View style={styles.adminBadge}><Text style={styles.adminText}>{item.email === access.email ? "You" : "Protected admin"}</Text></View>}</View>}
         showsVerticalScrollIndicator={false}
       />
     </ScreenContainer>
