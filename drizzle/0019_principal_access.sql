@@ -15,7 +15,7 @@ UPDATE `school_workspace_members` AS member
 JOIN `school_login_accounts` AS account
   ON member.`workspace_id` = account.`workspace_id`
  AND member.`email` = CONCAT('school-login-', account.`id`, '@school.local')
-SET member.`role` = 'principal', member.`teacher_id` = account.`teacher_id', member.`student_id` = NULL
+SET member.`role` = 'principal', member.`teacher_id` = account.`teacher_id`, member.`student_id` = NULL
 WHERE account.`account_role` = 'teacher'
   AND LOWER(account.`username`) = 'narayan'
   AND account.`teacher_access_role` = 'principal';
