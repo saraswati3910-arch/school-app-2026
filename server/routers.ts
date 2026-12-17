@@ -605,12 +605,16 @@ export const appRouter = router({
   system: systemRouter,
     guestAuth: router({
       login: publicProcedure
-      .input(z.object({ username: z.string().trim().min(1).max(96), password: z.string().min(1).max(200), adminEmail: z.string().email().max(320).optional() }))
+      .input(z.object({ username: z.string().trim().min(1).max(96), password: z.string().min(1).max(200), adminEmail: z.string().email().max(320).optional(), expectedRole: z.enum(["teacher", "principal", "guardian", "admin"]).optional() }))
       .mutation(async ({ ctx, input }) => {
         const schoolWorkspace = await db.getSchoolWorkspaceBySlug();
         if (schoolWorkspace) {
           const account = await db.authenticateSchoolLoginAccount(schoolWorkspace.id, input.username, input.password);
           if (account) {
+            const accountRole = account.accountRole === "guardian" ? "guardian" : account.teacherAccessRole === "principal" ? "principal" : "teacher";
+            if (input.expectedRole && input.expectedRole !== accountRole) {
+              throw new TRPCError({ code: "UNAUTHORIZED", message: `This username does not have ${input.expectedRole} login access.` });
+            }
             const openId = `school-account:${account.id}:${account.sessionVersion}`;
             const accountEmail = db.schoolLoginAccountEmail(account.id);
             const sessionToken = await sdk.createSessionToken(openId, { expiresInMs: ROLE_SESSION_MS, name: account.displayName });
@@ -638,6 +642,9 @@ export const appRouter = router({
         }
         const schoolRole = authenticateSchoolRole(input.username, input.password);
         if (schoolRole) {
+          if (input.expectedRole && input.expectedRole !== schoolRole) {
+            throw new TRPCError({ code: "UNAUTHORIZED", message: `This username does not have ${input.expectedRole} login access.` });
+          }
           const identity = ROLE_IDENTITIES[schoolRole];
           const accountEmail = schoolRole === "admin" ? input.adminEmail?.trim().toLowerCase() || db.INITIAL_ADMIN_EMAIL : identity.email;
           const openId = schoolRole === "admin" ? adminOpenIdForEmail(accountEmail) : identity.openId;
@@ -656,6 +663,9 @@ export const appRouter = router({
               lastSignedIn: new Date(),
             },
           };
+        }
+        if (input.expectedRole && input.expectedRole !== "guardian") {
+          throw new TRPCError({ code: "UNAUTHORIZED", message: `This username does not have ${input.expectedRole} login access.` });
         }
         if (!isSharedGuestCredential(input.username, input.password)) {
           throw new TRPCError({ code: "UNAUTHORIZED", message: "The shared guardian username or password is incorrect." });
