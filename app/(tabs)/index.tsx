@@ -55,6 +55,7 @@ export default function HomeScreen() {
   const classAttendance = getDailyClassAttendanceSummaries(state.students, state.attendanceRecords, today);
   const attendanceTotals = getAttendanceTotals(state.attendanceRecords, state.students, today);
   const studentsNeedingFollowUp = getStudentsNeedingFollowUp(state.students, state.attendanceRecords);
+  const guardianAttendance = trpc.schoolGuardian.overview.useQuery({ date: today }, { enabled: access.role === "guardian", retry: false, refetchInterval: 30000 });
 
   return (
     <ScreenContainer containerClassName="bg-background">
@@ -131,13 +132,30 @@ export default function HomeScreen() {
               <MetricCard icon="person-off" label="Absent" value={String(attendanceTotals.absent)} detail="tap to view list" tint="#FDECEC" color="#B91C1C" onPress={() => router.push(`/absent-students?date=${today}` as never)} />
             </View>
 
-            <View style={styles.attendanceSectionHeader}>
+            {access.role === "guardian" ? <>
+              <View style={styles.attendanceSectionHeader}>
+                <View>
+                  <Text style={styles.sectionTitle}>School-wide attendance</Text>
+                  <Text style={styles.sectionSubtitle}>Present and absent students in each class · {today}</Text>
+                </View>
+              </View>
+              <View style={[schoolStyles.card, { padding: 12, gap: 9 }]}>
+                {(guardianAttendance.data ?? []).map((item) => <View key={item.classNumber} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 5, borderBottomWidth: 0.5, borderBottomColor: "#D9E2EF" }}>
+                  <Text style={{ color: "#102A43", fontWeight: "700", fontSize: 13 }}>{getClassLabel(item.classNumber)}</Text>
+                  <Text style={{ color: "#15803D", fontSize: 12, fontWeight: "700" }}>{item.recorded ? `Present ${item.present}` : "Not recorded"}</Text>
+                  <Text style={{ color: "#B91C1C", fontSize: 12, fontWeight: "700" }}>{item.recorded ? `Absent ${item.absent}` : "—"}</Text>
+                </View>)}
+                {guardianAttendance.isLoading ? <Text style={{ color: "#62738C", fontSize: 12 }}>Loading class attendance…</Text> : null}
+                {guardianAttendance.isError ? <Text style={{ color: "#B91C1C", fontSize: 12 }}>Could not load school-wide attendance.</Text> : null}
+              </View>
+            </> : null}
+            {access.role !== "guardian" ? <View style={styles.attendanceSectionHeader}>
               <View>
                 <Text style={styles.sectionTitle}>Class attendance</Text>
                 <Text style={styles.sectionSubtitle}>Tap a class to record or review today.</Text>
               </View>
               <View style={styles.datePill}><Text style={styles.datePillText}>{today}</Text></View>
-            </View>
+            </View> : null}
           </>
         }
         ListFooterComponent={
