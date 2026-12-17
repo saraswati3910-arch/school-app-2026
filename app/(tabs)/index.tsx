@@ -114,7 +114,17 @@ export default function HomeScreen() {
               <Pressable accessibilityRole="button" accessibilityLabel="Log out" onPress={() => void logout()} style={({ pressed }) => [styles.logoutButton, pressed && styles.syncButtonPressed]}><MaterialIcons color="#B91C1C" name="logout" size={18} /><Text style={styles.logoutText}>Logout</Text></Pressable>
             </View> : null}
 
-            <Text style={styles.overviewLabel}>TODAY AT A GLANCE</Text>
+            {access.role === "guardian" && state.students[0] ? <View style={[schoolStyles.card, styles.accessCard]}>
+              <MaterialIcons color="#1D4ED8" name="family-restroom" size={22} />
+              <View style={styles.accessCopy}>
+                <Text style={styles.accessTitle}>Your child’s profile</Text>
+                <Text style={styles.accessDetail}>{state.students[0].fullName} · {getClassLabel(state.students[0].classNumber)}</Text>
+                {state.students[0].dateOfBirth ? <Text style={styles.accessDetail}>Date of birth: {state.students[0].dateOfBirth}</Text> : null}
+                {state.students[0].guardianName || state.students[0].parentNames ? <Text style={styles.accessDetail}>Parent / Guardian: {state.students[0].guardianName || state.students[0].parentNames}</Text> : null}
+                {state.students[0].guardianPhone ? <Text style={styles.accessDetail}>Contact: {state.students[0].guardianPhone}</Text> : null}
+              </View>
+            </View> : null}
+            <Text style={styles.overviewLabel}>{access.role === "guardian" ? "YOUR CHILD’S ATTENDANCE" : "TODAY AT A GLANCE"}</Text>
             <View style={styles.metricsRow}>
               <MetricCard icon="fact-check" label="Recorded" value={`${attendanceTotals.recordedClasses}/12`} detail="classes completed" tint="#E7EFFD" color="#1D4ED8" />
               <MetricCard icon="person" label="Present" value={String(attendanceTotals.present)} detail="students marked" tint="#EAF7EE" color="#15803D" />
