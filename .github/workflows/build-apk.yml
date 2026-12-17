@@ -1,9 +1,8 @@
 name: Build Android APK
 
 on:
-  workflow_run:
-    workflows: ["Verify school app"]
-    types: [completed]
+  # APK rebuilds are manual only. Normal verified changes publish OTA updates
+  # to compatible installed apps and do not create a new APK.
   workflow_dispatch:
 
 permissions:
@@ -17,7 +16,7 @@ concurrency:
 
 jobs:
   build-apk:
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')
+    if: github.event_name == 'workflow_dispatch'
     name: Build Android preview APK (diagnostic local runner)
     runs-on: ubuntu-latest
     timeout-minutes: 75
