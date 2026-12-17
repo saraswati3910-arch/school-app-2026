@@ -16,6 +16,7 @@ export default function GuardianRequestsScreen() {
   const review = trpc.schoolAccess.reviewGuardianRequest.useMutation({
     onSuccess: () => { void utils.schoolAccess.guardianRequests.invalidate(); void utils.schoolAccess.me.invalidate(); },
   });
+  const createAllGuardians = trpc.schoolAccess.createAllGuardianAccounts.useMutation();
   const [selectedStudent, setSelectedStudent] = useState<Record<number, string>>({});
   const requests = requestsQuery.data ?? [];
 
@@ -31,6 +32,17 @@ export default function GuardianRequestsScreen() {
       Alert.alert("Guardian approved", "This Gmail can now view the linked student’s limited school updates.");
     } catch (error) {
       Alert.alert("Approval failed", error instanceof Error ? error.message : "Please try again.");
+    }
+  };
+  const createGuardianLogins = async () => {
+    try {
+      const result = await createAllGuardians.mutateAsync();
+      Alert.alert(
+        "Guardian logins ready",
+        `Created: ${result.created}\\nAlready existed: ${result.alreadyHadAccount}\\nCould not create: ${result.failedNames.length}${result.failedNames.length ? `\\n\\n${result.failedNames.slice(0, 8).join(", ")}` : ""}\\n\\nUsername: Student name\\nDefault password: 12345678`,
+      );
+    } catch (error) {
+      Alert.alert("Could not create guardian logins", error instanceof Error ? error.message : "Please try again.");
     }
   };
   const reject = async (id: number) => {
@@ -52,7 +64,7 @@ export default function GuardianRequestsScreen() {
         data={requests.filter((request) => request.status === "pending")}
         keyExtractor={(request) => String(request.id)}
         ListEmptyComponent={<EmptyState icon="family-restroom" title="No pending guardian requests" message="New Gmail requests will appear here for student matching and approval." />}
-        ListHeaderComponent={<View style={styles.header}><AppButton compact icon="arrow-back" label="Back" onPress={() => router.canGoBack() ? router.back() : router.replace("/")} variant="outline" /><Text style={schoolStyles.pageTitle}>Guardian requests</Text><Text style={schoolStyles.pageSubtitle}>Match each request to the exact student before granting read-only access.</Text></View>}
+        ListHeaderComponent={<View style={styles.header}><AppButton compact icon="arrow-back" label="Back" onPress={() => router.canGoBack() ? router.back() : router.replace("/")} variant="outline" /><Text style={schoolStyles.pageTitle}>Guardian requests</Text><Text style={schoolStyles.pageSubtitle}>Match each request to the exact student before granting read-only access.</Text><AppButton compact disabled={createAllGuardians.isPending} icon="people" label={createAllGuardians.isPending ? "Creating guardian logins..." : "Create guardian logins for all students"} onPress={() => void createGuardianLogins()} /><Text style={styles.helper}>Creates one read-only guardian login for every active student. Username: student name · Default password: 12345678. Existing accounts are skipped.</Text></View>}
         renderItem={({ item }) => {
           const candidates = candidatesFor(item);
           const options = candidates.map((student) => ({ label: student.fullName, value: student.id }));
