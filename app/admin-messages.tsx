@@ -73,18 +73,18 @@ export default function AdminMessagesScreen() {
     );
   }
 
-  if (access.role !== "viewer" && access.role !== "attendance_teacher" && access.role !== "class_teacher" && access.role !== "attendance_class_teacher") {
-    return <ScreenContainer edges={["top", "bottom", "left", "right"]}><EmptyState icon="lock" title="Teacher access required" message="Only an assigned teacher or school viewer can send a message to the administrator." /></ScreenContainer>;
+  if (access.role !== "guardian" && access.role !== "viewer" && access.role !== "attendance_teacher" && access.role !== "class_teacher" && access.role !== "attendance_class_teacher") {
+    return <ScreenContainer edges={["top", "bottom", "left", "right"]}><EmptyState icon="lock" title="School access required" message="Only a linked guardian, assigned teacher or school viewer can send a message to the administrator." /></ScreenContainer>;
   }
 
   return (
     <ScreenContainer edges={["top", "bottom", "left", "right"]}>
       <View style={schoolStyles.page}>
         <View style={styles.content}>
-          <Header onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))} subtitle="Send a problem, question, or urgent school issue directly to the administrator." title="Message admin" />
+          <Header onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))} subtitle={access.role === "guardian" ? "Send a message or notice suggestion to the administrator about your child." : "Send a problem, question, or urgent school issue directly to the administrator."} title="Message admin" />
           <View style={[schoolStyles.card, styles.formCard]}>
             <View style={styles.infoRow}><MaterialIcons color="#1D4ED8" name="notifications-active" size={21} /><Text style={styles.infoText}>The administrator will see this in the message inbox and receive a mobile notification when their device is registered for push alerts.</Text></View>
-            <Field label="Your message" multiline onChangeText={setBody} placeholder="e.g. Class 6 projector is not working…" value={body} />
+            <Field label="Your message" multiline onChangeText={setBody} placeholder={access.role === "guardian" ? "Write your message or notice suggestion about your child…" : "e.g. Class 6 projector is not working…"} value={body} />
             <AppButton disabled={send.isPending} icon="send" label={send.isPending ? "Sending…" : "Send to administrator"} onPress={() => void sendMessage()} />
           </View>
           <View style={styles.noteCard}><Text style={styles.noteTitle}>Use this for</Text><Text style={styles.noteText}>Attendance problems, routine or proxy issues, classroom needs, urgent notices, or questions that need the administrator’s attention.</Text></View>
