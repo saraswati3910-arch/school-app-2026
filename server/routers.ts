@@ -1748,7 +1748,7 @@ export const appRouter = router({
     }),
     createLoginAccount: protectedProcedure
       .input(z.object({
-        username: z.string().trim().min(3).max(40).regex(/^[a-zA-Z0-9._-]+$/),
+        username: z.string().trim().min(3).max(40),
         password: z.string().min(8).max(200),
         displayName: z.string().trim().min(2).max(255),
         accountRole: z.enum(["teacher", "guardian"]),
@@ -1773,6 +1773,47 @@ export const appRouter = router({
         });
         await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "create", "account", `Created a ${input.accountRole} login for ${input.displayName} with ${input.accountRole === "teacher" ? input.teacherAccessRole : "guardian"} access.`, String(account.id));
         return account;
+      }),
+    createAllGuardianAccounts: protectedProcedure
+      .mutation(async ({ ctx }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        requireAdministrator(access);
+        const state = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        const existingAccounts = await db.listSchoolLoginAccounts(access.workspace.id);
+        const linkedStudentIds = new Set(existingAccounts.filter((account) => account.accountRole === "guardian" && account.studentId).map((account) => account.studentId as string));
+        const usedUsernames = new Set(existingAccounts.map((account) => account.username.trim().toLocaleLowerCase()));
+        let created = 0;
+        let alreadyHadAccount = 0;
+        const duplicateNames: string[] = [];
+        for (const student of state.students.filter((item) => item.isActive !== false)) {
+          if (linkedStudentIds.has(student.id)) { alreadyHadAccount += 1; continue; }
+          const baseName = student.fullName.trim().replace(/\\s+/g, " ").slice(0, 40).trim();
+          if (baseName.length < 3) { duplicateNames.push(student.fullName); continue; }
+          let username = baseName;
+          let suffix = 2;
+          while (usedUsernames.has(username.toLocaleLowerCase())) {
+            const tail = ` ${suffix++}`;
+            username = `${baseName.slice(0, 40 - tail.length).trimEnd()}${tail}`;
+          }
+          try {
+            await db.createSchoolLoginAccount({
+              workspaceId: access.workspace.id,
+              username,
+              password: "12345678",
+              displayName: student.fullName,
+              accountRole: "guardian",
+              studentId: student.id,
+            });
+            usedUsernames.add(username.toLocaleLowerCase());
+            linkedStudentIds.add(student.id);
+            created += 1;
+          } catch (error) {
+            console.warn("[Guardian accounts] Could not create account for student", student.id, error);
+            duplicateNames.push(student.fullName);
+          }
+        }
+        await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "bulk-create", "guardian-account", `Created ${created} individual guardian login accounts.`);
+        return { created, alreadyHadAccount, failedNames: duplicateNames };
       }),
     updateLoginAccount: protectedProcedure
       .input(z.object({
