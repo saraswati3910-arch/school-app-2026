@@ -84,7 +84,7 @@ export default function StudentsScreen() {
       const rows = await pickStudentWorkbook(classFilter === "all" ? undefined : classFilter);
       if (!rows) return;
       if (!rows.length) {
-        Alert.alert("No valid student rows", "The selected workbook has no student names or valid class numbers. Use a class-wise template or the Classes 1–10 workbook with its separate class sheets.");
+        Alert.alert("No valid student rows", "The selected workbook has no student names or valid class values. Use the Nursery, KG, or class-wise template; class names must match the selected class.");
         return;
       }
       const mismatchedClass = classFilter !== "all" ? rows.find((row) => row.classNumber !== classFilter) : undefined;
@@ -95,7 +95,7 @@ export default function StudentsScreen() {
       const invalidRowIndex = rows.findIndex((row) =>
         !row.fullName.trim() ||
         !row.dateOfBirth.trim() ||
-        !/^\d{4}-\\d{2}-\\d{2}$/.test(row.dateOfBirth.trim()) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(row.dateOfBirth.trim()) ||
         !row.parentNames.trim() ||
         !row.guardianName.trim() ||
         !row.guardianPhone.trim()
