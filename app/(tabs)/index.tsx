@@ -149,17 +149,17 @@ export default function HomeScreen() {
 
             <View style={[schoolStyles.card, styles.quickCard]}>
               <Text style={styles.quickTitle}>Quick actions</Text>
-              <AppUpdateQuickAction />
+              {access.role !== "guardian" ? <AppUpdateQuickAction /> : null}
               {access.isAdministrator || access.teacherId ? <QuickAction icon="event-available" title="Teacher leave" subtitle={access.isAdministrator ? "Review staff leave requests" : "Request leave and check approval status"} onPress={() => router.push("/leave-requests" as never)} /> : null}
-              <QuickAction icon="person-add" title="Student register" subtitle="Add or update family details" onPress={() => router.push("/students")} />
-              <QuickAction icon="schedule" title="Edit class routine" subtitle="Add or update the term and day schedule" onPress={() => router.push("/routine" as never)} />
-              <QuickAction icon="groups" title="Teacher availability" subtitle="Keep your cover list current" onPress={() => router.push("/teachers")} />
-              <QuickAction icon="work-outline" title="Teacher workload" subtitle="Review routine periods, proxy cover, and pending attendance" onPress={() => router.push("/teacher-workload" as never)} />
+              {access.role !== "guardian" ? <QuickAction icon="person-add" title="Student register" subtitle="Add or update family details" onPress={() => router.push("/students")} /> : null}
+              {access.role !== "guardian" ? <QuickAction icon="schedule" title="Edit class routine" subtitle="Add or update the term and day schedule" onPress={() => router.push("/routine" as never)} /> : null}
+              {access.role !== "guardian" ? <QuickAction icon="groups" title="Teacher availability" subtitle="Keep your cover list current" onPress={() => router.push("/teachers")} /> : null}
+              {access.role !== "guardian" ? <QuickAction icon="work-outline" title="Teacher workload" subtitle="Review routine periods, proxy cover, and pending attendance" onPress={() => router.push("/teacher-workload" as never)} /> : null}
               <QuickAction icon="campaign" title="School notices" subtitle={notices.unreadCount ? `${notices.unreadCount} new announcement${notices.unreadCount === 1 ? "" : "s"}` : "Read the latest staff announcements"} onPress={() => router.push("/notices" as never)} />
               <QuickAction icon="notifications" title="Notifications" subtitle="View notices and teacher messages together" onPress={() => router.push("/notifications" as never)} />
               {access.isAdministrator ? <QuickAction icon="chat" title="Teacher messages" subtitle="Read problems and questions sent by staff" onPress={() => router.push("/admin-messages" as never)} /> : null}
               {access.role === "attendance_teacher" || access.role === "class_teacher" || access.role === "attendance_class_teacher" || access.role === "viewer" ? <QuickAction icon="chat" title="Message admin" subtitle="Send a problem or question directly to the administrator" onPress={() => router.push("/admin-messages" as never)} /> : null}
-              <QuickAction icon="assessment" title="Monthly attendance" subtitle="Review rates and guardian follow-up" onPress={() => router.push("/monthly-attendance" as never)} />
+              {access.role !== "guardian" ? <QuickAction icon="assessment" title="Monthly attendance" subtitle="Review rates and guardian follow-up" onPress={() => router.push("/monthly-attendance" as never)} /> : null}
               {access.isAdministrator ? <QuickAction icon="backup" title="Data safety" subtitle="Download or restore the school register" onPress={() => router.push("/data-management" as never)} /> : null}
               {access.isAdministrator ? <QuickAction icon="trending-up" title="Academic year" subtitle="Promote the active student roster" onPress={() => router.push("/academic-year" as never)} /> : null}
               {access.isAdministrator ? <QuickAction icon="history" title="Activity history" subtitle="Review recent school register changes" onPress={() => router.push("/activity-log" as never)} /> : null}
@@ -171,7 +171,7 @@ export default function HomeScreen() {
               {access.role === "unassigned" ? <QuickAction icon="how-to-reg" title="Request guardian access" subtitle="Send your Gmail request to the school administrator" onPress={() => router.push("/guardian-request" as never)} /> : null}
               {!cloudSync.isAuthenticated ? <QuickAction icon="family-restroom" title="Guardian / read-only login" subtitle="Use the school shared username and password" onPress={() => router.push("/guest-login" as never)} /> : null}
               <QuickAction icon="help-outline" title="प्रयोग सहायता" subtitle="B.S. मिति, Gmail login र sync कसरी गर्ने" onPress={() => router.push("/help" as never)} />
-              <QuickAction icon="assignment-ind" title="Arrange proxy class" subtitle="Assign an available teacher" onPress={() => router.push("/proxy")} last />
+              {access.role !== "guardian" ? <QuickAction icon="assignment-ind" title="Arrange proxy class" subtitle="Assign an available teacher" onPress={() => router.push("/proxy")} last /> : null}
             </View>
             <Text style={styles.createdBy}>Created by Sandy</Text>
           </>
