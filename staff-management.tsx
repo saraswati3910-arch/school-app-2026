@@ -38,7 +38,7 @@ export default function StaffManagementScreen() {
   const teacherOptions = state.teachers
     .filter((teacher) => Boolean(teacher.loginEmail))
     .map((teacher) => ({ label: `${teacher.fullName} · ${getClassLabel(teacher.homeClass ?? 1)}`, value: teacher.id }));
-  const members = membersQuery.data ?? [];
+  const members = (membersQuery.data ?? []).filter((member) => member.role !== "guardian");
   const marksTeachers = useMemo(() => state.teachers.filter((teacher) => teacher.loginEmail).sort((a, b) => a.fullName.localeCompare(b.fullName)), [state.teachers]);
   const marksSubjects = useMemo(() => state.examSubjects.filter((subject) => selectedClassNumbers.includes(subject.classNumber)).sort((a, b) => a.classNumber - b.classNumber || a.name.localeCompare(b.name)), [selectedClassNumbers, state.examSubjects]);
   const selectedMarksTeacherId = marksTeachers.some((teacher) => teacher.id === marksTeacherId) ? marksTeacherId : marksTeachers[0]?.id ?? "";
