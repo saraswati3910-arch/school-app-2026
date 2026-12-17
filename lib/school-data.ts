@@ -14,7 +14,7 @@ export function getClassLabel(classNumber: SchoolClass | number) {
 export type AttendanceStatus = "present" | "absent" | "late";
 export type RoutineDay = "All days" | "Sunday" | "Monday" | "Tuesday" | "Wednesday" | "Thursday" | "Friday";
 export type SyncEntityType = "student" | "teacher" | "attendance" | "proxy" | "routine" | "exam-subject" | "exam-record";
-export type TeacherAccessRole = "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher";
+export type TeacherAccessRole = "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "principal";
 export const EXAM_TERMS = ["First Term", "Second Term", "Yearly"] as const;
 export type ExamTerm = (typeof EXAM_TERMS)[number];
 
