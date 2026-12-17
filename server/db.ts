@@ -51,7 +51,7 @@ let _db: ReturnType<typeof drizzle> | null = null;
 export const SCHOOL_WORKSPACE_SLUG = "shree-saraswati-secondary-school";
 export const SCHOOL_WORKSPACE_NAME = "Shree Saraswati Secondary School";
 export const INITIAL_ADMIN_EMAIL = "saraswati3910@gmail.com";
-export type SchoolWorkspaceRole = "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "principal" | "guardian" | "principal";
+export type SchoolWorkspaceRole = "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian" | "principal";
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
