@@ -108,9 +108,9 @@ export default function HomeScreen() {
             {cloudSync.isAuthenticated ? <View style={[schoolStyles.card, styles.accessCard]}>
               <MaterialIcons color="#1D4ED8" name={access.isAdministrator ? "admin-panel-settings" : access.role === "attendance_teacher" || access.role === "class_teacher" || access.role === "attendance_class_teacher" ? "how-to-reg" : "visibility"} size={22} />
               <View style={styles.accessCopy}>
-                <Text style={styles.accessTitle}>{access.isAdministrator ? "Administrator access" : access.role === "attendance_class_teacher" ? "Attendance + class teacher access" : access.role === "attendance_teacher" ? "Attendance teacher access" : access.role === "class_teacher" ? "Class teacher access" : access.role === "viewer" ? "Viewer access" : "School access pending"}</Text>
+                <Text style={styles.accessTitle}>{access.isAdministrator ? "Administrator access" : access.role === "principal" ? "Principal access" : access.role === "attendance_class_teacher" ? "Attendance + class teacher access" : access.role === "attendance_teacher" ? "Attendance teacher access" : access.role === "class_teacher" ? "Class teacher access" : access.role === "viewer" ? "Viewer access" : "School access pending"}</Text>
                 <Text style={styles.accessDetail}>{access.teacherName ? `${access.teacherName} · ${access.email ?? "school login"}` : access.email ?? "No linked teacher profile"}</Text>
-                <Text style={styles.accessDetail}>{access.isAdministrator ? "Manage teachers, student records, routine, proxy, exams, and staff permissions." : access.role === "attendance_class_teacher" ? `Record first-period attendance and update student details in ${access.teacherName ?? "your linked teacher"}'s home class.` : access.role === "attendance_teacher" ? "Record attendance only where your linked teacher profile teaches Period 1." : access.role === "class_teacher" ? `Update student details only in ${access.teacherName ?? "your linked teacher"}'s home class.` : access.role === "viewer" ? "View school records, reports, routines, and attendance without changing them." : "Ask the administrator to add this account in the teacher details screen."}</Text>
+                <Text style={styles.accessDetail}>{access.isAdministrator ? "Manage teachers, student records, routine, proxy, exams, and staff permissions." : access.role === "principal" ? "Record attendance in any class, manage proxy assignments, and post homework. Admin controls remain restricted." : access.role === "attendance_class_teacher" ? `Record first-period attendance and update student details in ${access.teacherName ?? "your linked teacher"}'s home class.` : access.role === "attendance_teacher" ? "Record attendance only where your linked teacher profile teaches Period 1." : access.role === "class_teacher" ? `Update student details only in ${access.teacherName ?? "your linked teacher"}'s home class.` : access.role === "viewer" ? "View school records, reports, routines, and attendance without changing them." : "Ask the administrator to add this account in the teacher details screen."}</Text>
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Log out" onPress={() => void logout()} style={({ pressed }) => [styles.logoutButton, pressed && styles.syncButtonPressed]}><MaterialIcons color="#B91C1C" name="logout" size={18} /><Text style={styles.logoutText}>Logout</Text></Pressable>
             </View> : null}
@@ -210,8 +210,8 @@ export default function HomeScreen() {
   );
 }
 
-function RoleConfirmationCard({ access, onDismiss }: { access: { role: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian" | "local" | "unassigned"; email?: string; teacherName?: string; homeClass?: number; sharedGuest: boolean; isAdministrator: boolean }; onDismiss: () => void }) {
-  const roleTitle = access.isAdministrator ? "Administrator" : access.role === "attendance_class_teacher" ? "Attendance + Class Teacher" : access.role === "attendance_teacher" ? "Attendance Teacher" : access.role === "class_teacher" ? "Class Teacher" : access.role === "guardian" ? "Guardian (read-only)" : "Viewer";
+function RoleConfirmationCard({ access, onDismiss }: { access: { role: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian" | "principal" | "local" | "unassigned"; email?: string; teacherName?: string; homeClass?: number; sharedGuest: boolean; isAdministrator: boolean }; onDismiss: () => void }) {
+  const roleTitle = access.isAdministrator ? "Administrator" : access.role === "principal" ? "Principal" : access.role === "attendance_class_teacher" ? "Attendance + Class Teacher" : access.role === "attendance_teacher" ? "Attendance Teacher" : access.role === "class_teacher" ? "Class Teacher" : access.role === "guardian" ? "Guardian (read-only)" : "Viewer";
   const scope = access.teacherName
     ? `${access.teacherName}${access.homeClass ? ` · ${getClassLabel(access.homeClass)}` : ""}`
     : access.sharedGuest
@@ -225,7 +225,9 @@ function RoleConfirmationCard({ access, onDismiss }: { access: { role: "admin" |
       ? ["View school records and routines", "Record attendance for assigned first-period classes"]
       : access.role === "class_teacher"
         ? ["View school records and routines", `Update student details in ${access.homeClass ? getClassLabel(access.homeClass) : "your home class"}`]
-        : access.role === "guardian"
+        : access.role === "principal"
+          ? ["Record attendance for every class", "Manage proxy assignments and post homework", "Admin settings and account management stay restricted"]
+          : access.role === "guardian"
           ? ["View only your linked child’s profile, attendance, results, homework and notices", "Read-only: cannot edit student records, marks or attendance"]
           : ["View school records, reports, routines, and attendance", "Editing and administration are disabled"];
   return <View accessibilityRole="summary" style={styles.roleConfirmCard}>
