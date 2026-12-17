@@ -151,9 +151,16 @@ export default function ProxyScreen() {
           contentContainerStyle={schoolStyles.listContent}
           data={assignments}
           keyExtractor={(assignment) => assignment.id}
-          ListEmptyComponent={<EmptyState icon="event-available" message="Select an absent teacher above to arrange all of that teacher’s periods at once." title="No proxy classes arranged" />}
+          ListEmptyComponent={<EmptyState icon="event-available" message={access.role === "guardian" ? "No proxy class has been arranged for your child’s class on this date." : "Select an absent teacher above to arrange all of that teacher’s periods at once."} title="No proxy classes arranged" />}
           ListHeaderComponent={<View style={styles.header}>
             <View style={schoolStyles.rowBetween}><View style={styles.titleCopy}><Text style={schoolStyles.pageTitle}>Proxy class</Text><Text style={schoolStyles.pageSubtitle}>Select one absent teacher and assign cover teachers for every period in one view.</Text></View><AppButton compact icon="summarize" label="Summary" onPress={() => router.push("/proxy-summary" as never)} variant="secondary" /></View>
+            {access.role === "guardian" ? (
+              <View style={[schoolStyles.card, styles.formCard]}>
+                <Text style={schoolStyles.itemTitle}>Proxy schedule · {getClassLabel(state.students[0]?.classNumber ?? 1)}</Text>
+                <Text style={schoolStyles.itemSubtitle}>This page shows proxy arrangements for your child’s class only. Guardian accounts cannot create, change, or remove assignments.</Text>
+                <Field autoCapitalize="none" label="Proxy date (B.S.)" onChangeText={setDate} placeholder="YYYY-MM-DD (B.S.)" value={date} />
+              </View>
+            ) : (
             <View style={[schoolStyles.card, styles.formCard]}>
               <Field autoCapitalize="none" label="Proxy date (B.S.)" onChangeText={setDate} placeholder="YYYY-MM-DD (B.S.)" value={date} />
               <PillSelector items={terms.map((item) => ({ label: item, value: item }))} label="Routine term" onChange={setTerm} value={term} />
@@ -163,6 +170,7 @@ export default function ProxyScreen() {
               {absentTeacherLessons.length ? <><View style={styles.overrideRow}><Text style={styles.choiceLabel}>Proxy selection method</Text><View style={styles.methodActions}><AppButton compact icon="auto-awesome" label="Smart suggest" onPress={suggestCovers} variant="secondary" /><AppButton compact icon={manualOverride ? "edit" : "rule"} label={manualOverride ? "Manual override" : "Available teachers"} onPress={() => { setManualOverride((current) => !current); setCoverSelections({}); setManualNames({}); }} variant="outline" /></View></View><Text style={styles.batchHint}>Smart suggest checks each teacher’s empty routine period first, then balances the saved proxy workload. Review each row before saving.</Text>{absentTeacherLessons.map((lesson) => <PeriodCoverRow key={rowKey(lesson)} date={date} lesson={lesson} manualName={manualNames[rowKey(lesson)] ?? ""} manualOverride={manualOverride} onManualNameChange={(value) => updateManualName(rowKey(lesson), value)} onSelect={(value) => updateCover(rowKey(lesson), value)} selectedId={coverSelections[rowKey(lesson)] ?? ""} state={state} absentTeacherId={absentTeacherId} />)}<AppButton disabled={!canManageProxy} icon="assignment-ind" label="Save all proxy assignments" onPress={() => void assignAllCovers()} /></> : null}
               {!canManageProxy ? <Text style={styles.readOnlyText}>Read-only access: proxy assignments are managed by assigned teachers and the administrator.</Text> : null}
             </View>
+            )}
             <Text style={styles.listTitle}>Saved proxy schedule · {date}</Text>
           </View>}
           renderItem={({ item }) => <AssignmentRow assignment={item} state={state} canDelete={canManageProxy} onDelete={() => void removeProxyAssignmentSecure(item.id).catch((error) => Alert.alert("Could not remove proxy", error instanceof Error ? error.message : "Please try again."))} />}
