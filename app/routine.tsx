@@ -106,7 +106,7 @@ export default function RoutineScreen() {
                 <Text style={schoolStyles.pageTitle}>Class routine</Text>
                 <Text style={schoolStyles.pageSubtitle}>Edit the base timetable or a one-day override by term and weekday.</Text>
               </View>
-              <PillSelector items={CLASS_OPTIONS} label="Class" onChange={setClassNumber} value={classNumber} />
+              {access.role === "guardian" ? <Text style={schoolStyles.pageSubtitle}>Your child’s timetable · {getClassLabel(state.students[0]?.classNumber ?? classNumber)}</Text> : <PillSelector items={CLASS_OPTIONS} label="Class" onChange={setClassNumber} value={classNumber} />}
               <Field autoCapitalize="words" label="Term" onChangeText={setTerm} placeholder="e.g. Term 1" value={term} />
               <PillSelector items={terms.map((item) => ({ label: item, value: item }))} label="Saved terms" onChange={setTerm} value={term} />
               <PillSelector items={DAY_OPTIONS} label="Routine day" onChange={setDay} value={day} />
