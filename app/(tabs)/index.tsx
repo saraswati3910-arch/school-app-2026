@@ -177,7 +177,7 @@ export default function HomeScreen() {
 
             <View style={[schoolStyles.card, styles.quickCard]}>
               <Text style={styles.quickTitle}>Quick actions</Text>
-              {access.role !== "guardian" ? <AppUpdateQuickAction /> : null}
+              <AppUpdateQuickAction />
               {access.isAdministrator || access.teacherId ? <QuickAction icon="event-available" title="Teacher leave" subtitle={access.isAdministrator ? "Review staff leave requests" : "Request leave and check approval status"} onPress={() => router.push("/leave-requests" as never)} /> : null}
               {access.role !== "guardian" ? <QuickAction icon="person-add" title="Student register" subtitle="Add or update family details" onPress={() => router.push("/students")} /> : null}
               {access.role !== "guardian" ? <QuickAction icon="schedule" title="Edit class routine" subtitle="Add or update the term and day schedule" onPress={() => router.push("/routine" as never)} /> : <QuickAction icon="schedule" title="Class routine" subtitle="View your child's class timetable" onPress={() => router.push("/routine" as never)} />}
