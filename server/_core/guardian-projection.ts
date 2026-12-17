@@ -44,8 +44,10 @@ export function projectGuardianState(state: SchoolState, studentId: string): Sch
       })),
     routineEntries: state.routineEntries.filter((entry) => entry.classNumber === student.classNumber),
     proxyAssignments: state.proxyAssignments.filter((assignment) => assignment.classNumber === student.classNumber),
-    examSubjects: [],
-    examRecords: [],
+    // Guardians may view only the linked student's marks and the subjects
+    // configured for that student's class. Never expose classmates' records.
+    examSubjects: state.examSubjects.filter((subject) => subject.classNumber === student.classNumber),
+    examRecords: state.examRecords.filter((record) => record.studentId === studentId),
     continuousAssessments: (state.continuousAssessments ?? []).filter((record) => record.studentId === studentId),
     marksPermissions: [],
     assessmentPermissions: [],
