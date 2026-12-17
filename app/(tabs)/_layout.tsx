@@ -86,6 +86,7 @@ export default function TabLayout() {
         name="proxy"
         options={{
           title: "Proxy",
+          href: guardian ? null : undefined,
           tabBarIcon: ({ color }) => <IconSymbol size={27} name="calendar.badge.clock" color={color} />,
         }}
       />
