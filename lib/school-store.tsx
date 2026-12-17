@@ -1363,7 +1363,9 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
                     ? "Attendance teacher access: record attendance for your first-period routine class."
                     : accessRole === "class_teacher"
                       ? `Class teacher access: update student details in ${state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.homeClass ? `Class ${state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.homeClass}` : "your home class"}.`
-                  : accessRole === "guardian"
+                  : accessRole === "principal"
+                    ? "Principal access: record attendance in all classes, manage proxy assignments, and post homework. Staff-account and admin settings remain restricted."
+                    : accessRole === "guardian"
                     ? isSharedGuest
                       ? "Shared guardian access: read-only class lists, teachers, proxy schedule, homework, and attendance. Student contact details and marks are hidden."
                       : "Guardian access: view linked student updates, routine, homework, proxy information, and attendance."
