@@ -87,7 +87,7 @@ export default function AdminMessagesScreen() {
             <Field label="Your message" multiline onChangeText={setBody} placeholder={access.role === "guardian" ? "Write your message or notice suggestion about your child…" : "e.g. Class 6 projector is not working…"} value={body} />
             <AppButton disabled={send.isPending} icon="send" label={send.isPending ? "Sending…" : "Send to administrator"} onPress={() => void sendMessage()} />
           </View>
-          <View style={styles.noteCard}><Text style={styles.noteTitle}>Use this for</Text><Text style={styles.noteText}>Attendance problems, routine or proxy issues, classroom needs, urgent notices, or questions that need the administrator’s attention.</Text></View>
+          <View style={styles.noteCard}><Text style={styles.noteTitle}>{access.role === "guardian" ? "अभिभावकको सन्देश" : "Use this for"}</Text><Text style={styles.noteText}>{access.role === "guardian" ? "बच्चाको हाजिरी, परीक्षा नतिजा, निरन्तर मूल्याङ्कन, कक्षा रुटिन वा Proxy सम्बन्धी प्रश्न र Notice सुझाव पठाउनुहोस्। Admin ले School message inbox मा पढ्न पाउँछन्।" : "Attendance problems, routine or proxy issues, classroom needs, urgent notices, or questions that need the administrator’s attention."}</Text></View>
         </View>
       </View>
     </ScreenContainer>
