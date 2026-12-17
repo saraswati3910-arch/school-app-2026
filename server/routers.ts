@@ -2,7 +2,7 @@ import { COOKIE_NAME } from "../shared/const.js";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import * as db from "./db";
-import { EMPTY_SCHOOL_STATE, getExamComponentMax, mergeSchoolStates, parseSchoolState, type SchoolClass } from "../lib/school-data";
+import { CLASS_NUMBERS, EMPTY_SCHOOL_STATE, getExamComponentMax, mergeSchoolStates, parseSchoolState, type SchoolClass } from "../lib/school-data";
 import { getRoutineEntry, getRoutineForTermDay } from "../lib/class-routine";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
@@ -1636,6 +1636,25 @@ export const appRouter = router({
         }
         await db.markSchoolAdminMessageRead(access.workspace.id, input.id, access.member.role === "admin" ? undefined : access.member.email);
         return { success: true } as const;
+      }),
+  }),
+  schoolGuardian: router({
+    overview: protectedProcedure
+      .input(z.object({ date: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/) }))
+      .query(async ({ ctx, input }) => {
+        const access = await requireWorkspaceAccess(ctx);
+        if (access.member.role !== "guardian" || !access.member.studentId) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "A linked guardian account is required." });
+        }
+        const state = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+        return CLASS_NUMBERS.map((classNumber) => {
+          const roster = state.students.filter((item) => item.classNumber === classNumber && item.isActive !== false);
+          const record = state.attendanceRecords.find((item) => item.classNumber === classNumber && item.date === input.date);
+          const present = roster.filter((item) => record?.marks[item.id] === "present").length;
+          const absent = roster.filter((item) => record?.marks[item.id] === "absent").length;
+          const late = roster.filter((item) => record?.marks[item.id] === "late").length;
+          return { classNumber, total: roster.length, recorded: Boolean(record), present, absent, late };
+        });
       }),
   }),
   schoolHomework: router({
