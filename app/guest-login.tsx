@@ -16,7 +16,7 @@ export default function GuestLoginScreen() {
   const { isAuthenticated } = useAuth();
   const login = trpc.guestAuth.login.useMutation();
   const bindTeacher = trpc.guestAuth.bindTeacher.useMutation();
-  const [loginRole, setLoginRole] = useState<"teacher" | "guardian" | "admin">("guardian");
+  const [loginRole, setLoginRole] = useState<"teacher" | "principal" | "guardian" | "admin">("guardian");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
@@ -108,7 +108,7 @@ export default function GuestLoginScreen() {
         </View>
         <View style={[schoolStyles.card, styles.formCard]}>
           <Text style={styles.formTitle}>Sign in as</Text>
-          <View style={styles.roleRow}>{([{ label: "Teacher", value: "teacher", icon: "school" }, { label: "Guardian", value: "guardian", icon: "family-restroom" }, { label: "Admin", value: "admin", icon: "admin-panel-settings" }] as const).map((role) => <Pressable key={role.value} accessibilityRole="button" onPress={() => { setLoginRole(role.value); setUsername(""); setPassword(""); }} style={({ pressed }) => [styles.roleButton, loginRole === role.value && styles.roleButtonActive, pressed && styles.pressed]}><MaterialIcons color={loginRole === role.value ? "#FFFFFF" : "#1D4ED8"} name={role.icon} size={18} /><Text style={[styles.roleText, loginRole === role.value && styles.roleTextActive]}>{role.label}</Text></Pressable>)}</View>
+          <View style={styles.roleRow}>{([{ label: "Teacher", value: "teacher", icon: "school" }, { label: "Principal", value: "principal", icon: "account-balance" }, { label: "Guardian", value: "guardian", icon: "family-restroom" }, { label: "Admin", value: "admin", icon: "admin-panel-settings" }] as const).map((role) => <Pressable key={role.value} accessibilityRole="button" onPress={() => { setLoginRole(role.value); setUsername(""); setPassword(""); }} style={({ pressed }) => [styles.roleButton, loginRole === role.value && styles.roleButtonActive, pressed && styles.pressed]}><MaterialIcons color={loginRole === role.value ? "#FFFFFF" : "#1D4ED8"} name={role.icon} size={18} /><Text style={[styles.roleText, loginRole === role.value && styles.roleTextActive]}>{role.label}</Text></Pressable>)}</View>
           <View style={styles.fieldGroup}>
             <Text style={styles.label}>Username</Text>
             <TextInput autoCapitalize="none" autoCorrect={false} onChangeText={setUsername} placeholder={`${loginRole} username`} placeholderTextColor="#8290A5" style={styles.input} value={username} />
@@ -142,8 +142,8 @@ export default function GuestLoginScreen() {
           </Pressable>
         </View>
         <View style={styles.permissionCard}>
-          <Text style={styles.permissionTitle}>{loginRole === "admin" ? "Admin access" : loginRole === "teacher" ? "Teacher access" : "Guardian access"}</Text>
-          <Text style={styles.permissionText}>{loginRole === "admin" ? "Full school administration, student updates, attendance, marks, staff, settings, and workspace controls." : loginRole === "teacher" ? "Assigned school viewing and teacher workflows. Editing remains limited by the teacher’s assigned permissions." : "Read-only student names/classes, teacher list, class routine, proxy list, homework, and attendance dashboard."}</Text>
+          <Text style={styles.permissionTitle}>{loginRole === "admin" ? "Admin access" : loginRole === "principal" ? "Principal access" : loginRole === "teacher" ? "Teacher access" : "Guardian access"}</Text>
+          <Text style={styles.permissionText}>{loginRole === "admin" ? "Full school administration, student updates, attendance, marks, staff, settings, and workspace controls." : loginRole === "principal" ? "All-class attendance, proxy management, and homework posting. Admin settings and account management stay restricted." : loginRole === "teacher" ? "Assigned school viewing and teacher workflows. Editing remains limited by the teacher’s assigned permissions." : "Read-only student names/classes, teacher list, class routine, proxy list, homework, and attendance dashboard."}</Text>
           <Text style={styles.permissionNote}>{loginRole === "guardian" ? "Family details, phone numbers, marks, editing, adding, deleting, and school settings stay hidden." : "Use Gmail backup login if your school has assigned a personal account with different permissions."}</Text>
         </View>
       </ScrollView>
