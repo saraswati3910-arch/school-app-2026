@@ -79,6 +79,7 @@ export default function GuardianRequestsScreen() {
 const styles = StyleSheet.create({
   header: { gap: 6, marginBottom: 4 },
   requestCard: { gap: 9 },
+  helper: { color: "#486581", fontSize: 12, lineHeight: 17 },
   email: { color: "#102A43", fontSize: 16, fontWeight: "800" },
   requestText: { color: "#486581", fontSize: 13, lineHeight: 18 },
   warning: { backgroundColor: "#FFF7E6", borderRadius: 10, color: "#7A4A00", fontSize: 13, lineHeight: 18, padding: 10 },
