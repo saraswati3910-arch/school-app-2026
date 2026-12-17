@@ -440,11 +440,9 @@ function readableWorkspaceState(record: { stateJson: string } | undefined) {
 
 function homeworkClassScope(access: WorkspaceAccess, state: ReturnType<typeof parseSchoolState>): Set<number> | undefined {
   if (access.member.role === "admin" || access.member.role === "viewer") return undefined;
-  if (access.member.role === "guardian") {
-    if (!access.member.studentId) return new Set();
-    const student = state.students.find((item) => item.id === access.member.studentId);
-    return student ? new Set([student.classNumber]) : new Set();
-  }
+  // Guardians may read homework posted for every class; they remain read-only
+  // because the create mutation explicitly rejects guardian accounts.
+  if (access.member.role === "guardian") return undefined;
   if (!access.member.teacherId) return new Set();
   const teacher = state.teachers.find((item) => item.id === access.member.teacherId);
   if (!teacher) return new Set();
