@@ -127,7 +127,7 @@ const teacher = z.object({
   subject: z.string().max(255),
   homeClass: schoolClass.optional(),
   loginEmail: z.string().email().max(320).optional(),
-  accessRole: z.enum(["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"]).optional(),
+  accessRole: z.enum(["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher", "principal"]).optional(),
   isAvailable: z.boolean(),
   notes: z.string().max(1000).optional(),
   createdAt: timestampText,
@@ -332,7 +332,7 @@ function sharedGuestWorkspaceAccess(workspace: Awaited<ReturnType<typeof db.getS
   } as WorkspaceAccess;
 }
 
-function roleWorkspaceAccess(workspace: Awaited<ReturnType<typeof db.getSchoolWorkspaceBySlug>>, role: "teacher" | "guardian" | "admin", teacherId?: string, teacherAccessRole?: "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher", teacherEmail?: string, accountEmail?: string): WorkspaceAccess | undefined {
+function roleWorkspaceAccess(workspace: Awaited<ReturnType<typeof db.getSchoolWorkspaceBySlug>>, role: "teacher" | "guardian" | "admin", teacherId?: string, teacherAccessRole?: "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "principal", teacherEmail?: string, accountEmail?: string): WorkspaceAccess | undefined {
   if (!workspace) return undefined;
   const now = new Date();
   const identity = ROLE_IDENTITIES[role];
@@ -439,7 +439,7 @@ function readableWorkspaceState(record: { stateJson: string } | undefined) {
 }
 
 function homeworkClassScope(access: WorkspaceAccess, state: ReturnType<typeof parseSchoolState>): Set<number> | undefined {
-  if (access.member.role === "admin" || access.member.role === "viewer") return undefined;
+  if (access.member.role === "admin" || access.member.role === "viewer" || access.member.role === "principal") return undefined;
   // Guardians may read homework posted for every class; they remain read-only
   // because the create mutation explicitly rejects guardian accounts.
   if (access.member.role === "guardian") return undefined;
@@ -462,7 +462,7 @@ async function listClassHomeworkDevices(workspaceId: number, classNumber: number
   return devices.filter((device) => {
     const member = membersByEmail.get(device.email.trim().toLowerCase());
     if (!member) return false;
-    if (member.role === "admin" || member.role === "viewer") return true;
+    if (member.role === "admin" || member.role === "viewer" || member.role === "principal") return true;
     if (member.role === "guardian") return Boolean(member.studentId && studentsById.get(member.studentId)?.classNumber === classNumber);
     const teacher = member.teacherId ? teachersById.get(member.teacherId) : undefined;
     return Boolean(teacher && (teacher.homeClass === classNumber || classTeacherIds.has(teacher.id)));
@@ -478,7 +478,7 @@ function assertHomeClassAttendanceAccess(
   state: ReturnType<typeof parseSchoolState>,
   classNumber: number,
 ) {
-  if (access.member.role === "admin") return;
+  if (access.member.role === "admin" || access.member.role === "principal") return;
   const isTeacher =
     access.member.role === "class_teacher" ||
     access.member.role === "attendance_class_teacher" ||
@@ -1086,7 +1086,7 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
         const access = await requireWorkspaceAccess(ctx);
         const isAdmin = access.member.role === "admin";
-        const canManageProxy = ["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"].includes(access.member.role) && Boolean(access.member.teacherId);
+        const canManageProxy = access.member.role === "principal" || (["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"].includes(access.member.role) && Boolean(access.member.teacherId));
         if (!isAdmin && !canManageProxy) {
           throw new TRPCError({ code: "FORBIDDEN", message: "This account does not have proxy-management permission." });
         }
@@ -1213,7 +1213,7 @@ export const appRouter = router({
         const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
         const assignment = existingState.proxyAssignments.find((item) => item.id === input.assignmentId);
         if (!assignment) throw new TRPCError({ code: "NOT_FOUND", message: "Proxy assignment was not found." });
-        if (access.member.role !== "admin" && (!["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"].includes(access.member.role) || !access.member.teacherId)) {
+        if (access.member.role !== "admin" && access.member.role !== "principal" && (!["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"].includes(access.member.role) || !access.member.teacherId)) {
           throw new TRPCError({ code: "FORBIDDEN", message: "Only assigned teachers and the administrator can remove proxy assignments." });
         }
         const timestamp = new Date().toISOString();
@@ -1778,7 +1778,7 @@ export const appRouter = router({
         accountRole: z.enum(["teacher", "guardian"]),
         teacherId: z.string().min(1).max(96).optional(),
         studentId: z.string().min(1).max(96).optional(),
-        teacherAccessRole: z.enum(["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"]).default("viewer"),
+        teacherAccessRole: z.enum(["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher", "principal"]).default("viewer"),
       }))
       .mutation(async ({ ctx, input }) => {
         const access = await requireWorkspaceAccess(ctx);
@@ -1854,6 +1854,7 @@ export const appRouter = router({
         id: z.number().int().positive(),
         username: z.string().trim().min(3).max(40),
         password: z.string().min(8).max(200).optional(),
+        teacherAccessRole: z.enum(["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher", "principal"]).optional(),
       }))
       .mutation(async ({ ctx, input }) => {
         const access = await requireWorkspaceAccess(ctx);
@@ -1881,7 +1882,7 @@ export const appRouter = router({
         return db.listSchoolLoginActivities(access.workspace.id, input?.limit ?? 100);
       }),
     assignTeacher: protectedProcedure
-      .input(z.object({ email: z.string().email().max(320), role: z.enum(["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher"]), teacherId: z.string().min(1).max(96).optional() }))
+      .input(z.object({ email: z.string().email().max(320), role: z.enum(["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher", "principal"]), teacherId: z.string().min(1).max(96).optional() }))
       .mutation(async ({ ctx, input }) => {
         const access = await requireWorkspaceAccess(ctx);
         requireAdministrator(access);
