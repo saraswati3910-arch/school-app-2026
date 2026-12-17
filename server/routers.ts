@@ -1818,7 +1818,7 @@ export const appRouter = router({
     updateLoginAccount: protectedProcedure
       .input(z.object({
         id: z.number().int().positive(),
-        username: z.string().trim().min(3).max(40).regex(/^[a-zA-Z0-9._-]+$/),
+        username: z.string().trim().min(3).max(40),
         password: z.string().min(8).max(200).optional(),
       }))
       .mutation(async ({ ctx, input }) => {
