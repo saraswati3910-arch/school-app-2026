@@ -78,6 +78,7 @@ export default function TabLayout() {
         name="teachers"
         options={{
           title: "Teachers",
+          href: guardian ? null : undefined,
           tabBarIcon: ({ color }) => <IconSymbol size={27} name="person.3.fill" color={color} />,
         }}
       />
