@@ -31,7 +31,14 @@ export function projectGuardianState(state: SchoolState, studentId: string): Sch
   return {
     ...state,
     students: [student],
-    teachers: state.teachers.filter((teacher) => classTeachers.has(teacher.id)),
+    // Teacher names, subjects and availability are school directory information;
+    // expose these to linked guardians without login emails, notes or access roles.
+    teachers: state.teachers.map((teacher) => ({
+      ...teacher,
+      loginEmail: undefined,
+      accessRole: undefined,
+      notes: undefined,
+    })),
     attendanceRecords: state.attendanceRecords
       .filter((record) => record.classNumber === student.classNumber)
       .map((record) => ({
