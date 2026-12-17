@@ -1606,7 +1606,7 @@ export const appRouter = router({
           const state = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
           const child = state.students.find((student) => student.id === access.member.studentId);
           if (!child) throw new TRPCError({ code: "FORBIDDEN", message: "This guardian account is not linked to an active student." });
-          messageBody = `Guardian message for: ${child.fullName} (Class ${child.classNumber}, Roll ${child.rollNumber ?? "N/A"})\n\n${input.body}`;
+          messageBody = `Guardian message for: ${child.fullName} (Class ${child.classNumber})\n\n${input.body}`;
         }
         const message = await db.createSchoolAdminMessage({ workspaceId: access.workspace.id, senderEmail: access.member.email, body: messageBody });
         void deliverAdminMessagePush(access.workspace.id, message);
