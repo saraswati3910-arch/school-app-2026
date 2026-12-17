@@ -61,7 +61,7 @@ export default function HomeScreen() {
     <ScreenContainer containerClassName="bg-background">
       <FlatList
         contentContainerStyle={styles.content}
-        data={classAttendance}
+        data={access.role === "guardian" ? [] : classAttendance}
         keyExtractor={(item) => String(item.classNumber)}
         renderItem={({ item }) => <ClassAttendanceRow onPress={() => router.push(`/attendance?classNumber=${item.classNumber}` as never)} summary={item} />}
         showsVerticalScrollIndicator={false}
