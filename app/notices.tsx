@@ -20,7 +20,7 @@ export default function NoticesScreen() {
   const [body, setBody] = useState("");
   const [attachment, setAttachment] = useState<NoticeAttachmentDraft>();
   const [audience, setAudience] = useState<"all" | "teachers" | "guardians">("all");
-  const canPublish = cloudSync.isAuthenticated && access.isAdministrator && !access.sharedGuest;
+  const canPublish = cloudSync.isAuthenticated && access.role !== "unassigned" && access.role !== "guardian" && !access.sharedGuest;
   const items = useMemo(() => [...notices.items].sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()), [notices.items]);
 
   const publish = async () => {
@@ -100,7 +100,7 @@ export default function NoticesScreen() {
             {canPublish ? <>
               <AppButton icon="campaign" label="Send school notice" onPress={() => setShowComposer(true)} />
               <AppButton compact disabled={testPush.isPending} icon="notifications-active" label={testPush.isPending ? "Testing notification…" : "Test phone notification"} onPress={() => void sendPushTest()} variant="outline" />
-            </> : <View style={styles.readOnlyCard}><MaterialIcons color="#486581" name="visibility" size={19} /><Text style={styles.readOnlyText}>{access.role === "guardian" ? "Guardian access is read-only. You can read notices and send a message or notice suggestion to the administrator from Quick Actions → Message admin." : "Only the administrator can publish school-wide notices. Sign in with an administrator account to send notices."}</Text></View>}
+            </> : <View style={styles.readOnlyCard}><MaterialIcons color="#486581" name="visibility" size={19} /><Text style={styles.readOnlyText}>{access.role === "guardian" ? "Guardian access is read-only. You can read notices and send a message or notice suggestion to the administrator from Quick Actions → Message admin." : "Sign in with an invited school staff account to publish notices. Only the administrator can remove notices."}</Text></View>}
             <Text style={styles.listLabel}>LATEST ANNOUNCEMENTS</Text>
           </View>
         }
