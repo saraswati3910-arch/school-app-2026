@@ -1638,7 +1638,7 @@ export const appRouter = router({
   }),
   schoolGuardian: router({
     overview: protectedProcedure
-      .input(z.object({ date: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/) }))
+      .input(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))
       .query(async ({ ctx, input }) => {
         const access = await requireWorkspaceAccess(ctx);
         if (access.member.role !== "guardian" || !access.member.studentId) {
