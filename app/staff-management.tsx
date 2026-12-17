@@ -24,7 +24,7 @@ export default function StaffManagementScreen() {
   const membersQuery = trpc.schoolAccess.members.useQuery(undefined, { enabled: access.isAdministrator, retry: false });
   const loginAccountsQuery = trpc.schoolAccess.loginAccounts.useQuery(undefined, { enabled: access.isAdministrator, retry: false });
   const createLoginAccount = trpc.schoolAccess.createLoginAccount.useMutation({ onSuccess: () => void utils.schoolAccess.loginAccounts.invalidate() });
-  const updateLoginAccount = trpc.schoolAccess.updateLoginAccount.useMutation({ onSuccess: () => void utils.schoolAccess.loginAccounts.invalidate() });
+  const updateLoginAccount = trpc.schoolAccess.updateLoginAccount.useMutation({ onSuccess: () => { void utils.schoolAccess.loginAccounts.invalidate(); void utils.schoolAccess.members.invalidate(); } });
   const setLoginAccountActive = trpc.schoolAccess.setLoginAccountActive.useMutation({ onSuccess: () => void utils.schoolAccess.loginAccounts.invalidate() });
   const [accountRole, setAccountRole] = useState<"teacher" | "guardian">("teacher");
   const [accountListRole, setAccountListRole] = useState<"teacher" | "guardian">("teacher");
