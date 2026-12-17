@@ -42,7 +42,16 @@ export default function NoticesScreen() {
     }
   };
 
-  const sendPushTest = async () => {\n    try {\n      const result = await testPush.mutateAsync();\n      Alert.alert("Test notification sent", `${result.tickets} notification ticket(s) accepted for ${result.devices} registered device(s).`);\n    } catch (error) {\n      Alert.alert("Notification test failed", error instanceof Error ? error.message : "Check this device’s notification permission and try again.");\n    }\n  };\n\n  const chooseAttachment = async () => {
+  const sendPushTest = async () => {
+    try {
+      const result = await testPush.mutateAsync();
+      Alert.alert("Test notification sent", `${result.tickets} notification ticket(s) accepted for ${result.devices} registered device(s).`);
+    } catch (error) {
+      Alert.alert("Notification test failed", error instanceof Error ? error.message : "Check this device’s notification permission and try again.");
+    }
+  };
+
+  const chooseAttachment = async () => {
     try {
       const selected = await pickNoticeAttachment();
       if (selected) setAttachment(selected);
