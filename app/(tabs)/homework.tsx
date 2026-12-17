@@ -25,18 +25,15 @@ export default function HomeworkScreen() {
   const { access, state, cloudSync, recordActivity } = useSchoolData();
   const utils = trpc.useUtils();
   const [classNumber, setClassNumber] = useState<SchoolClass>(state.students[0]?.classNumber ?? 1);
-  useEffect(() => {
-    if (access.role === "guardian" && state.students[0]) setClassNumber(state.students[0].classNumber);
-  }, [access.role, state.students]);
   const [showComposer, setShowComposer] = useState(false);
   const [subject, setSubject] = useState("");
   const [homeworkDate, setHomeworkDate] = useState(getTodayKey());
   const [dueDate, setDueDate] = useState("");
   const [details, setDetails] = useState("");
   const [attachment, setAttachment] = useState<HomeworkAttachmentDraft>();
-  const homeworkQuery = trpc.schoolHomework.list.useQuery({ classNumber }, { enabled: cloudSync.isAuthenticated && access.role !== "unassigned", refetchOnWindowFocus: true, refetchInterval: 10000, retry: false });
+  const homeworkQuery = trpc.schoolHomework.list.useQuery(access.role === "guardian" ? undefined : { classNumber }, { enabled: cloudSync.isAuthenticated && access.role !== "unassigned", refetchOnWindowFocus: true, refetchInterval: 10000, retry: false });
   const createHomework = trpc.schoolHomework.create.useMutation();
-  const canPost = cloudSync.isAuthenticated && access.role !== "unassigned" && !access.sharedGuest;
+  const canPost = cloudSync.isAuthenticated && access.role !== "unassigned" && access.role !== "guardian" && !access.sharedGuest;
   const items = useMemo(() => (homeworkQuery.data ?? []) as HomeworkItem[], [homeworkQuery.data]);
 
   const resetComposer = () => {
@@ -83,17 +80,17 @@ export default function HomeworkScreen() {
         contentContainerStyle={schoolStyles.listContent}
         data={items}
         keyExtractor={(item) => String(item.id)}
-        ListEmptyComponent={<EmptyState icon="menu-book" title={`No homework for ${getClassLabel(classNumber)}`} message={canPost ? "Post the first assignment with instructions and an optional photo." : "Sign in with an invited school Gmail to view shared homework."} />}
+        ListEmptyComponent={<EmptyState icon="menu-book" title={access.role === "guardian" ? "No homework has been posted yet" : `No homework for ${getClassLabel(classNumber)}`} message={canPost ? "Post the first assignment with instructions and an optional photo." : "Homework from all classes will appear here after teachers post it."} />}
         ListHeaderComponent={
           <View style={styles.header}>
             <View><Text style={schoolStyles.pageTitle}>Homework</Text><Text style={schoolStyles.pageSubtitle}>Class-wise assignments with optional board-work or worksheet photos.</Text></View>
-            {access.role === "guardian" ? <View style={styles.readOnlyCard}><Text style={styles.readOnlyText}>Your child · {getClassLabel(classNumber)}</Text></View> : <PillSelector items={CLASS_OPTIONS} label="Class" onChange={setClassNumber} value={classNumber} />}
+            {access.role === "guardian" ? <View style={styles.readOnlyCard}><Text style={styles.readOnlyText}>All classes · Read only</Text></View> : <PillSelector items={CLASS_OPTIONS} label="Class" onChange={setClassNumber} value={classNumber} />}
             {canPost ? <AppButton icon="add-a-photo" label="Post homework" onPress={() => setShowComposer(true)} /> : <View style={styles.readOnlyCard}><Text style={styles.readOnlyText}>Sign in with an invited Gmail to view and post shared homework.</Text></View>}
             <View style={styles.syncCard}><Text style={styles.syncTitle}>{homeworkQuery.isFetching ? "Refreshing shared homework…" : "Shared homework board"}</Text><Text style={styles.syncText}>{cloudSync.isAuthenticated ? "Updates refresh automatically across signed-in school devices." : "Homework is available after secure school sign-in."}</Text></View>
-            <Text style={styles.listLabel}>CLASS {classNumber} ASSIGNMENTS</Text>
+            <Text style={styles.listLabel}>{access.role === "guardian" ? "ALL CLASS ASSIGNMENTS" : `CLASS ${classNumber} ASSIGNMENTS`}</Text>
           </View>
         }
-        renderItem={({ item }) => <HomeworkRow item={item} />}
+        renderItem={({ item }) => <HomeworkRow item={item} showClass={access.role === "guardian"} />}
         showsVerticalScrollIndicator={false}
       />
       <AppModal onClose={resetComposer} title={`Post ${getClassLabel(classNumber)} homework`} visible={showComposer}>
@@ -112,7 +109,7 @@ export default function HomeworkScreen() {
   );
 }
 
-function HomeworkRow({ item }: { item: HomeworkItem }) {
+function HomeworkRow({ item, showClass = false }: { item: HomeworkItem; showClass?: boolean }) {
   const attachmentUrl = trpc.schoolHomework.attachmentUrl.useQuery({ id: item.attachment?.id ?? 1 }, { enabled: false, retry: false });
   const openPhoto = async () => {
     if (!item.attachment) return;
@@ -124,7 +121,7 @@ function HomeworkRow({ item }: { item: HomeworkItem }) {
       Alert.alert("Photo could not open", error instanceof Error ? error.message : "Please try again.");
     }
   };
-  return <View style={[schoolStyles.card, styles.homeworkCard]}><View style={styles.heading}><View style={styles.subjectBadge}><Text style={styles.subjectBadgeText}>{item.subject.slice(0, 1).toUpperCase()}</Text></View><View style={styles.copy}><Text style={schoolStyles.itemTitle}>{item.subject}</Text><Text style={schoolStyles.itemSubtitle}>{item.homeworkDate} B.S. · Posted by {item.authorEmail}</Text></View></View><Text style={styles.details}>{item.details}</Text>{item.dueDate ? <Text style={styles.dueDate}>Due: {item.dueDate} B.S.</Text> : null}{item.attachment ? <Pressable accessibilityRole="button" onPress={() => void openPhoto()} style={({ pressed }) => [styles.photoCard, pressed && styles.pressed]}><Text style={styles.photoText}>Photo attached · {Math.ceil(item.attachment.byteSize / 1024)} KB · Tap to view</Text></Pressable> : null}</View>;
+  return <View style={[schoolStyles.card, styles.homeworkCard]}><View style={styles.heading}><View style={styles.subjectBadge}><Text style={styles.subjectBadgeText}>{item.subject.slice(0, 1).toUpperCase()}</Text></View><View style={styles.copy}><Text style={schoolStyles.itemTitle}>{item.subject}</Text>{showClass ? <Text style={styles.classLabel}>{getClassLabel(item.classNumber)}</Text> : null}<Text style={schoolStyles.itemSubtitle}>{item.homeworkDate} B.S. · Posted by {item.authorEmail}</Text></View></View><Text style={styles.details}>{item.details}</Text>{item.dueDate ? <Text style={styles.dueDate}>Due: {item.dueDate} B.S.</Text> : null}{item.attachment ? <Pressable accessibilityRole="button" onPress={() => void openPhoto()} style={({ pressed }) => [styles.photoCard, pressed && styles.pressed]}><Text style={styles.photoText}>Photo attached · {Math.ceil(item.attachment.byteSize / 1024)} KB · Tap to view</Text></Pressable> : null}</View>;
 }
 
 const styles = StyleSheet.create({
@@ -136,6 +133,7 @@ const styles = StyleSheet.create({
   syncText: { color: "#486581", fontSize: 12, lineHeight: 17, marginTop: 3 },
   listLabel: { color: "#62738C", fontSize: 11, fontWeight: "800", letterSpacing: 1.05, marginTop: 3 },
   homeworkCard: { gap: 11, padding: 14 },
+  classLabel: { color: "#1D4ED8", fontSize: 11, fontWeight: "800", marginTop: 2 },
   heading: { alignItems: "flex-start", flexDirection: "row", gap: 10 },
   subjectBadge: { alignItems: "center", backgroundColor: "#E7EFFD", borderRadius: 12, height: 38, justifyContent: "center", width: 38 },
   subjectBadgeText: { color: "#1D4ED8", fontSize: 17, fontWeight: "800" },
