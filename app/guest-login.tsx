@@ -44,7 +44,7 @@ export default function GuestLoginScreen() {
       return;
     }
     try {
-      const result = await login.mutateAsync({ username: username.trim(), password, ...(loginRole === "admin" ? { adminEmail: adminEmail.trim() } : {}) });
+      const result = await login.mutateAsync({ username: username.trim(), password, expectedRole: loginRole, ...(loginRole === "admin" ? { adminEmail: adminEmail.trim() } : {}) });
       if (rememberMe) await Auth.setGuestCredentials({ username: username.trim(), password });
       else await Auth.clearGuestCredentials();
       await setActiveWorkspaceKey("shree-saraswati-secondary-school");
