@@ -175,6 +175,48 @@ export default function ContinuousAssessmentScreen() {
   const applyQuickFill = () => setGridRatings((current) => ({ ...current, ...Object.fromEntries(students.map((student) => [student.id, quickFillRating])) }));
   const saveGrid = async () => { const savedLesson = lesson === CDC_CUSTOM_LESSON ? customLesson.trim() : lesson.trim(); const savedOutcome = indicator === CDC_CUSTOM_OUTCOME ? customOutcome.trim() : indicator.trim(); if (!area || !savedLesson || !savedOutcome || !students.length) return Alert.alert("Grid incomplete", "विषय, lesson/outcome र विद्यार्थी सूची छानिएको हुनुपर्छ।"); if (!access.canEditAssessment(classNumber, term, area)) return Alert.alert("Permission required", "Admin ले Staff Management बाट यो class, subject र term को assessment access दिनुपर्छ।"); try { for (const student of students) await saveContinuousAssessment({ studentId: student.id, classNumber, framework, term, lesson: savedLesson, area, indicator: savedOutcome, assessmentMethod, rating: gridRatingFor(student.id), phase, assessedDate: date }); Alert.alert("Grid saved", `${students.length} विद्यार्थीको ${area} assessment cloud मा सुरक्षित भयो।`); } catch (error) { Alert.alert("Save unavailable", error instanceof Error ? error.message : "Only school staff can save assessment."); } };
 
+  if (access.role === "guardian") {
+    const child = state.students[0];
+    const guardianRecords = [...(state.continuousAssessments ?? [])]
+      .filter((record) => child && record.studentId === child.id)
+      .sort((left, right) => right.assessedDate.localeCompare(left.assessedDate) || right.updatedAt.localeCompare(left.updatedAt));
+    return (
+      <ScreenContainer>
+        <View style={schoolStyles.page}>
+          <FlatList
+            contentContainerStyle={schoolStyles.listContent}
+            data={guardianRecords}
+            keyExtractor={(item) => item.id}
+            ListHeaderComponent={
+              <View style={styles.header}>
+                <SectionTitle title="बच्चाको निरन्तर मूल्याङ्कन" subtitle="तपाईंको विद्यार्थीका लागि शिक्षकले सुरक्षित गरेका CDC मूल्याङ्कन अभिलेख मात्र देखिन्छन्।" />
+                {child ? <View style={schoolStyles.card}>
+                  <Text style={schoolStyles.itemTitle}>{child.fullName}</Text>
+                  <Text style={schoolStyles.itemSubtitle}>{getClassLabel(child.classNumber)} · Read-only progress report</Text>
+                </View> : null}
+              </View>
+            }
+            ListEmptyComponent={<EmptyState icon="assessment" title="अहिलेसम्म मूल्याङ्कन अभिलेख छैन" message="शिक्षकले तपाईंको बच्चाको निरन्तर मूल्याङ्कन सुरक्षित गरेपछि यहाँ देखिनेछ। परीक्षा तथा आन्तरिक नतिजा Exams मा हेर्न सकिन्छ।" />}
+            renderItem={({ item }) => <View style={[schoolStyles.card, { gap: 8 }]}>
+              <View style={schoolStyles.rowBetween}>
+                <Text style={schoolStyles.itemTitle}>{item.area}</Text>
+                <Text style={{ color: "#1D4ED8", fontSize: 12, fontWeight: "800" }}>{item.term ?? "Yearly"}</Text>
+              </View>
+              <Text style={schoolStyles.itemSubtitle}>{item.assessedDate} · {item.phase === "after_support" ? "सहयोगपछि पुनर्मूल्याङ्कन" : "नियमित मूल्याङ्कन"}</Text>
+              <Text style={{ color: "#102A43", fontSize: 14, fontWeight: "700" }}>{item.lesson || "Lesson उल्लेख छैन"}</Text>
+              <Text style={{ color: "#334E68", fontSize: 13, lineHeight: 19 }}>सिकाइ उपलब्धि: {item.indicator}</Text>
+              <Text style={{ color: "#1D4ED8", fontSize: 13, fontWeight: "800" }}>स्तर {item.rating} · {ASSESSMENT_RATING_LABELS[item.rating]}</Text>
+              {item.assessmentMethod ? <Text style={schoolStyles.itemSubtitle}>विधि: {item.assessmentMethod}</Text> : null}
+              {item.evidence ? <Text style={{ color: "#334E68", fontSize: 13, lineHeight: 18 }}>प्रमाण / अवलोकन: {item.evidence}</Text> : null}
+              {item.nextStep ? <Text style={{ color: "#334E68", fontSize: 13, lineHeight: 18 }}>अर्को सुधारात्मक कदम: {item.nextStep}</Text> : null}
+            </View>}
+            showsVerticalScrollIndicator={false}
+          />
+        </View>
+      </ScreenContainer>
+    );
+  }
+
   return <ScreenContainer><FlatList
     contentContainerStyle={schoolStyles.listContent}
     data={entryMode === "grid" ? [] : students}
