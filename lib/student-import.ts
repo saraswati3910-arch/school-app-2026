@@ -46,7 +46,22 @@ export async function pickStudentWorkbook(defaultClass?: SchoolClass): Promise<S
           Object.fromEntries(headers.map((header, index) => [header, line[index] ?? ""])),
         );
       }
-      return XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
+      // Support older school registers that have no header row. The standard
+      // student template order is S.N., Student Name, Class, DOB, Father,
+      // Mother, Guardian Phone, Address, Notes.
+      return matrix
+        .filter((line) => line.some((cell) => text(cell) !== ""))
+        .map((line) => ({
+          "S.N.": line[0] ?? "",
+          "Student Name": line[1] ?? "",
+          "Class": line[2] ?? sheetName,
+          "Date of Birth": line[3] ?? "",
+          "Father's Name": line[4] ?? "",
+          "Mother's Name": line[5] ?? "",
+          "Guardian Phone": line[6] ?? "",
+          "Address": line[7] ?? "",
+          "Notes": line[8] ?? "",
+        }));
     });
   return rows.flatMap((row) => {
     const entries = Object.entries(row);
