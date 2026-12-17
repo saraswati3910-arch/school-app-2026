@@ -9,12 +9,6 @@ export function projectGuardianState(state: SchoolState, studentId: string): Sch
   const student = state.students.find((item) => item.id === studentId);
   if (!student) return { ...EMPTY_SCHOOL_STATE, schoolIdentity: state.schoolIdentity };
 
-  const classTeachers = new Set(
-    state.routineEntries
-      .filter((entry) => entry.classNumber === student.classNumber)
-      .flatMap((entry) => entry.teacherIds),
-  );
-
   const promotionHistory = (state.promotionHistory ?? [])
     .map((record) => ({
       ...record,
