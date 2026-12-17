@@ -51,7 +51,7 @@ let _db: ReturnType<typeof drizzle> | null = null;
 export const SCHOOL_WORKSPACE_SLUG = "shree-saraswati-secondary-school";
 export const SCHOOL_WORKSPACE_NAME = "Shree Saraswati Secondary School";
 export const INITIAL_ADMIN_EMAIL = "saraswati3910@gmail.com";
-export type SchoolWorkspaceRole = "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian";
+export type SchoolWorkspaceRole = "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "principal" | "guardian" | "principal";
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
@@ -280,7 +280,7 @@ export async function createSchoolLoginAccount(input: {
   accountRole: "teacher" | "guardian";
   teacherId?: string;
   studentId?: string;
-  teacherAccessRole?: "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher";
+  teacherAccessRole?: "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "principal";
 }) {
   const database = await getDb();
   if (!database) throw new Error("Cloud database is not available");
@@ -334,6 +334,7 @@ export async function updateSchoolLoginAccount(input: {
   id: number;
   username: string;
   password?: string;
+  teacherAccessRole?: "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "principal";
 }) {
   const database = await getDb();
   if (!database) throw new Error("Cloud database is not available");
@@ -343,6 +344,9 @@ export async function updateSchoolLoginAccount(input: {
   ).limit(1);
   const current = rows[0];
   if (!current) throw new Error("Account not found.");
+  if (input.teacherAccessRole && current.accountRole !== "teacher") {
+    throw new Error("Only teacher login accounts can receive staff or principal permissions.");
+  }
   const all = await database.select({ id: schoolLoginAccounts.id, username: schoolLoginAccounts.username }).from(schoolLoginAccounts)
     .where(eq(schoolLoginAccounts.workspaceId, input.workspaceId));
   if (all.some((item) => item.id !== input.id && item.username === username)) {
@@ -354,14 +358,32 @@ export async function updateSchoolLoginAccount(input: {
         return { passwordSalt, passwordHash: hashSchoolPassword(input.password, passwordSalt) };
       })()
     : {};
-  await database.update(schoolLoginAccounts).set({
-    username,
-    sessionVersion: current.sessionVersion + 1,
-    updatedAt: new Date(),
-    ...passwordCredentials,
-  }).where(
-    and(eq(schoolLoginAccounts.workspaceId, input.workspaceId), eq(schoolLoginAccounts.id, input.id)),
-  );
+  const nextTeacherAccessRole = current.accountRole === "teacher"
+    ? input.teacherAccessRole ?? current.teacherAccessRole ?? "viewer"
+    : current.teacherAccessRole;
+  await database.transaction(async (tx) => {
+    await tx.update(schoolLoginAccounts).set({
+      username,
+      teacherAccessRole: nextTeacherAccessRole,
+      sessionVersion: current.sessionVersion + 1,
+      updatedAt: new Date(),
+      ...passwordCredentials,
+    }).where(and(
+      eq(schoolLoginAccounts.workspaceId, input.workspaceId),
+      eq(schoolLoginAccounts.id, input.id),
+    ));
+    if (current.accountRole === "teacher" && input.teacherAccessRole) {
+      await tx.insert(schoolWorkspaceMembers).values({
+        workspaceId: input.workspaceId,
+        email: schoolLoginAccountEmail(current.id),
+        role: nextTeacherAccessRole,
+        teacherId: current.teacherId,
+        studentId: null,
+      }).onDuplicateKeyUpdate({
+        set: { role: nextTeacherAccessRole, teacherId: current.teacherId, studentId: null, updatedAt: new Date() },
+      });
+    }
+  });
   const updated = await listSchoolLoginAccounts(input.workspaceId);
   return updated.find((account) => account.id === input.id);
 }
@@ -678,7 +700,7 @@ export type SchoolNoticeWithAttachment = SchoolNotice & { attachment: SchoolNoti
 
 export type NoticeAudience = "all" | "teachers" | "guardians";
 
-export async function listSchoolNotices(workspaceId: number, recipientRole: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian"): Promise<SchoolNoticeWithAttachment[]> {
+export async function listSchoolNotices(workspaceId: number, recipientRole: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "principal" | "guardian"): Promise<SchoolNoticeWithAttachment[]> {
   const db = await getDb();
   if (!db) return [];
   const audienceFilter = recipientRole === "admin" ? undefined : recipientRole === "guardian"
@@ -858,7 +880,7 @@ export async function listSchoolNoticeDevicesForAudience(workspaceId: number, au
   return devices.filter((device) => {
     const role = memberRoles.get(normalizeEmail(device.email));
     if (audience === "guardians") return role === "guardian" || normalizeEmail(device.email) === "guardian@school.local";
-    return role === "admin" || role === "viewer" || role === "attendance_teacher" || role === "class_teacher" || role === "attendance_class_teacher";
+    return role === "admin" || role === "viewer" || role === "attendance_teacher" || role === "class_teacher" || role === "attendance_class_teacher" || role === "principal";
   });
 }
 
