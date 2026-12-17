@@ -9,6 +9,8 @@ import { useSchoolData } from "@/lib/school-store";
 
 export default function TabLayout() {
   const colors = useColors();
+  const { access } = useSchoolData();
+  const guardian = access.role === "guardian";
   const insets = useSafeAreaInsets();
   const bottomPadding = Platform.OS === "web" ? 12 : Math.max(insets.bottom, 8);
   const tabBarHeight = 56 + bottomPadding;
