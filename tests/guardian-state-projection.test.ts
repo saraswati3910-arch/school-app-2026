@@ -13,8 +13,8 @@ describe("guardian school-state privacy projection", () => {
         { id: "student-b", fullName: "Student B", classNumber: 4, dateOfBirth: "2078-02-02", parentNames: "Parent B", guardianName: "Guardian B", guardianPhone: "9800000002", createdAt: timestamp, updatedAt: timestamp },
       ],
       teachers: [
-        { id: "teacher-4", fullName: "Teacher 4", subject: "Science", homeClass: 4, isAvailable: true, createdAt: timestamp, updatedAt: timestamp },
-        { id: "teacher-5", fullName: "Teacher 5", subject: "Math", homeClass: 5, isAvailable: true, createdAt: timestamp, updatedAt: timestamp },
+        { id: "teacher-4", fullName: "Teacher 4", subject: "Science", homeClass: 4, loginEmail: "teacher4@example.com", accessRole: "class_teacher", notes: "private staff note", isAvailable: true, createdAt: timestamp, updatedAt: timestamp },
+        { id: "teacher-5", fullName: "Teacher 5", subject: "Math", homeClass: 5, loginEmail: "teacher5@example.com", accessRole: "viewer", notes: "another private note", isAvailable: true, createdAt: timestamp, updatedAt: timestamp },
       ],
       routineEntries: [
         { id: "routine-4", classNumber: 4, term: "2083", day: "Sunday", period: "1", subject: "Science", teacherIds: ["teacher-4"], createdAt: timestamp, updatedAt: timestamp },
@@ -48,7 +48,8 @@ describe("guardian school-state privacy projection", () => {
     const result = projectGuardianState(state, "student-a");
 
     expect(result.students.map((item) => item.id)).toEqual(["student-a"]);
-    expect(result.teachers.map((item) => item.id)).toEqual(["teacher-4"]);
+    expect(result.teachers.map((item) => item.id)).toEqual(["teacher-4", "teacher-5"]);
+    expect(result.teachers.every((item) => !item.loginEmail && !item.accessRole && !item.notes)).toBe(true);
     expect(result.attendanceRecords).toHaveLength(1);
     expect(result.attendanceRecords[0]?.marks).toEqual({ "student-a": "present" });
     expect(result.attendanceRecords[0]?.absenceReasons).toBeUndefined();
