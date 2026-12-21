@@ -77,7 +77,7 @@ export default function AccountingScreen() {
     if (!studentsInClass.some((student) => student.id === selectedStudentId)) {
       setSelectedStudentId("");
     }
-  }, [classNumber, studentsInClass, selectedStudentId]);
+  }, [classNumber, state.students, selectedStudentId]);
 
   const persist = async (input: Parameters<typeof saveAccountingData>[0]) => {
     setSaving(true);
@@ -129,13 +129,14 @@ export default function AccountingScreen() {
   const addAdjustment = async () => {
     if (!selectedStudent) { Alert.alert("Choose a student", "Select a student before adding a discount or extra charge."); return; }
     const amount = Number(adjustmentAmount);
-    if (!adjustmentHeadId || !Number.isSafeInteger(amount) || amount <= 0 || !adjustmentReason.trim()) {
+    const feeHeadId = adjustmentHeadId || activeFeeHeads[0]?.id || "";
+    if (!feeHeadId || !Number.isSafeInteger(amount) || amount <= 0 || !adjustmentReason.trim()) {
       Alert.alert("Complete adjustment details", "Select the fee head, enter a whole-rupee amount, and explain the reason.");
       return;
     }
     const now = timestamp();
     const record: StudentFeeAdjustment = {
-      id: makeId("fee-adjustment"), studentId: selectedStudent.id, feeHeadId: adjustmentHeadId, academicYear,
+      id: makeId("fee-adjustment"), studentId: selectedStudent.id, feeHeadId, academicYear,
       kind: adjustmentKind, amount, reason: adjustmentReason.trim(), approvedBy: access.email ?? "Administrator", createdAt: now, updatedAt: now,
     };
     const ok = await persist({ studentFeeAdjustments: [...adjustments, record] });
