@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "expo-router";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, EmptyState, Field, PillSelector, schoolStyles } from "@/components/school-ui";
 import { CLASS_NUMBERS, getClassLabel, type SchoolClass } from "@/lib/school-data";
-import { nextReceiptNumber, summarizeFeeAccount, validateFeePayment, type ClassFeeStructure, type FeePayment, type FeePaymentMethod, type StudentFeeAdjustment } from "@/lib/accounting";
+import { nextReceiptNumber, reverseFeePayment, summarizeFeeAccount, validateFeePayment, type ClassFeeStructure, type FeePayment, type FeePaymentMethod, type StudentFeeAdjustment } from "@/lib/accounting";
 import { exportFeeReceipt } from "@/lib/accounting-export";
 import { useSchoolData } from "@/lib/school-store";
 
@@ -28,6 +29,7 @@ const makeId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toSt
 const periodDefault = (frequency: Frequency) => frequency === "monthly" ? "12" : frequency === "termly" ? "3" : "1";
 
 export default function AccountingScreen() {
+  const router = useRouter();
   const { access, state, schoolIdentity, saveAccountingData } = useSchoolData();
   const yearDefault = state.academicYear || schoolIdentity.academicYear || "2083";
   const [academicYear, setAcademicYear] = useState(yearDefault);
@@ -44,6 +46,7 @@ export default function AccountingScreen() {
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<FeePaymentMethod>("cash");
   const [paymentNote, setPaymentNote] = useState("");
+  const [reversalReason, setReversalReason] = useState("");
   const [receiptFormat, setReceiptFormat] = useState<"a4-two-copy" | "thermal">("a4-two-copy");
   const [saving, setSaving] = useState(false);
 
@@ -198,6 +201,7 @@ export default function AccountingScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={schoolStyles.pageTitle}>School Accounting</Text>
         <Text style={schoolStyles.pageSubtitle}>Fee settings, student ledger, installment collection, receipts, and due reports.</Text>
+        {access.isAdministrator ? <AppButton compact icon="file-upload" label="Import old app data safely" onPress={() => router.push("/data-migration" as never)} variant="outline" /> : null}
         <View style={schoolStyles.card}>
           <Text style={styles.sectionTitle}>Academic year and class</Text>
           <Field label="Academic year" onChangeText={setAcademicYear} value={academicYear} placeholder="e.g. 2083" />
@@ -262,9 +266,25 @@ export default function AccountingScreen() {
 
         {selectedStudent ? <View style={schoolStyles.card}>
           <Text style={styles.sectionTitle}>6. Payment history</Text>
+          {access.isAdministrator && studentPayments.some((payment) => !payment.reversedAt) ? <Field label="Reason required to reverse a receipt" onChangeText={setReversalReason} value={reversalReason} placeholder="e.g. Duplicate receipt / wrong student" /> : null}
           {studentPayments.length ? studentPayments.map((payment) => <View key={payment.id} style={styles.paymentRow}>
-            <View style={styles.grow}><Text style={styles.bodyText}>{payment.receiptNumber}</Text><Text style={styles.hint}>{new Date(payment.paidAt).toLocaleDateString("en-GB")} · {payment.method.toUpperCase()}</Text><Text style={styles.bodyText}>Rs. {payment.amount.toLocaleString("en-IN")}{payment.reversedAt ? " · REVERSED" : ""}</Text></View>
-            <AppButton compact icon="print" label="Print" onPress={() => void printExistingReceipt(payment)} variant="outline" />
+            <View style={styles.grow}>
+              <Text style={styles.bodyText}>{payment.receiptNumber}</Text>
+              <Text style={styles.hint}>{new Date(payment.paidAt).toLocaleDateString("en-GB")} · {payment.method.toUpperCase()}</Text>
+              <Text style={styles.bodyText}>Rs. {payment.amount.toLocaleString("en-IN")}{payment.reversedAt ? " · REVERSED" : ""}</Text>
+              {payment.reversedAt ? <Text style={styles.hint}>Reversed by {payment.reversedBy ?? "administrator"} · {payment.reversalReason ?? "No reason recorded"}</Text> : null}
+            </View>
+            <View style={{ gap: 6 }}>
+              <AppButton compact icon="print" label="Print" onPress={() => void printExistingReceipt(payment)} variant="outline" />
+              {access.isAdministrator && !payment.reversedAt ? <AppButton compact disabled={saving || !reversalReason.trim()} icon="undo" label="Reverse" onPress={() => Alert.alert("Reverse this receipt?", "The original payment will remain in history, but it will no longer reduce the student's balance.", [{ text: "Cancel", style: "cancel" }, { text: "Reverse", style: "destructive", onPress: () => {
+                try {
+                  const reversed = reverseFeePayment(payment, reversalReason, access.email ?? "Administrator");
+                  void persist({ feePayments: payments.map((item) => item.id === payment.id ? reversed : item) }).then((ok) => { if (ok) setReversalReason(""); });
+                } catch (error) {
+                  Alert.alert("Could not reverse payment", error instanceof Error ? error.message : "Please try again.");
+                }
+              } }])} variant="outline" /> : null}
+            </View>
           </View>) : <Text style={styles.hint}>No payments recorded for this student in this academic year.</Text>}
         </View> : null}
 
