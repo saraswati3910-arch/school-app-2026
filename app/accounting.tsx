@@ -175,7 +175,8 @@ export default function AccountingScreen() {
 
   const printExistingReceipt = async (payment: FeePayment) => {
     if (!selectedStudent || !summary) return;
-    const receiptSummary = summarizeFeeAccount(classItems, adjustments, payments, selectedStudent.id, academicYear);
+    const paymentsAtReceipt = payments.filter((item) => item.studentId === selectedStudent.id && item.academicYear === academicYear && item.paidAt <= payment.paidAt);
+    const receiptSummary = summarizeFeeAccount(classItems, adjustments, paymentsAtReceipt, selectedStudent.id, academicYear);
     try { await exportFeeReceipt({ payment, student: selectedStudent, school: schoolIdentity, summary: receiptSummary, format: receiptFormat }); }
     catch (error) { Alert.alert("Receipt unavailable", error instanceof Error ? error.message : "Please try again."); }
   };
