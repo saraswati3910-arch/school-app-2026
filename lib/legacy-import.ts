@@ -71,6 +71,7 @@ function legacyId(kind: string, source: string, oldId: string, index: number): s
 
 function sameStudent(left: Student, right: Student): boolean {
   if (left.classNumber !== right.classNumber || normalize(left.fullName) !== normalize(right.fullName)) return false;
+  if (left.id === right.id) return true;
   const leftPhone = normalize(left.guardianPhone);
   const rightPhone = normalize(right.guardianPhone);
   if (leftPhone || rightPhone) return Boolean(leftPhone && rightPhone && leftPhone === rightPhone);
@@ -143,7 +144,11 @@ function remapConflictingRecordIds<T extends { id: string }>(
   const used = new Set(existing.map((item) => item.id));
   return incoming.map((item, index) => {
     const conflict = existing.find((candidate) => candidate.id === item.id);
-    if (!conflict || isSame(conflict, item)) {
+    if (conflict && isSame(conflict, item)) {
+      used.add(item.id);
+      return item;
+    }
+    if (!conflict && !used.has(item.id)) {
       used.add(item.id);
       return item;
     }
