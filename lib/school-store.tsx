@@ -114,10 +114,11 @@ type SchoolDataContextValue = {
   canEditAssessment: (classNumber: SchoolClass, term: ExamTerm, subject: string) => boolean;
   promoteStudents: (fromYear: string, toYear: string, retainedStudentIds?: string[]) => void;
   replaceState: (next: SchoolState) => void;
+  saveAccountingData: (input: Partial<Pick<SchoolState, "feeHeads" | "classFeeStructures" | "studentFeeAdjustments" | "feePayments">>) => Promise<SchoolState>;
   assignTeacherAccess: (teacher: Teacher) => Promise<void>;
   removeTeacherAccess: (email: string) => Promise<void>;
   access: {
-    role: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian" | "principal" | "local" | "unassigned";
+    role: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian" | "principal" | "accountant" | "local" | "unassigned";
     teacherName?: string;
     teacherId?: string;
     homeClass?: SchoolClass;
@@ -128,6 +129,8 @@ type SchoolDataContextValue = {
     sharedGuest: boolean;
     isAdministrator: boolean;
     canManageSchool: boolean;
+    canManageAccounting: boolean;
+    isAccountant: boolean;
     canRecordAttendance: (classNumber: SchoolClass, term: string, day: RoutineDay) => boolean;
     canEditStudentDetails: (classNumber: SchoolClass) => boolean;
     canEditMarks: (classNumber: SchoolClass, term: ExamTerm, subjectId: string) => boolean;
@@ -555,12 +558,30 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
       const response = await cloudSchoolQuery.refetch({ throwOnError: true, cancelRefetch: false });
       const localState = stateRef.current;
       const remoteState = response.data?.state ? parseSchoolState(response.data.state) : null;
-      const mergedState = role === "admin" && remoteState ? mergeSchoolStates(localState, remoteState) : remoteState ?? localState;
+      const accountingFields = {
+        feeHeads: localState.feeHeads ?? [],
+        classFeeStructures: localState.classFeeStructures ?? [],
+        studentFeeAdjustments: localState.studentFeeAdjustments ?? [],
+        feePayments: localState.feePayments ?? [],
+      };
+      const mergedState = role === "admin" && remoteState
+        ? mergeSchoolStates(localState, remoteState)
+        : role === "accountant"
+          ? { ...(remoteState ?? EMPTY_SCHOOL_STATE), ...accountingFields }
+          : remoteState ?? localState;
       const mergedFingerprint = getSchoolStateFingerprint(mergedState);
       const remoteFingerprint = remoteState ? getSchoolStateFingerprint(remoteState) : "";
       let confirmedState = mergedState;
 
-      if (role === "admin" && (!remoteState || mergedFingerprint !== remoteFingerprint)) {
+      const localAccountingFingerprint = JSON.stringify(accountingFields);
+      const remoteAccountingFingerprint = JSON.stringify({
+        feeHeads: remoteState?.feeHeads ?? [],
+        classFeeStructures: remoteState?.classFeeStructures ?? [],
+        studentFeeAdjustments: remoteState?.studentFeeAdjustments ?? [],
+        feePayments: remoteState?.feePayments ?? [],
+      });
+      if ((role === "admin" && (!remoteState || mergedFingerprint !== remoteFingerprint)) ||
+          (role === "accountant" && (!remoteState || localAccountingFingerprint !== remoteAccountingFingerprint))) {
         const result = await cloudSchoolUpsert.mutateAsync({
           state: mergedState,
           stateUpdatedAt: now(),
@@ -621,6 +642,18 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
     if (isAuthenticated && !schoolAccessQuery.data) {
       return { ...EMPTY_SCHOOL_STATE, schoolIdentity: state.schoolIdentity };
     }
+    if (accessRole === "accountant") {
+      return {
+        ...EMPTY_SCHOOL_STATE,
+        schoolIdentity: state.schoolIdentity,
+        academicYear: state.academicYear,
+        students: state.students.map((student) => ({ ...student, dateOfBirth: "", parentNames: "", guardianName: student.guardianName ?? "", guardianPhone: "", address: undefined, notes: undefined })),
+        feeHeads: state.feeHeads ?? [],
+        classFeeStructures: state.classFeeStructures ?? [],
+        studentFeeAdjustments: state.studentFeeAdjustments ?? [],
+        feePayments: state.feePayments ?? [],
+      };
+    }
     if (accessRole === "class_teacher" || accessRole === "attendance_class_teacher") {
       return classTeacherDisplayState(state, schoolAccessQuery.data?.teacherId);
     }
@@ -663,9 +696,21 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
 
     const remoteState = parseSchoolState(remoteValue);
     const localState = stateRef.current;
+    const accountantLocalState = {
+      ...EMPTY_SCHOOL_STATE,
+      schoolIdentity: remoteState.schoolIdentity,
+      academicYear: remoteState.academicYear,
+      students: remoteState.students,
+      feeHeads: localState.feeHeads ?? [],
+      classFeeStructures: localState.classFeeStructures ?? [],
+      studentFeeAdjustments: localState.studentFeeAdjustments ?? [],
+      feePayments: localState.feePayments ?? [],
+    };
     const nextState = role === "admin"
       ? mergeSchoolStates(localState, remoteState)
-      : remoteState;
+      : role === "accountant"
+        ? mergeSchoolStates(accountantLocalState, remoteState)
+        : remoteState;
 
     if (getSchoolStateFingerprint(nextState) === getSchoolStateFingerprint(localState)) return;
 
@@ -1316,6 +1361,35 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
           };
         });
       },
+      saveAccountingData: async (input) => {
+        if (!isAdministrator && accessRole !== "accountant") {
+          throw new Error("Only the administrator or assigned accountant can manage fee records.");
+        }
+        const previous = stateRef.current;
+        const accountingBase = accessRole === "accountant"
+          ? {
+              ...EMPTY_SCHOOL_STATE,
+              schoolIdentity: previous.schoolIdentity,
+              academicYear: previous.academicYear,
+              students: previous.students.map((student) => ({ ...student, dateOfBirth: "", parentNames: "", guardianName: student.guardianName ?? "", guardianPhone: "", address: undefined, notes: undefined })),
+              feeHeads: previous.feeHeads ?? [],
+              classFeeStructures: previous.classFeeStructures ?? [],
+              studentFeeAdjustments: previous.studentFeeAdjustments ?? [],
+              feePayments: previous.feePayments ?? [],
+            }
+          : previous;
+        const next = parseSchoolState({ ...accountingBase, ...input });
+        stateRef.current = next;
+        setState(next);
+        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        if (isAuthenticated) {
+          await syncNow();
+          if (lastSyncedFingerprint.current !== getSchoolStateFingerprint(stateRef.current)) {
+            throw new Error("Fee records are saved on this device, but Cloud sync is not confirmed yet. Sync successfully before printing the official receipt.");
+          }
+        }
+        return stateRef.current;
+      },
       assignTeacherAccess: async (teacher) => {
         if (!isAdministrator || !teacher.loginEmail || !teacher.accessRole) return;
         await assignSchoolAccess.mutateAsync({
@@ -1328,7 +1402,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         if (!isAdministrator || !email) return;
         await removeSchoolAccess.mutateAsync({ email });
       },
-      access: { email: schoolAccessQuery.data?.email ?? user?.email ?? undefined, teacherId: schoolAccessQuery.data?.teacherId ?? undefined, teacherName: state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.fullName, homeClass: state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.homeClass, workspaceKey: schoolAccessQuery.data?.workspaceKey, pushStatus, registerPushNotifications, role: accessRole, sharedGuest: isSharedGuest, isAdministrator, canManageSchool, canRecordAttendance, canEditStudentDetails, canEditMarks: (classNumber, term, subjectId) => canManageSchool || canTeacherEditMarks(state.marksPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subjectId), canEditAssessment: (classNumber, term, subject) => canManageSchool || canTeacherEditAssessment(state.assessmentPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subject) },
+      access: { email: schoolAccessQuery.data?.email ?? user?.email ?? undefined, teacherId: schoolAccessQuery.data?.teacherId ?? undefined, teacherName: state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.fullName, homeClass: state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.homeClass, workspaceKey: schoolAccessQuery.data?.workspaceKey, pushStatus, registerPushNotifications, role: accessRole, sharedGuest: isSharedGuest, isAdministrator, canManageSchool, canManageAccounting: isAdministrator || accessRole === "accountant", isAccountant: accessRole === "accountant", canRecordAttendance, canEditStudentDetails, canEditMarks: (classNumber, term, subjectId) => canManageSchool || canTeacherEditMarks(state.marksPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subjectId), canEditAssessment: (classNumber, term, subject) => canManageSchool || canTeacherEditAssessment(state.assessmentPermissions ?? [], schoolAccessQuery.data?.teacherId ?? undefined, classNumber, term, subject) },
       notices: {
         items: notices,
         unreadCount: unreadNoticeIds.filter((id) => notices.some((notice) => notice.id === id)).length,
@@ -1357,6 +1431,8 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
               ? "This Gmail has not been assigned to the school workspace yet."
               : accessRole === "viewer"
                 ? "Viewer access: school records are read-only on this device."
+                : accessRole === "accountant"
+                  ? "Accountant access: fee records only. Student contact details, attendance, marks, staff, and school settings are restricted."
                 : accessRole === "attendance_class_teacher"
                   ? `Attendance + class teacher access: record first-period attendance and update student details in ${state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.homeClass ? `Class ${state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.homeClass}` : "your home class"}.`
                   : accessRole === "attendance_teacher"

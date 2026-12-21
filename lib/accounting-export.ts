@@ -1,0 +1,137 @@
+import * as FileSystem from "expo-file-system/legacy";
+import { Asset } from "expo-asset";
+import fontkit from "@pdf-lib/fontkit";
+import { NotoSansDevanagari_400Regular } from "@expo-google-fonts/noto-sans-devanagari/400Regular";
+import { NotoSansDevanagari_700Bold } from "@expo-google-fonts/noto-sans-devanagari/700Bold";
+import * as Sharing from "expo-sharing";
+import { Platform } from "react-native";
+import type { FeeAccountSummary, FeePayment } from "@/lib/accounting";
+import type { SchoolIdentity, Student } from "@/lib/school-data";
+
+type ReceiptFormat = "a4-two-copy" | "thermal";
+type ReceiptInput = {
+  payment: FeePayment;
+  student: Student;
+  school: SchoolIdentity;
+  summary: FeeAccountSummary;
+  format: ReceiptFormat;
+};
+
+async function loadFontBytes(assetModule: number): Promise<Uint8Array> {
+  const asset = Asset.fromModule(assetModule);
+  await asset.downloadAsync();
+  const response = await fetch(asset.localUri ?? asset.uri);
+  if (!response.ok) throw new Error("Could not load the Nepali receipt font.");
+  return new Uint8Array(await response.arrayBuffer());
+}
+function money(value: number) {
+  return `Rs. ${Math.round(value).toLocaleString("en-IN")}`;
+}
+
+function deliverBrowserBlob(blob: Blob, fileName: string, pdfWindow?: Window | null) {
+  const url = URL.createObjectURL(blob);
+  if (pdfWindow && !pdfWindow.closed) {
+    pdfWindow.document.title = fileName;
+    pdfWindow.location.href = url;
+  } else {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    link.target = "_blank";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+  window.setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
+}
+
+export async function exportFeeReceipt(input: ReceiptInput) {
+  const pdfWindow = Platform.OS === "web" ? window.open("", "_blank") : null;
+  const { PDFDocument, rgb } = await import("pdf-lib");
+  const pdf = await PDFDocument.create();
+  pdf.registerFontkit(fontkit);
+  const [regularBytes, boldBytes] = await Promise.all([loadFontBytes(NotoSansDevanagari_400Regular), loadFontBytes(NotoSansDevanagari_700Bold)]);
+  const regular = await pdf.embedFont(regularBytes, { subset: true });
+  const bold = await pdf.embedFont(boldBytes, { subset: true });
+  const navy = rgb(0.06, 0.16, 0.27);
+  const muted = rgb(0.30, 0.38, 0.47);
+  const line = rgb(0.78, 0.82, 0.87);
+  const amountRows = [
+    ["Class fee charges", money(input.summary.baseCharges)],
+    ["Additional charges", money(input.summary.additionalCharges)],
+    ["Discounts", `- ${money(input.summary.discounts)}`],
+    ["Total fees due", money(input.summary.totalDue)],
+    ["Paid before this receipt", money(Math.max(0, input.summary.paid - input.payment.amount))],
+    ["Current payment", money(input.payment.amount)],
+    ["Total paid", money(input.summary.paid)],
+    ["Balance remaining", money(input.summary.balance)],
+  ];
+  const drawCopy = (page: any, top: number, height: number, copyLabel: string) => {
+    const narrow = page.getWidth() < 300;
+    const left = narrow ? 14 : 38;
+    const width = page.getWidth() - left * 2;
+    const text = (value: string, x: number, y: number, size = narrow ? 7 : 9, font = regular, color = navy) => {
+      page.drawText(value, { x, y, size, font, color, maxWidth: width });
+    };
+    const rule = (y: number) => page.drawLine({ start: { x: left, y }, end: { x: left + width, y }, thickness: 0.7, color: line });
+    page.drawRectangle({ x: left, y: top - height, width, height, borderColor: line, borderWidth: 1, color: rgb(1, 1, 1) });
+    text(copyLabel.toUpperCase(), left + width - (narrow ? 84 : 92), top - 18, narrow ? 6 : 8, bold, muted);
+    text(input.school.name || "Shree Saraswati Secondary School", left + 10, top - 31, narrow ? 8 : 14, bold);
+    text(input.school.address || "Kanakai-2, Jamunabari, Jhapa", left + 10, top - 45, narrow ? 6 : 8, regular, muted);
+    rule(top - 55);
+    text("FEE PAYMENT RECEIPT", left + 10, top - 70, narrow ? 7 : 10, bold);
+    if (narrow) {
+      text(`Receipt No: ${input.payment.receiptNumber}`, left + 10, top - 86, 7, bold);
+      text(`Date: ${new Date(input.payment.paidAt).toLocaleDateString("en-GB")}`, left + 10, top - 99, 7);
+      text(`Student: ${input.student.fullName}`, left + 10, top - 114, 7, bold);
+      text(`Class: ${input.student.classNumber < 0 ? (input.student.classNumber === -2 ? "Nursery" : "KG") : input.student.classNumber}`, left + 10, top - 127, 7);
+      text(`Guardian: ${input.student.guardianName || "Not listed"}`, left + 10, top - 140, 7);
+      text(`Academic year: ${input.payment.academicYear}`, left + 10, top - 153, 7);
+      rule(top - 162);
+    } else {
+      text(`Receipt No: ${input.payment.receiptNumber}`, left + 10, top - 86, 9, bold);
+      text(`Date: ${new Date(input.payment.paidAt).toLocaleDateString("en-GB")}`, left + width - 145, top - 86, 9, regular);
+      text(`Student: ${input.student.fullName}`, left + 10, top - 105, 9, bold);
+      text(`Class: ${input.student.classNumber < 0 ? (input.student.classNumber === -2 ? "Nursery" : "KG") : input.student.classNumber}`, left + width - 145, top - 105, 9);
+      text(`Guardian: ${input.student.guardianName || "Not listed"}`, left + 10, top - 121, 9);
+      text(`Academic year: ${input.payment.academicYear}`, left + width - 145, top - 121, 9);
+      rule(top - 132);
+    }
+    let y = top - (narrow ? 181 : 151);
+    for (const [label, value] of amountRows) {
+      text(label, left + 10, y, narrow ? 7 : 9, label === "Current payment" ? bold : regular);
+      page.drawText(value, { x: left + width - (narrow ? 78 : 125), y, size: narrow ? 7 : 9, font: label === "Current payment" ? bold : regular, color: navy });
+      y -= narrow ? 13 : 15;
+    }
+    rule(y + 5);
+    text(`Payment mode: ${input.payment.method.toUpperCase()}`, left + 10, y - 10, narrow ? 7 : 9, bold);
+    if (input.payment.note) text(`Note: ${input.payment.note}`, left + 10, y - (narrow ? 20 : 25), narrow ? 6 : 8, regular, muted);
+    const signY = top - height + (narrow ? 22 : 28);
+    page.drawLine({ start: { x: left + width - (narrow ? 125 : 175), y: signY + 18 }, end: { x: left + width - 8, y: signY + 18 }, thickness: 0.8, color: navy });
+    text("Received by / Authorized signature", left + width - (narrow ? 125 : 175), signY + 5, narrow ? 5 : 7, regular, muted);
+    text("Thank you", left + 10, signY + 5, narrow ? 6 : 8, bold, muted);
+  };
+
+  if (input.format === "a4-two-copy") {
+    const page = pdf.addPage([595.28, 841.89]);
+    drawCopy(page, 820, 370, "School Copy");
+    page.drawLine({ start: { x: 28, y: 421 }, end: { x: 567, y: 421 }, thickness: 0.7, color: line, dashArray: [4, 4] });
+    drawCopy(page, 405, 370, "Guardian Copy");
+  } else {
+    const page = pdf.addPage([226.77, 430]);
+    drawCopy(page, 414, 396, "Guardian Copy");
+  }
+
+  const bytes = await pdf.save();
+  const fileName = `fee-${input.payment.receiptNumber}-${input.format}.pdf`;
+  if (Platform.OS === "web") {
+    deliverBrowserBlob(new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }), fileName, pdfWindow);
+    return;
+  }
+  const binary = String.fromCharCode(...bytes);
+  const base64 = globalThis.btoa(binary);
+  const uri = `${FileSystem.cacheDirectory}${fileName}`;
+  await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
+  if (!(await Sharing.isAvailableAsync())) throw new Error("PDF sharing is not available on this device.");
+  await Sharing.shareAsync(uri, { dialogTitle: "Print or share fee receipt", mimeType: "application/pdf" });
+}

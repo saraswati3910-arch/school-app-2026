@@ -8,14 +8,16 @@ import { ASSESSMENT_AREAS_1_3, ASSESSMENT_AREAS_4_5, CLASS_NUMBERS, EXAM_TERMS, 
 import { useSchoolData } from "@/lib/school-store";
 import { trpc } from "@/lib/trpc";
 
-const ROLE_OPTIONS = [
+const TEACHER_ROLE_OPTIONS = [
   { label: "Viewer", value: "viewer" as const },
   { label: "Attendance teacher", value: "attendance_teacher" as const },
   { label: "Class teacher", value: "class_teacher" as const },
   { label: "Attendance + Class teacher", value: "attendance_class_teacher" as const },
   { label: "Principal", value: "principal" as const },
 ];
-type StaffRole = (typeof ROLE_OPTIONS)[number]["value"];
+const ROLE_OPTIONS = [...TEACHER_ROLE_OPTIONS, { label: "Accountant", value: "accountant" as const }];
+type StaffRole = (typeof TEACHER_ROLE_OPTIONS)[number]["value"];
+type WorkspaceStaffRole = (typeof ROLE_OPTIONS)[number]["value"];
 
 export default function StaffManagementScreen() {
   const router = useRouter();
@@ -41,7 +43,7 @@ export default function StaffManagementScreen() {
   const assign = trpc.schoolAccess.assignTeacher.useMutation({ onSuccess: () => void utils.schoolAccess.members.invalidate() });
   const remove = trpc.schoolAccess.removeTeacher.useMutation({ onSuccess: () => void utils.schoolAccess.members.invalidate() });
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<StaffRole>("viewer");
+  const [role, setRole] = useState<WorkspaceStaffRole>("viewer");
   const [teacherId, setTeacherId] = useState("");
   const [marksTeacherId, setMarksTeacherId] = useState("");
   const [selectedClassNumbers, setSelectedClassNumbers] = useState<SchoolClass[]>([CLASS_NUMBERS[0]]);
@@ -250,7 +252,7 @@ export default function StaffManagementScreen() {
               <Field label="Person's name" onChangeText={setAccountName} placeholder={accountRole === "teacher" ? "Teacher full name" : "Guardian name"} value={accountName} />
               {accountRole === "teacher" ? <>
                 <PillSelector items={loginTeacherOptions} label="Link teacher profile" onChange={setAccountTeacherId} value={selectedAccountTeacherId} />
-                <PillSelector items={ROLE_OPTIONS} label="Teacher permission" onChange={setAccountTeacherAccessRole} value={accountTeacherAccessRole} />
+                <PillSelector items={TEACHER_ROLE_OPTIONS} label="Teacher permission" onChange={setAccountTeacherAccessRole} value={accountTeacherAccessRole} />
               </> : <PillSelector items={loginStudentOptions} label="Link student" onChange={setAccountStudentId} value={selectedAccountStudentId} />}
               <Field autoCapitalize="none" label="Username" onChangeText={setAccountUsername} placeholder="e.g. teacher.ram" value={accountUsername} />
               <View style={styles.loginField}>
@@ -279,7 +281,7 @@ export default function StaffManagementScreen() {
                   {editingAccountId === account.id ? <View style={styles.accountEdit}>
                     <Field autoCapitalize="none" label="New username" onChangeText={setEditingUsername} value={editingUsername} />
                     <View style={styles.loginField}>
-                      {account.accountRole === "teacher" ? <PillSelector items={ROLE_OPTIONS} label="Teacher permission" onChange={setEditingAccountAccessRole} value={editingAccountAccessRole} /> : null}
+                      {account.accountRole === "teacher" ? <PillSelector items={TEACHER_ROLE_OPTIONS} label="Teacher permission" onChange={setEditingAccountAccessRole} value={editingAccountAccessRole} /> : null}
                     <Text style={styles.loginFieldLabel}>New password (leave blank to keep current)</Text>
                       <TextInput autoCapitalize="none" autoCorrect={false} onChangeText={setEditingPassword} placeholder="At least 8 characters" placeholderTextColor="#8290A5" secureTextEntry style={styles.loginInput} value={editingPassword} />
                     </View>
@@ -328,7 +330,7 @@ export default function StaffManagementScreen() {
           </View>
         }
         ListEmptyComponent={<EmptyState icon="people" title="No staff members" message="Add a Gmail address above to invite a staff member." />}
-        renderItem={({ item }) => <View style={[schoolStyles.card, styles.memberCard]}><View style={styles.copy}><Text style={styles.email}>{item.email}</Text><Text style={styles.role}>{item.role === "attendance_teacher" ? "Attendance teacher" : item.role === "class_teacher" ? "Class teacher" : item.role === "attendance_class_teacher" ? "Attendance + Class teacher" : item.role === "principal" ? "Principal" : item.role === "admin" ? "Administrator" : item.role === "guardian" ? "Guardian" : "Viewer"}</Text>{item.teacherId ? <Text style={styles.linked}>Linked teacher: {state.teachers.find((teacher) => teacher.id === item.teacherId)?.fullName ?? item.teacherId}</Text> : null}</View>{item.email !== access.email && item.role !== "admin" ? <AppButton compact disabled={remove.isPending} icon="delete" label="Remove" onPress={() => removeMember(item.email)} variant="danger" /> : <View style={styles.adminBadge}><Text style={styles.adminText}>{item.email === access.email ? "You" : "Protected admin"}</Text></View>}</View>}
+        renderItem={({ item }) => <View style={[schoolStyles.card, styles.memberCard]}><View style={styles.copy}><Text style={styles.email}>{item.email}</Text><Text style={styles.role}>{item.role === "attendance_teacher" ? "Attendance teacher" : item.role === "class_teacher" ? "Class teacher" : item.role === "attendance_class_teacher" ? "Attendance + Class teacher" : item.role === "principal" ? "Principal" : item.role === "admin" ? "Administrator" : item.role === "accountant" ? "Accountant" : item.role === "guardian" ? "Guardian" : "Viewer"}</Text>{item.teacherId ? <Text style={styles.linked}>Linked teacher: {state.teachers.find((teacher) => teacher.id === item.teacherId)?.fullName ?? item.teacherId}</Text> : null}</View>{item.email !== access.email && item.role !== "admin" ? <AppButton compact disabled={remove.isPending} icon="delete" label="Remove" onPress={() => removeMember(item.email)} variant="danger" /> : <View style={styles.adminBadge}><Text style={styles.adminText}>{item.email === access.email ? "You" : "Protected admin"}</Text></View>}</View>}
         showsVerticalScrollIndicator={false}
       />
     </ScreenContainer>

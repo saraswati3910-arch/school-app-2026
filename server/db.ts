@@ -44,6 +44,7 @@ import type {
   SchoolWorkspaceBackup,
 } from "../drizzle/schema";
 import { EMPTY_SCHOOL_STATE, mergeSchoolStates, parseSchoolState } from "../lib/school-data";
+import { nextReceiptNumber } from "../lib/accounting";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -51,7 +52,7 @@ let _db: ReturnType<typeof drizzle> | null = null;
 export const SCHOOL_WORKSPACE_SLUG = "shree-saraswati-secondary-school";
 export const SCHOOL_WORKSPACE_NAME = "Shree Saraswati Secondary School";
 export const INITIAL_ADMIN_EMAIL = "saraswati3910@gmail.com";
-export type SchoolWorkspaceRole = "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian" | "principal";
+export type SchoolWorkspaceRole = "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian" | "principal" | "accountant";
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
@@ -608,6 +609,25 @@ export async function upsertSchoolWorkspaceState(
 
     const existingState = parseSchoolState(JSON.parse(existing.stateJson));
     const incomingState = parseSchoolState(JSON.parse(input.stateJson));
+    // Assign numbers while this workspace row is locked so two devices cannot
+    // issue the same sequential receipt number.
+    const existingPaymentIds = new Set((existingState.feePayments ?? []).map((payment) => payment.id));
+    const sequences = new Map<string, number>();
+    for (const payment of existingState.feePayments ?? []) {
+      const match = /^FEE-(.+)-(\d{6})$/.exec(payment.receiptNumber);
+      if (match && match[1] === payment.academicYear) {
+        sequences.set(payment.academicYear, Math.max(sequences.get(payment.academicYear) ?? 0, Number(match[2])));
+      }
+    }
+    const newPayments = (incomingState.feePayments ?? [])
+      .filter((payment) => !existingPaymentIds.has(payment.id))
+      .sort((left, right) => left.paidAt.localeCompare(right.paidAt) || left.id.localeCompare(right.id));
+    for (const payment of newPayments) {
+      const nextSequence = (sequences.get(payment.academicYear) ?? 0) + 1;
+      payment.receiptNumber = nextReceiptNumber(nextSequence, payment.academicYear);
+      payment.updatedAt = new Date(Math.max(Date.now(), Date.parse(payment.updatedAt) + 1000)).toISOString();
+      sequences.set(payment.academicYear, nextSequence);
+    }
 
     // Create one automatic safety snapshot per 24 hours when the register
     // already contains real school records. The snapshot is taken before the
@@ -700,7 +720,7 @@ export type SchoolNoticeWithAttachment = SchoolNotice & { attachment: SchoolNoti
 
 export type NoticeAudience = "all" | "teachers" | "guardians";
 
-export async function listSchoolNotices(workspaceId: number, recipientRole: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "principal" | "guardian"): Promise<SchoolNoticeWithAttachment[]> {
+export async function listSchoolNotices(workspaceId: number, recipientRole: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "principal" | "guardian" | "accountant"): Promise<SchoolNoticeWithAttachment[]> {
   const db = await getDb();
   if (!db) return [];
   const audienceFilter = recipientRole === "admin" ? undefined : recipientRole === "guardian"
@@ -880,7 +900,7 @@ export async function listSchoolNoticeDevicesForAudience(workspaceId: number, au
   return devices.filter((device) => {
     const role = memberRoles.get(normalizeEmail(device.email));
     if (audience === "guardians") return role === "guardian" || normalizeEmail(device.email) === "guardian@school.local";
-    return role === "admin" || role === "viewer" || role === "attendance_teacher" || role === "class_teacher" || role === "attendance_class_teacher" || role === "principal";
+    return role === "admin" || role === "viewer" || role === "attendance_teacher" || role === "class_teacher" || role === "attendance_class_teacher" || role === "principal" || role === "accountant";
   });
 }
 

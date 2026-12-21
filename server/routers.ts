@@ -2,6 +2,7 @@ import { COOKIE_NAME } from "../shared/const.js";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import * as db from "./db";
+import { summarizeFeeAccount, validateFeePayment } from "../lib/accounting";
 import { CLASS_NUMBERS, EMPTY_SCHOOL_STATE, getExamComponentMax, mergeSchoolStates, parseSchoolState, type SchoolClass } from "../lib/school-data";
 import { getRoutineEntry, getRoutineForTermDay } from "../lib/class-routine";
 import { getSessionCookieOptions } from "./_core/cookies";
@@ -278,6 +279,31 @@ const schoolState = z.object({
   routineImportVersion: z.string().max(64).optional(),
   examSubjectImportVersion: z.string().max(64).optional(),
   syncTombstones: z.array(syncTombstone).max(10000).optional(),
+  feeHeads: z.array(z.object({
+    id: z.string().min(1).max(96), name: z.string().trim().min(1).max(120),
+    description: z.string().max(500).optional(), isActive: z.boolean(),
+    createdAt: timestampText, updatedAt: timestampText,
+  })).max(100).default([]),
+  classFeeStructures: z.array(z.object({
+    id: z.string().min(1).max(96), classNumber: schoolClass, academicYear: z.string().trim().min(1).max(64),
+    items: z.array(z.object({ feeHeadId: z.string().min(1).max(96), amount: z.number().int().min(0).max(10000000), frequency: z.enum(["one_time", "monthly", "termly", "yearly"]), periods: z.number().int().min(1).max(24).optional() })).max(100),
+    isActive: z.boolean(), createdAt: timestampText, updatedAt: timestampText,
+  })).max(200).default([]),
+  studentFeeAdjustments: z.array(z.object({
+    id: z.string().min(1).max(96), studentId: z.string().min(1).max(96), feeHeadId: z.string().min(1).max(96),
+    academicYear: z.string().trim().min(1).max(64), kind: z.enum(["discount", "additional_charge"]),
+    amount: z.number().int().min(0).max(10000000), reason: z.string().trim().min(1).max(500),
+    approvedBy: z.string().trim().min(1).max(320), createdAt: timestampText, updatedAt: timestampText,
+  })).max(20000).default([]),
+  feePayments: z.array(z.object({
+    id: z.string().min(1).max(96), receiptNumber: z.string().trim().min(1).max(64),
+    studentId: z.string().min(1).max(96), academicYear: z.string().trim().min(1).max(64),
+    paidAt: timestampText, method: z.enum(["cash", "bank", "online", "cheque"]),
+    amount: z.number().int().positive().max(10000000), receivedBy: z.string().trim().min(1).max(320),
+    note: z.string().max(500).optional(), reversedAt: timestampText.optional(),
+    reversedBy: z.string().max(320).optional(), reversalReason: z.string().max(500).optional(),
+    updatedAt: timestampText,
+  })).max(100000).default([]),
 });
 const schoolMarksSave = z.object({
   classNumber: schoolClass,
@@ -307,6 +333,21 @@ const studentDetailsPatch = z.object({
 type WorkspaceAccess = NonNullable<Awaited<ReturnType<typeof db.getOrBootstrapSchoolWorkspaceAccess>>>;
 
 function projectWorkspaceStateForMember(state: ReturnType<typeof parseSchoolState>, access: WorkspaceAccess) {
+  if (access.member.role === "accountant") {
+    return {
+      ...EMPTY_SCHOOL_STATE,
+      schoolIdentity: state.schoolIdentity,
+      academicYear: state.academicYear,
+      students: state.students.map((student) => ({
+        ...student, dateOfBirth: "", parentNames: "", guardianName: student.guardianName ?? "", guardianPhone: "",
+        address: undefined, notes: undefined,
+      })),
+      feeHeads: state.feeHeads ?? [],
+      classFeeStructures: state.classFeeStructures ?? [],
+      studentFeeAdjustments: state.studentFeeAdjustments ?? [],
+      feePayments: state.feePayments ?? [],
+    };
+  }
   if (access.member.role === "class_teacher" || access.member.role === "attendance_class_teacher") {
     const teacher = state.teachers.find((item) => item.id === access.member.teacherId);
     return projectClassTeacherState(state, access.member.teacherId ?? "", teacher?.homeClass);
@@ -777,8 +818,62 @@ export const appRouter = router({
 
         if (access.member.role === "admin") {
           mergedState = mergeSchoolStates(incomingState, existingState);
+        } else if (access.member.role === "accountant") {
+          // Accountants may add fee records, but posted payments and adjustments
+          // are immutable. The school register and all personal student details
+          // remain server-authoritative.
+          const validStudentIds = new Set(existingState.students.filter((student) => student.isActive !== false).map((student) => student.id));
+          const validFeeHeadIds = new Set((incomingState.feeHeads ?? existingState.feeHeads ?? []).filter((head) => head.isActive).map((head) => head.id));
+          for (const structure of incomingState.classFeeStructures ?? []) {
+            if (structure.items.some((item) => !validFeeHeadIds.has(item.feeHeadId))) {
+              throw new TRPCError({ code: "BAD_REQUEST", message: "A class fee refers to an inactive or unknown fee head." });
+            }
+          }
+          const existingAdjustments = new Map((existingState.studentFeeAdjustments ?? []).map((item) => [item.id, item]));
+          const newAdjustments = (incomingState.studentFeeAdjustments ?? []).filter((item) => !existingAdjustments.has(item.id));
+          for (const adjustment of incomingState.studentFeeAdjustments ?? []) {
+            const existing = existingAdjustments.get(adjustment.id);
+            if (existing && (existing.studentId !== adjustment.studentId || existing.feeHeadId !== adjustment.feeHeadId || existing.academicYear !== adjustment.academicYear || existing.kind !== adjustment.kind || existing.amount !== adjustment.amount || existing.reason !== adjustment.reason || existing.approvedBy !== adjustment.approvedBy || existing.createdAt !== adjustment.createdAt || existing.updatedAt !== adjustment.updatedAt)) {
+              throw new TRPCError({ code: "FORBIDDEN", message: "Posted student discounts and additional charges cannot be edited. Create a correcting adjustment instead." });
+            }
+          }
+          for (const adjustment of newAdjustments) {
+            if (!validStudentIds.has(adjustment.studentId) || !validFeeHeadIds.has(adjustment.feeHeadId)) {
+              throw new TRPCError({ code: "BAD_REQUEST", message: "Choose an active student and a valid fee head for the adjustment." });
+            }
+            adjustment.approvedBy = access.member.email;
+          }
+          const existingPayments = new Map((existingState.feePayments ?? []).map((item) => [item.id, item]));
+          const newPayments = (incomingState.feePayments ?? []).filter((item) => !existingPayments.has(item.id));
+          for (const payment of incomingState.feePayments ?? []) {
+            const existing = existingPayments.get(payment.id);
+            if (existing && (existing.receiptNumber !== payment.receiptNumber || existing.studentId !== payment.studentId || existing.academicYear !== payment.academicYear || existing.paidAt !== payment.paidAt || existing.method !== payment.method || existing.amount !== payment.amount || existing.receivedBy !== payment.receivedBy || (existing.note ?? "") !== (payment.note ?? "") || (existing.reversedAt ?? "") !== (payment.reversedAt ?? "") || (existing.reversedBy ?? "") !== (payment.reversedBy ?? "") || (existing.reversalReason ?? "") !== (payment.reversalReason ?? "") || existing.updatedAt !== payment.updatedAt)) {
+              throw new TRPCError({ code: "FORBIDDEN", message: "A posted receipt cannot be edited or deleted. Contact the administrator for a correction." });
+            }
+          }
+          const paymentsBeingAdded = [...(existingState.feePayments ?? [])];
+          for (const payment of newPayments.sort((left, right) => left.paidAt.localeCompare(right.paidAt))) {
+            if (!validStudentIds.has(payment.studentId)) {
+              throw new TRPCError({ code: "BAD_REQUEST", message: "Choose an active student before recording a payment." });
+            }
+            const student = existingState.students.find((item) => item.id === payment.studentId);
+            const structure = (incomingState.classFeeStructures ?? existingState.classFeeStructures ?? []).find((item) => item.classNumber === student?.classNumber && item.academicYear === payment.academicYear && item.isActive);
+            const accountAdjustments = incomingState.studentFeeAdjustments ?? existingState.studentFeeAdjustments ?? [];
+            const accountSummary = summarizeFeeAccount(structure?.items ?? [], accountAdjustments, paymentsBeingAdded, payment.studentId, payment.academicYear);
+            try { validateFeePayment(payment.amount, accountSummary); }
+            catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "The payment exceeds the outstanding balance." }); }
+            payment.receivedBy = access.member.email;
+            paymentsBeingAdded.push(payment);
+          }
+          mergedState = {
+            ...existingState,
+            feeHeads: incomingState.feeHeads ?? existingState.feeHeads ?? [],
+            classFeeStructures: incomingState.classFeeStructures ?? existingState.classFeeStructures ?? [],
+            studentFeeAdjustments: incomingState.studentFeeAdjustments ?? existingState.studentFeeAdjustments ?? [],
+            feePayments: incomingState.feePayments ?? existingState.feePayments ?? [],
+          };
         } else {
-          throw new TRPCError({ code: "FORBIDDEN", message: "Only administrators may synchronize the full school register. Attendance teachers must use the attendance register." });
+          throw new TRPCError({ code: "FORBIDDEN", message: "Only administrators may synchronize the full school register. Accountants may synchronize fee records only." });
         }
 
         const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, {
@@ -786,8 +881,12 @@ export const appRouter = router({
           stateUpdatedAt: new Date(Math.max(Date.now(), Date.parse(input.stateUpdatedAt))),
         });
         await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "sync", "register", "Synchronized school register.");
+        const storedState = parseSchoolState(parseJson(stored.stateJson, {}));
+        const visibleState = access.member.role === "accountant"
+          ? projectWorkspaceStateForMember(storedState, access)
+          : storedState;
         return {
-          state: schoolState.parse(parseJson(stored.stateJson, {})),
+          state: schoolState.parse(visibleState),
           stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString(),
         };
       }),
@@ -1892,7 +1991,7 @@ export const appRouter = router({
         return db.listSchoolLoginActivities(access.workspace.id, input?.limit ?? 100);
       }),
     assignTeacher: protectedProcedure
-      .input(z.object({ email: z.string().email().max(320), role: z.enum(["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher", "principal"]), teacherId: z.string().min(1).max(96).optional() }))
+      .input(z.object({ email: z.string().email().max(320), role: z.enum(["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher", "principal", "accountant"]), teacherId: z.string().min(1).max(96).optional() }))
       .mutation(async ({ ctx, input }) => {
         const access = await requireWorkspaceAccess(ctx);
         requireAdministrator(access);
