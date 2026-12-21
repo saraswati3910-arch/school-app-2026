@@ -80,7 +80,9 @@
     "tailwind-merge": "^2.6.0",
     "xlsx": "^0.18.5",
     "zod": "^4.2.1",
-    "expo-updates": "~29.0.20"
+    "expo-updates": "~29.0.20",
+    "@expo-google-fonts/noto-sans-devanagari": "^0.4.1",
+    "@pdf-lib/fontkit": "^1.1.1"
   },
   "devDependencies": {
     "@expo/ngrok": "^4.1.3",
