@@ -1,0 +1,62 @@
+name: Build Windows desktop installer
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "desktop/**"
+      - ".github/workflows/build-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows 64-bit setup
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install desktop build dependencies
+        run: npm install --no-audit --no-fund
+        working-directory: desktop
+
+      - name: Build Windows installer
+        run: npm run dist
+        working-directory: desktop
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shree-saraswati-school-windows-installer
+          path: desktop/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create release tag
+        id: release
+        shell: bash
+        run: echo "tag=windows-v1.2.2-build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish installer download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: Shree Saraswati School for Windows — build ${{ github.run_number }}
+          body: |
+            Windows 64-bit installer for Shree Saraswati Secondary School.
+
+            This desktop app opens the live school application and uses the same cloud backend as the website and Android app. An internet connection is required.
+          files: desktop/dist/*.exe
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
