@@ -23,6 +23,7 @@ const adjustments: StudentFeeAdjustment[] = [
     reason: "Scholarship",
     approvedBy: "admin@example.com",
     createdAt: "2026-12-21T00:00:00.000Z",
+    updatedAt: "2026-12-21T00:00:00.000Z",
   },
 ];
 const payments: FeePayment[] = [
@@ -35,6 +36,7 @@ const payments: FeePayment[] = [
     method: "cash",
     amount: 700,
     receivedBy: "accountant@example.com",
+    updatedAt: "2026-12-21T00:00:00.000Z",
   },
   {
     id: "payment-2",
