@@ -44,6 +44,7 @@ import type {
   SchoolWorkspaceBackup,
 } from "../drizzle/schema";
 import { EMPTY_SCHOOL_STATE, mergeSchoolStates, parseSchoolState } from "../lib/school-data";
+import { nextReceiptNumber } from "../lib/accounting";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -608,6 +609,25 @@ export async function upsertSchoolWorkspaceState(
 
     const existingState = parseSchoolState(JSON.parse(existing.stateJson));
     const incomingState = parseSchoolState(JSON.parse(input.stateJson));
+    // Assign numbers while this workspace row is locked so two devices cannot
+    // issue the same sequential receipt number.
+    const existingPaymentIds = new Set((existingState.feePayments ?? []).map((payment) => payment.id));
+    const sequences = new Map<string, number>();
+    for (const payment of existingState.feePayments ?? []) {
+      const match = /^FEE-(.+)-(\d{6})$/.exec(payment.receiptNumber);
+      if (match && match[1] === payment.academicYear) {
+        sequences.set(payment.academicYear, Math.max(sequences.get(payment.academicYear) ?? 0, Number(match[2])));
+      }
+    }
+    const newPayments = (incomingState.feePayments ?? [])
+      .filter((payment) => !existingPaymentIds.has(payment.id))
+      .sort((left, right) => left.paidAt.localeCompare(right.paidAt) || left.id.localeCompare(right.id));
+    for (const payment of newPayments) {
+      const nextSequence = (sequences.get(payment.academicYear) ?? 0) + 1;
+      payment.receiptNumber = nextReceiptNumber(nextSequence, payment.academicYear);
+      payment.updatedAt = new Date(Math.max(Date.now(), Date.parse(payment.updatedAt) + 1000)).toISOString();
+      sequences.set(payment.academicYear, nextSequence);
+    }
 
     // Create one automatic safety snapshot per 24 hours when the register
     // already contains real school records. The snapshot is taken before the
