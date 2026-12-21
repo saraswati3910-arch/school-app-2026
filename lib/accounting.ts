@@ -13,6 +13,8 @@ export type ClassFeeItem = {
   feeHeadId: string;
   amount: number;
   frequency: "one_time" | "monthly" | "termly" | "yearly";
+  /** Number of billable periods in the selected academic year. */
+  periods?: number;
 };
 
 export type ClassFeeStructure = {
@@ -81,7 +83,10 @@ export function summarizeFeeAccount(
 ): FeeAccountSummary {
   const baseCharges = classItems.reduce((sum, item) => {
     validateMoney(item.amount, "Class fee");
-    return sum + item.amount;
+    const defaultPeriods = item.frequency === "monthly" ? 12 : item.frequency === "termly" ? 3 : 1;
+    const periods = item.periods ?? defaultPeriods;
+    if (!Number.isSafeInteger(periods) || periods < 1 || periods > 24) throw new Error("Fee periods must be between 1 and 24.");
+    return sum + item.amount * periods;
   }, 0);
 
   const relevantAdjustments = adjustments.filter(
