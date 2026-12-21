@@ -129,6 +129,26 @@ export function validateFeePayment(amount: number, summary: FeeAccountSummary): 
   if (amount > summary.balance) throw new Error("Payment cannot be greater than the outstanding balance.");
 }
 
+export function reverseFeePayment(
+  payment: FeePayment,
+  reason: string,
+  reversedBy: string,
+  reversedAt = new Date().toISOString(),
+): FeePayment {
+  const cleanReason = reason.trim();
+  const cleanActor = reversedBy.trim();
+  if (!cleanReason) throw new Error("A reason is required to reverse a payment.");
+  if (!cleanActor) throw new Error("The administrator identity is required to reverse a payment.");
+  if (payment.reversedAt) throw new Error("This payment has already been reversed.");
+  return {
+    ...payment,
+    reversedAt,
+    reversedBy: cleanActor,
+    reversalReason: cleanReason,
+    updatedAt: reversedAt,
+  };
+}
+
 export function nextReceiptNumber(sequence: number, year: string): string {
   if (!Number.isSafeInteger(sequence) || sequence < 1) {
     throw new Error("Receipt sequence must be a positive whole number.");
