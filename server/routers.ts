@@ -836,8 +836,12 @@ export const appRouter = router({
           stateUpdatedAt: new Date(Math.max(Date.now(), Date.parse(input.stateUpdatedAt))),
         });
         await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "sync", "register", "Synchronized school register.");
+        const storedState = parseSchoolState(parseJson(stored.stateJson, {}));
+        const visibleState = access.member.role === "accountant"
+          ? projectWorkspaceStateForMember(storedState, access)
+          : storedState;
         return {
-          state: schoolState.parse(parseJson(stored.stateJson, {})),
+          state: schoolState.parse(visibleState),
           stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString(),
         };
       }),
