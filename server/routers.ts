@@ -3,7 +3,6 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import * as db from "./db";
 import { summarizeFeeAccount, validateFeePayment } from "../lib/accounting";
-import { planLegacyImport } from "../lib/legacy-import";
 import { CLASS_NUMBERS, EMPTY_SCHOOL_STATE, getExamComponentMax, mergeSchoolStates, parseSchoolState, type SchoolClass } from "../lib/school-data";
 import { getRoutineEntry, getRoutineForTermDay } from "../lib/class-routine";
 import { getSessionCookieOptions } from "./_core/cookies";
@@ -279,7 +278,6 @@ const schoolState = z.object({
   studentImportVersion: z.string().max(64).optional(),
   routineImportVersion: z.string().max(64).optional(),
   examSubjectImportVersion: z.string().max(64).optional(),
-  legacyImportSources: z.array(z.string().max(64)).max(1000).optional(),
   syncTombstones: z.array(syncTombstone).max(10000).optional(),
   feeHeads: z.array(z.object({
     id: z.string().min(1).max(96), name: z.string().trim().min(1).max(120),
@@ -949,64 +947,6 @@ export const appRouter = router({
         return {
           state: schoolState.parse(parseJson(stored.stateJson, {})),
           stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString(),
-        };
-      }),
-    importLegacy: protectedProcedure
-      .input(z.object({
-        currentState: schoolState,
-        legacyState: schoolState,
-        sourceFingerprint: z.string().regex(/^[a-f0-9]{8}$/),
-      }))
-      .mutation(async ({ ctx, input }) => {
-        const access = await requireWorkspaceAccess(ctx);
-        requireAdministrator(access);
-        const current = await db.getSchoolWorkspaceState(access.workspace.id);
-        if (!current) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Sync the school register to Cloud before importing old-app data." });
-        }
-        const cloudState = parseSchoolState(parseJson(current.stateJson, {}));
-        // Reconcile this device's current register with Cloud before adding the legacy file.
-        // This preserves offline edits that have not reached the server yet.
-        const currentState = mergeSchoolStates(cloudState, parseSchoolState(input.currentState));
-        const plan = planLegacyImport(currentState, parseSchoolState(input.legacyState), input.sourceFingerprint);
-        if (plan.totalAdded === 0 && (currentState.legacyImportSources ?? []).includes(input.sourceFingerprint)) {
-          return {
-            state: schoolState.parse(currentState),
-            stateUpdatedAt: new Date(current.stateUpdatedAt).toISOString(),
-            backupId: null,
-            alreadyImported: true,
-            counts: plan.counts,
-            totalAdded: 0,
-            totalMatched: 0,
-          };
-        }
-        const backup = await db.createSchoolWorkspaceBackup({
-          workspaceId: access.workspace.id,
-          createdByEmail: access.member.email,
-          backupType: "pre-restore",
-          stateJson: JSON.stringify(currentState),
-          stateUpdatedAt: new Date(),
-        });
-        const stored = await db.replaceSchoolWorkspaceState(access.workspace.id, {
-          stateJson: JSON.stringify(plan.state),
-          stateUpdatedAt: new Date(),
-        });
-        await recordSchoolAudit(
-          access,
-          ctx.user.name ?? access.member.email,
-          "import",
-          "backup",
-          "Imported legacy school records without deleting current records.",
-          String(backup.id),
-        );
-        return {
-          state: schoolState.parse(parseJson(stored.stateJson, {})),
-          stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString(),
-          backupId: backup.id,
-          alreadyImported: false,
-          counts: plan.counts,
-          totalAdded: plan.totalAdded,
-          totalMatched: plan.totalMatched,
         };
       }),
   }),
