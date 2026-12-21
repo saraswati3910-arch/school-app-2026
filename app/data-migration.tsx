@@ -87,7 +87,8 @@ export default function DataMigrationScreen() {
     setErrorText("");
     try {
       const result = await importLegacy.mutateAsync({
-        state: pending.state,
+        currentState: state,
+        legacyState: pending.state,
         sourceFingerprint: pending.sourceFingerprint,
       });
       replaceState(parseSchoolState(result.state));
@@ -134,7 +135,7 @@ export default function DataMigrationScreen() {
             <Text style={styles.countText}>+{row.added} added · {row.matched} matched</Text>
           </View>) : <Text style={styles.body}>No new records were found in this backup.</Text>}
           <Text style={styles.warning}>Do not delete or uninstall the old app yet. First verify student lists, attendance history, examination marks, and fee records in the new app after import.</Text>
-          <AppButton icon="cloud-upload" label={busy || importLegacy.isPending ? "Creating backup and importing…" : "Create backup and import"} onPress={() => void confirmImport()} disabled={busy || importLegacy.isPending || pending.plan.totalAdded === 0} />
+          <AppButton icon="cloud-upload" label={busy || importLegacy.isPending ? "Creating backup and importing…" : "Create backup and import"} onPress={() => void confirmImport()} disabled={busy || importLegacy.isPending || (pending.plan.totalAdded === 0 && pending.plan.totalMatched === 0)} />
           <AppButton compact icon="close" label="Cancel import" onPress={() => setPending(null)} variant="outline" disabled={busy} />
         </View> : null}
 
