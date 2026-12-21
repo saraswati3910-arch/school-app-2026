@@ -82,8 +82,7 @@ export default function AccountingScreen() {
   const persist = async (input: Parameters<typeof saveAccountingData>[0]) => {
     setSaving(true);
     try {
-      await saveAccountingData(input);
-      return true;
+      return await saveAccountingData(input);
     } catch (error) {
       Alert.alert("Could not save accounting data", error instanceof Error ? error.message : "Please try again.");
       return false;
@@ -161,12 +160,14 @@ export default function AccountingScreen() {
       paidAt: now, method: paymentMethod, amount, receivedBy: access.email ?? "School Accountant", note: paymentNote.trim() || undefined, updatedAt: now,
     };
     const nextPayments = [...payments, payment];
-    const nextSummary = summarizeFeeAccount(classItems, adjustments, nextPayments, selectedStudent.id, academicYear);
-    const ok = await persist({ feePayments: nextPayments });
-    if (ok) {
+    const savedState = await persist({ feePayments: nextPayments });
+    if (savedState) {
       setPaymentAmount(""); setPaymentNote("");
+      const savedPayment = (savedState.feePayments ?? []).find((item) => item.id === payment.id) ?? payment;
+      const paymentsAtReceipt = (savedState.feePayments ?? []).filter((item) => item.studentId === selectedStudent.id && item.academicYear === academicYear && item.paidAt <= savedPayment.paidAt);
+      const savedSummary = summarizeFeeAccount(classItems, adjustments, paymentsAtReceipt, selectedStudent.id, academicYear);
       try {
-        await exportFeeReceipt({ payment, student: selectedStudent, school: schoolIdentity, summary: nextSummary, format: receiptFormat });
+        await exportFeeReceipt({ payment: savedPayment, student: selectedStudent, school: schoolIdentity, summary: savedSummary, format: receiptFormat });
       } catch (error) {
         Alert.alert("Payment saved; receipt not opened", error instanceof Error ? error.message : "Open the payment history and print the receipt again.");
       }
