@@ -339,7 +339,7 @@ function projectWorkspaceStateForMember(state: ReturnType<typeof parseSchoolStat
       schoolIdentity: state.schoolIdentity,
       academicYear: state.academicYear,
       students: state.students.map((student) => ({
-        ...student, dateOfBirth: "", parentNames: "", guardianName: "", guardianPhone: "",
+        ...student, dateOfBirth: "", parentNames: "", guardianName: student.guardianName ?? "", guardianPhone: "",
         address: undefined, notes: undefined,
       })),
       feeHeads: state.feeHeads ?? [],
@@ -833,7 +833,7 @@ export const appRouter = router({
           const newAdjustments = (incomingState.studentFeeAdjustments ?? []).filter((item) => !existingAdjustments.has(item.id));
           for (const adjustment of incomingState.studentFeeAdjustments ?? []) {
             const existing = existingAdjustments.get(adjustment.id);
-            if (existing && (existing.studentId !== adjustment.studentId || existing.feeHeadId !== adjustment.feeHeadId || existing.academicYear !== adjustment.academicYear || existing.kind !== adjustment.kind || existing.amount !== adjustment.amount || existing.reason !== adjustment.reason)) {
+            if (existing && (existing.studentId !== adjustment.studentId || existing.feeHeadId !== adjustment.feeHeadId || existing.academicYear !== adjustment.academicYear || existing.kind !== adjustment.kind || existing.amount !== adjustment.amount || existing.reason !== adjustment.reason || existing.approvedBy !== adjustment.approvedBy || existing.createdAt !== adjustment.createdAt || existing.updatedAt !== adjustment.updatedAt)) {
               throw new TRPCError({ code: "FORBIDDEN", message: "Posted student discounts and additional charges cannot be edited. Create a correcting adjustment instead." });
             }
           }
@@ -847,7 +847,7 @@ export const appRouter = router({
           const newPayments = (incomingState.feePayments ?? []).filter((item) => !existingPayments.has(item.id));
           for (const payment of incomingState.feePayments ?? []) {
             const existing = existingPayments.get(payment.id);
-            if (existing && (existing.receiptNumber !== payment.receiptNumber || existing.studentId !== payment.studentId || existing.academicYear !== payment.academicYear || existing.paidAt !== payment.paidAt || existing.method !== payment.method || existing.amount !== payment.amount || existing.receivedBy !== payment.receivedBy || (existing.note ?? "") !== (payment.note ?? ""))) {
+            if (existing && (existing.receiptNumber !== payment.receiptNumber || existing.studentId !== payment.studentId || existing.academicYear !== payment.academicYear || existing.paidAt !== payment.paidAt || existing.method !== payment.method || existing.amount !== payment.amount || existing.receivedBy !== payment.receivedBy || (existing.note ?? "") !== (payment.note ?? "") || (existing.reversedAt ?? "") !== (payment.reversedAt ?? "") || (existing.reversedBy ?? "") !== (payment.reversedBy ?? "") || (existing.reversalReason ?? "") !== (payment.reversalReason ?? "") || existing.createdAt !== payment.createdAt || existing.updatedAt !== payment.updatedAt)) {
               throw new TRPCError({ code: "FORBIDDEN", message: "A posted receipt cannot be edited or deleted. Contact the administrator for a correction." });
             }
           }
