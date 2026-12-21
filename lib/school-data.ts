@@ -1,5 +1,6 @@
 import { toBsDateKey, getCurrentBsDateKey } from "./bs-date";
 import { SCHOOL } from "../constants/school";
+import type { ClassFeeStructure, FeeHead, FeePayment, StudentFeeAdjustment } from "./accounting";
 // Nursery and KG use reserved negative identifiers so existing integer-backed
 // classNumber fields remain compatible with Classes 1–10.
 export const CLASS_NUMBERS = [-2, -1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
@@ -251,6 +252,10 @@ export type SchoolState = {
   routineImportVersion?: string;
   examSubjectImportVersion?: string;
   syncTombstones?: SyncTombstone[];
+  feeHeads?: FeeHead[];
+  classFeeStructures?: ClassFeeStructure[];
+  studentFeeAdjustments?: StudentFeeAdjustment[];
+  feePayments?: FeePayment[];
 };
 
 export const EMPTY_SCHOOL_STATE: SchoolState = {
@@ -263,6 +268,10 @@ export const EMPTY_SCHOOL_STATE: SchoolState = {
   examRecords: [],
   continuousAssessments: [],
   assessmentPermissions: [],
+  feeHeads: [],
+  classFeeStructures: [],
+  studentFeeAdjustments: [],
+  feePayments: [],
 };
 
 export const getTodayKey = () => getCurrentBsDateKey();
@@ -340,6 +349,10 @@ export function parseSchoolState(value: unknown): SchoolState {
     examSubjectImportVersion:
       typeof candidate.examSubjectImportVersion === "string" ? candidate.examSubjectImportVersion : undefined,
     syncTombstones: Array.isArray(candidate.syncTombstones) ? candidate.syncTombstones : undefined,
+    feeHeads: Array.isArray(candidate.feeHeads) ? candidate.feeHeads : [],
+    classFeeStructures: Array.isArray(candidate.classFeeStructures) ? candidate.classFeeStructures : [],
+    studentFeeAdjustments: Array.isArray(candidate.studentFeeAdjustments) ? candidate.studentFeeAdjustments : [],
+    feePayments: Array.isArray(candidate.feePayments) ? candidate.feePayments : [],
   };
 }
 
@@ -742,6 +755,10 @@ export function mergeSchoolStates(localState: SchoolState, cloudState: SchoolSta
     cloud.assessmentPermissions ?? [],
     (record) => `${record.teacherId}:${record.classNumber}:${record.subject}:${record.term}`,
   );
+  const feeHeads = mergeLatestRecords(local.feeHeads ?? [], cloud.feeHeads ?? [], (record) => record.id);
+  const classFeeStructures = mergeLatestRecords(local.classFeeStructures ?? [], cloud.classFeeStructures ?? [], (record) => record.id);
+  const studentFeeAdjustments = mergeLatestRecords(local.studentFeeAdjustments ?? [], cloud.studentFeeAdjustments ?? [], (record) => record.id);
+  const feePayments = mergeLatestRecords(local.feePayments ?? [], cloud.feePayments ?? [], (record) => record.id);
   const activityEntries = mergeLatestRecords(
     local.activityEntries ?? [],
     cloud.activityEntries ?? [],
@@ -792,6 +809,10 @@ export function mergeSchoolStates(localState: SchoolState, cloudState: SchoolSta
     routineImportVersion: cloud.routineImportVersion ?? local.routineImportVersion,
     examSubjectImportVersion: cloud.examSubjectImportVersion ?? local.examSubjectImportVersion,
     syncTombstones: tombstones.length ? tombstones : undefined,
+    feeHeads,
+    classFeeStructures,
+    studentFeeAdjustments,
+    feePayments,
   };
 }
 
@@ -824,5 +845,9 @@ export function getSchoolStateFingerprint(state: SchoolState) {
     routineImportVersion: parsed.routineImportVersion,
     examSubjectImportVersion: parsed.examSubjectImportVersion,
     syncTombstones: sortBy(parsed.syncTombstones ?? []),
+    feeHeads: sortBy(parsed.feeHeads ?? []),
+    classFeeStructures: sortBy(parsed.classFeeStructures ?? []),
+    studentFeeAdjustments: sortBy(parsed.studentFeeAdjustments ?? []),
+    feePayments: sortBy(parsed.feePayments ?? []),
   });
 }
