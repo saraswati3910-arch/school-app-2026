@@ -35,9 +35,10 @@ function fingerprint(value: string): string {
 function unwrapLegacyState(raw: unknown): Record<string, unknown> {
   let current: unknown = raw;
   for (let depth = 0; depth < 5 && isObject(current); depth += 1) {
-    const hasSchoolArrays = ARRAY_FIELDS.some((key) => Array.isArray(current[key]));
-    if (hasSchoolArrays) return current;
-    const next = current.state ?? current.schoolState ?? current.schoolData ?? current.data ?? current.backup;
+    const object = current;
+    const hasSchoolArrays = ARRAY_FIELDS.some((key) => Array.isArray(object[key]));
+    if (hasSchoolArrays) return object;
+    const next = object.state ?? object.schoolState ?? object.schoolData ?? object.data ?? object.backup;
     if (!isObject(next)) break;
     current = next;
   }
@@ -391,14 +392,14 @@ export function planLegacyImport(currentState: SchoolState, legacyState: SchoolS
       ...(activities.records ?? []),
       {
         id: "legacy-import-" + sourceFingerprint,
-        category: "backup",
+        category: "backup" as const,
         message: "Legacy school data imported from an old app backup. Existing records were preserved.",
         createdAt: now,
         updatedAt: now,
       },
     ].slice(-500),
     feeHeads: [...(current.feeHeads ?? []), ...feeHeadIds.records],
-    classFeeStructures: classFees.records,
+    classFeeStructures: classFees,
     studentFeeAdjustments: adjustments.records,
     feePayments: payments.records,
     legacyImportSources: sourceList,
