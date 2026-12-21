@@ -847,7 +847,7 @@ export const appRouter = router({
           const newPayments = (incomingState.feePayments ?? []).filter((item) => !existingPayments.has(item.id));
           for (const payment of incomingState.feePayments ?? []) {
             const existing = existingPayments.get(payment.id);
-            if (existing && (existing.receiptNumber !== payment.receiptNumber || existing.studentId !== payment.studentId || existing.academicYear !== payment.academicYear || existing.paidAt !== payment.paidAt || existing.method !== payment.method || existing.amount !== payment.amount || existing.receivedBy !== payment.receivedBy || (existing.note ?? "") !== (payment.note ?? "") || (existing.reversedAt ?? "") !== (payment.reversedAt ?? "") || (existing.reversedBy ?? "") !== (payment.reversedBy ?? "") || (existing.reversalReason ?? "") !== (payment.reversalReason ?? "") || existing.createdAt !== payment.createdAt || existing.updatedAt !== payment.updatedAt)) {
+            if (existing && (existing.receiptNumber !== payment.receiptNumber || existing.studentId !== payment.studentId || existing.academicYear !== payment.academicYear || existing.paidAt !== payment.paidAt || existing.method !== payment.method || existing.amount !== payment.amount || existing.receivedBy !== payment.receivedBy || (existing.note ?? "") !== (payment.note ?? "") || (existing.reversedAt ?? "") !== (payment.reversedAt ?? "") || (existing.reversedBy ?? "") !== (payment.reversedBy ?? "") || (existing.reversalReason ?? "") !== (payment.reversalReason ?? "") || existing.updatedAt !== payment.updatedAt)) {
               throw new TRPCError({ code: "FORBIDDEN", message: "A posted receipt cannot be edited or deleted. Contact the administrator for a correction." });
             }
           }
