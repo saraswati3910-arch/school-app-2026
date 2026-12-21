@@ -1,11 +1,5 @@
 import type { SchoolClass } from "./school-data";
 
-/**
- * Accounting domain model. These records are stored in the school's shared
- * workspace state in a later integration step; they deliberately do not alter
- * the existing student, attendance, exam, or guardian records.
- */
-
 export type FeeHead = {
   id: string;
   name: string;
@@ -41,6 +35,7 @@ export type StudentFeeAdjustment = {
   reason: string;
   approvedBy: string;
   createdAt: string;
+  updatedAt: string;
 };
 
 export type FeePaymentMethod = "cash" | "bank" | "online" | "cheque";
@@ -59,6 +54,7 @@ export type FeePayment = {
   reversedAt?: string;
   reversedBy?: string;
   reversalReason?: string;
+  updatedAt: string;
 };
 
 export type FeeAccountSummary = {
@@ -106,12 +102,7 @@ export function summarizeFeeAccount(
 
   const totalDue = Math.max(0, baseCharges + additionalCharges - discounts);
   const paid = payments
-    .filter(
-      (item) =>
-        item.studentId === studentId &&
-        item.academicYear === academicYear &&
-        !item.reversedAt,
-    )
+    .filter((item) => item.studentId === studentId && item.academicYear === academicYear && !item.reversedAt)
     .reduce((sum, item) => {
       validateMoney(item.amount, "Payment");
       return sum + item.amount;
@@ -127,15 +118,10 @@ export function summarizeFeeAccount(
   };
 }
 
-export function validateFeePayment(
-  amount: number,
-  summary: FeeAccountSummary,
-): void {
+export function validateFeePayment(amount: number, summary: FeeAccountSummary): void {
   validateMoney(amount, "Payment");
   if (amount <= 0) throw new Error("Payment must be greater than zero.");
-  if (amount > summary.balance) {
-    throw new Error("Payment cannot be greater than the outstanding balance.");
-  }
+  if (amount > summary.balance) throw new Error("Payment cannot be greater than the outstanding balance.");
 }
 
 export function nextReceiptNumber(sequence: number, year: string): string {
