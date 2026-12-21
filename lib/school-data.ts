@@ -251,6 +251,7 @@ export type SchoolState = {
   studentImportVersion?: string;
   routineImportVersion?: string;
   examSubjectImportVersion?: string;
+  legacyImportSources?: string[];
   syncTombstones?: SyncTombstone[];
   feeHeads?: FeeHead[];
   classFeeStructures?: ClassFeeStructure[];
@@ -348,6 +349,9 @@ export function parseSchoolState(value: unknown): SchoolState {
       typeof candidate.routineImportVersion === "string" ? candidate.routineImportVersion : undefined,
     examSubjectImportVersion:
       typeof candidate.examSubjectImportVersion === "string" ? candidate.examSubjectImportVersion : undefined,
+    legacyImportSources: Array.isArray(candidate.legacyImportSources)
+      ? candidate.legacyImportSources.filter((value): value is string => typeof value === "string").slice(-1000)
+      : undefined,
     syncTombstones: Array.isArray(candidate.syncTombstones) ? candidate.syncTombstones : undefined,
     feeHeads: Array.isArray(candidate.feeHeads) ? candidate.feeHeads : [],
     classFeeStructures: Array.isArray(candidate.classFeeStructures) ? candidate.classFeeStructures : [],
@@ -808,6 +812,7 @@ export function mergeSchoolStates(localState: SchoolState, cloudState: SchoolSta
     studentImportVersion: cloud.studentImportVersion ?? local.studentImportVersion,
     routineImportVersion: cloud.routineImportVersion ?? local.routineImportVersion,
     examSubjectImportVersion: cloud.examSubjectImportVersion ?? local.examSubjectImportVersion,
+    legacyImportSources: [...new Set([...(local.legacyImportSources ?? []), ...(cloud.legacyImportSources ?? [])])].slice(-1000),
     syncTombstones: tombstones.length ? tombstones : undefined,
     feeHeads,
     classFeeStructures,
@@ -844,6 +849,7 @@ export function getSchoolStateFingerprint(state: SchoolState) {
     studentImportVersion: parsed.studentImportVersion,
     routineImportVersion: parsed.routineImportVersion,
     examSubjectImportVersion: parsed.examSubjectImportVersion,
+    legacyImportSources: parsed.legacyImportSources,
     syncTombstones: sortBy(parsed.syncTombstones ?? []),
     feeHeads: sortBy(parsed.feeHeads ?? []),
     classFeeStructures: sortBy(parsed.classFeeStructures ?? []),
