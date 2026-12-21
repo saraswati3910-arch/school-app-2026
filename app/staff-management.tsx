@@ -14,6 +14,7 @@ const ROLE_OPTIONS = [
   { label: "Class teacher", value: "class_teacher" as const },
   { label: "Attendance + Class teacher", value: "attendance_class_teacher" as const },
   { label: "Principal", value: "principal" as const },
+  { label: "Accountant", value: "accountant" as const },
 ];
 type StaffRole = (typeof ROLE_OPTIONS)[number]["value"];
 
