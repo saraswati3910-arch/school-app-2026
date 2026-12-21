@@ -278,6 +278,7 @@ const schoolState = z.object({
   studentImportVersion: z.string().max(64).optional(),
   routineImportVersion: z.string().max(64).optional(),
   examSubjectImportVersion: z.string().max(64).optional(),
+  legacyImportSources: z.array(z.string().max(64)).max(1000).optional(),
   syncTombstones: z.array(syncTombstone).max(10000).optional(),
   feeHeads: z.array(z.object({
     id: z.string().min(1).max(96), name: z.string().trim().min(1).max(120),
