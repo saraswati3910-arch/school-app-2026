@@ -2,6 +2,7 @@ import { COOKIE_NAME } from "../shared/const.js";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import * as db from "./db";
+import { summarizeFeeAccount, validateFeePayment } from "../lib/accounting";
 import { CLASS_NUMBERS, EMPTY_SCHOOL_STATE, getExamComponentMax, mergeSchoolStates, parseSchoolState, type SchoolClass } from "../lib/school-data";
 import { getRoutineEntry, getRoutineForTermDay } from "../lib/class-routine";
 import { getSessionCookieOptions } from "./_core/cookies";
@@ -818,8 +819,52 @@ export const appRouter = router({
         if (access.member.role === "admin") {
           mergedState = mergeSchoolStates(incomingState, existingState);
         } else if (access.member.role === "accountant") {
-          // Accountant updates only fee-related collections. Student, attendance,
-          // examination, staff, and workspace settings remain server-authoritative.
+          // Accountants may add fee records, but posted payments and adjustments
+          // are immutable. The school register and all personal student details
+          // remain server-authoritative.
+          const validStudentIds = new Set(existingState.students.filter((student) => student.isActive !== false).map((student) => student.id));
+          const validFeeHeadIds = new Set((incomingState.feeHeads ?? existingState.feeHeads ?? []).filter((head) => head.isActive).map((head) => head.id));
+          for (const structure of incomingState.classFeeStructures ?? []) {
+            if (structure.items.some((item) => !validFeeHeadIds.has(item.feeHeadId))) {
+              throw new TRPCError({ code: "BAD_REQUEST", message: "A class fee refers to an inactive or unknown fee head." });
+            }
+          }
+          const existingAdjustments = new Map((existingState.studentFeeAdjustments ?? []).map((item) => [item.id, item]));
+          const newAdjustments = (incomingState.studentFeeAdjustments ?? []).filter((item) => !existingAdjustments.has(item.id));
+          for (const adjustment of incomingState.studentFeeAdjustments ?? []) {
+            const existing = existingAdjustments.get(adjustment.id);
+            if (existing && (existing.studentId !== adjustment.studentId || existing.feeHeadId !== adjustment.feeHeadId || existing.academicYear !== adjustment.academicYear || existing.kind !== adjustment.kind || existing.amount !== adjustment.amount || existing.reason !== adjustment.reason)) {
+              throw new TRPCError({ code: "FORBIDDEN", message: "Posted student discounts and additional charges cannot be edited. Create a correcting adjustment instead." });
+            }
+          }
+          for (const adjustment of newAdjustments) {
+            if (!validStudentIds.has(adjustment.studentId) || !validFeeHeadIds.has(adjustment.feeHeadId)) {
+              throw new TRPCError({ code: "BAD_REQUEST", message: "Choose an active student and a valid fee head for the adjustment." });
+            }
+            adjustment.approvedBy = access.member.email;
+          }
+          const existingPayments = new Map((existingState.feePayments ?? []).map((item) => [item.id, item]));
+          const newPayments = (incomingState.feePayments ?? []).filter((item) => !existingPayments.has(item.id));
+          for (const payment of incomingState.feePayments ?? []) {
+            const existing = existingPayments.get(payment.id);
+            if (existing && (existing.receiptNumber !== payment.receiptNumber || existing.studentId !== payment.studentId || existing.academicYear !== payment.academicYear || existing.paidAt !== payment.paidAt || existing.method !== payment.method || existing.amount !== payment.amount || existing.receivedBy !== payment.receivedBy || (existing.note ?? "") !== (payment.note ?? ""))) {
+              throw new TRPCError({ code: "FORBIDDEN", message: "A posted receipt cannot be edited or deleted. Contact the administrator for a correction." });
+            }
+          }
+          const paymentsBeingAdded = [...(existingState.feePayments ?? [])];
+          for (const payment of newPayments.sort((left, right) => left.paidAt.localeCompare(right.paidAt))) {
+            if (!validStudentIds.has(payment.studentId)) {
+              throw new TRPCError({ code: "BAD_REQUEST", message: "Choose an active student before recording a payment." });
+            }
+            const student = existingState.students.find((item) => item.id === payment.studentId);
+            const structure = (incomingState.classFeeStructures ?? existingState.classFeeStructures ?? []).find((item) => item.classNumber === student?.classNumber && item.academicYear === payment.academicYear && item.isActive);
+            const accountAdjustments = incomingState.studentFeeAdjustments ?? existingState.studentFeeAdjustments ?? [];
+            const accountSummary = summarizeFeeAccount(structure?.items ?? [], accountAdjustments, paymentsBeingAdded, payment.studentId, payment.academicYear);
+            try { validateFeePayment(payment.amount, accountSummary); }
+            catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "The payment exceeds the outstanding balance." }); }
+            payment.receivedBy = access.member.email;
+            paymentsBeingAdded.push(payment);
+          }
           mergedState = {
             ...existingState,
             feeHeads: incomingState.feeHeads ?? existingState.feeHeads ?? [],
