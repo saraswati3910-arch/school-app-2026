@@ -68,8 +68,8 @@ describe("accounting fee calculations", () => {
 
   it("rejects a payment greater than the balance", () => {
     const summary = summarizeFeeAccount(classItems, adjustments, payments, "student-1", "2083");
-    expect(() => validateFeePayment(501, summary)).toThrow(/outstanding balance/);
-    expect(() => validateFeePayment(500, summary)).not.toThrow();
+    expect(() => validateFeePayment(12501, summary)).toThrow(/outstanding balance/);
+    expect(() => validateFeePayment(12500, summary)).not.toThrow();
   });
 
   it("creates readable sequential receipt numbers", () => {
