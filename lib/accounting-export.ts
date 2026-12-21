@@ -64,38 +64,49 @@ export async function exportFeeReceipt(input: ReceiptInput) {
     ["Balance remaining", money(input.summary.balance)],
   ];
   const drawCopy = (page: any, top: number, height: number, copyLabel: string) => {
-    const left = 38;
-    const width = page.getWidth() - 76;
-    const text = (value: string, x: number, y: number, size = 9, font = regular, color = navy) => {
+    const narrow = page.getWidth() < 300;
+    const left = narrow ? 14 : 38;
+    const width = page.getWidth() - left * 2;
+    const text = (value: string, x: number, y: number, size = narrow ? 7 : 9, font = regular, color = navy) => {
       page.drawText(safePdfText(value), { x, y, size, font, color, maxWidth: width });
     };
     const rule = (y: number) => page.drawLine({ start: { x: left, y }, end: { x: left + width, y }, thickness: 0.7, color: line });
     page.drawRectangle({ x: left, y: top - height, width, height, borderColor: line, borderWidth: 1, color: rgb(1, 1, 1) });
-    text(copyLabel.toUpperCase(), left + width - 92, top - 18, 8, bold, muted);
-    text(input.school.name || "Shree Saraswati Secondary School", left + 10, top - 31, 14, bold);
-    text(input.school.address || "Kanakai-2, Jamunabari, Jhapa", left + 10, top - 45, 8, regular, muted);
+    text(copyLabel.toUpperCase(), left + width - (narrow ? 84 : 92), top - 18, narrow ? 6 : 8, bold, muted);
+    text(input.school.name || "Shree Saraswati Secondary School", left + 10, top - 31, narrow ? 8 : 14, bold);
+    text(input.school.address || "Kanakai-2, Jamunabari, Jhapa", left + 10, top - 45, narrow ? 6 : 8, regular, muted);
     rule(top - 55);
-    text("FEE PAYMENT RECEIPT", left + 10, top - 70, 10, bold);
-    text(`Receipt No: ${input.payment.receiptNumber}`, left + 10, top - 86, 9, bold);
-    text(`Date: ${new Date(input.payment.paidAt).toLocaleDateString("en-GB")}`, left + width - 145, top - 86, 9, regular);
-    text(`Student: ${input.student.fullName}`, left + 10, top - 105, 9, bold);
-    text(`Class: ${input.student.classNumber < 0 ? (input.student.classNumber === -2 ? "Nursery" : "KG") : input.student.classNumber}`, left + width - 145, top - 105, 9);
-    text(`Guardian: ${input.student.guardianName || "—"}`, left + 10, top - 121, 9);
-    text(`Academic year: ${input.payment.academicYear}`, left + width - 145, top - 121, 9);
-    rule(top - 132);
-    let y = top - 151;
+    text("FEE PAYMENT RECEIPT", left + 10, top - 70, narrow ? 7 : 10, bold);
+    if (narrow) {
+      text(`Receipt No: ${input.payment.receiptNumber}`, left + 10, top - 86, 7, bold);
+      text(`Date: ${new Date(input.payment.paidAt).toLocaleDateString("en-GB")}`, left + 10, top - 99, 7);
+      text(`Student: ${input.student.fullName}`, left + 10, top - 114, 7, bold);
+      text(`Class: ${input.student.classNumber < 0 ? (input.student.classNumber === -2 ? "Nursery" : "KG") : input.student.classNumber}`, left + 10, top - 127, 7);
+      text(`Guardian: ${input.student.guardianName || "Not listed"}`, left + 10, top - 140, 7);
+      text(`Academic year: ${input.payment.academicYear}`, left + 10, top - 153, 7);
+      rule(top - 162);
+    } else {
+      text(`Receipt No: ${input.payment.receiptNumber}`, left + 10, top - 86, 9, bold);
+      text(`Date: ${new Date(input.payment.paidAt).toLocaleDateString("en-GB")}`, left + width - 145, top - 86, 9, regular);
+      text(`Student: ${input.student.fullName}`, left + 10, top - 105, 9, bold);
+      text(`Class: ${input.student.classNumber < 0 ? (input.student.classNumber === -2 ? "Nursery" : "KG") : input.student.classNumber}`, left + width - 145, top - 105, 9);
+      text(`Guardian: ${input.student.guardianName || "Not listed"}`, left + 10, top - 121, 9);
+      text(`Academic year: ${input.payment.academicYear}`, left + width - 145, top - 121, 9);
+      rule(top - 132);
+    }
+    let y = top - (narrow ? 181 : 151);
     for (const [label, value] of amountRows) {
-      text(label, left + 10, y, 9, label === "Current payment" ? bold : regular);
-      page.drawText(safePdfText(value), { x: left + width - 125, y, size: 9, font: label === "Current payment" ? bold : regular, color: navy });
-      y -= 15;
+      text(label, left + 10, y, narrow ? 7 : 9, label === "Current payment" ? bold : regular);
+      page.drawText(safePdfText(value), { x: left + width - (narrow ? 78 : 125), y, size: narrow ? 7 : 9, font: label === "Current payment" ? bold : regular, color: navy });
+      y -= narrow ? 13 : 15;
     }
     rule(y + 5);
-    text(`Payment mode: ${input.payment.method.toUpperCase()}`, left + 10, y - 10, 9, bold);
-    if (input.payment.note) text(`Note: ${input.payment.note}`, left + 10, y - 25, 8, regular, muted);
-    const signY = top - height + 28;
-    page.drawLine({ start: { x: left + width - 175, y: signY + 18 }, end: { x: left + width - 12, y: signY + 18 }, thickness: 0.8, color: navy });
-    text("Received by / Authorized signature", left + width - 175, signY + 5, 7, regular, muted);
-    text("Thank you", left + 10, signY + 5, 8, bold, muted);
+    text(`Payment mode: ${input.payment.method.toUpperCase()}`, left + 10, y - 10, narrow ? 7 : 9, bold);
+    if (input.payment.note) text(`Note: ${input.payment.note}`, left + 10, y - (narrow ? 20 : 25), narrow ? 6 : 8, regular, muted);
+    const signY = top - height + (narrow ? 22 : 28);
+    page.drawLine({ start: { x: left + width - (narrow ? 125 : 175), y: signY + 18 }, end: { x: left + width - 8, y: signY + 18 }, thickness: 0.8, color: navy });
+    text("Received by / Authorized signature", left + width - (narrow ? 125 : 175), signY + 5, narrow ? 5 : 7, regular, muted);
+    text("Thank you", left + 10, signY + 5, narrow ? 6 : 8, bold, muted);
   };
 
   if (input.format === "a4-two-copy") {
