@@ -57,7 +57,10 @@ export async function exportFeeReceipt(input: ReceiptInput) {
   const muted = rgb(0.30, 0.38, 0.47);
   const line = rgb(0.78, 0.82, 0.87);
   const amountRows = [
-    ["Total fees for year", money(input.summary.totalDue)],
+    ["Class fee charges", money(input.summary.baseCharges)],
+    ["Additional charges", money(input.summary.additionalCharges)],
+    ["Discounts", `- ${money(input.summary.discounts)}`],
+    ["Total fees due", money(input.summary.totalDue)],
     ["Paid before this receipt", money(Math.max(0, input.summary.paid - input.payment.amount))],
     ["Current payment", money(input.payment.amount)],
     ["Total paid", money(input.summary.paid)],
