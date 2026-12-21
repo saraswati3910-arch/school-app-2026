@@ -133,6 +133,31 @@ function mergeByKey<T>(existing: T[], incoming: T[], key: (item: T) => string): 
   return { records, added, matched };
 }
 
+function remapConflictingRecordIds<T extends { id: string }>(
+  incoming: T[],
+  existing: T[],
+  kind: string,
+  source: string,
+  isSame: (left: T, right: T) => boolean,
+): T[] {
+  const used = new Set(existing.map((item) => item.id));
+  return incoming.map((item, index) => {
+    const conflict = existing.find((candidate) => candidate.id === item.id);
+    if (!conflict || isSame(conflict, item)) {
+      used.add(item.id);
+      return item;
+    }
+    let id = legacyId(kind, source, item.id, index);
+    let suffix = 2;
+    while (used.has(id)) {
+      id = (legacyId(kind, source, item.id, index).slice(0, 90) + "-" + suffix).slice(0, 96);
+      suffix += 1;
+    }
+    used.add(id);
+    return { ...item, id };
+  });
+}
+
 function mergeMarks(
   current: Record<string, number> | undefined,
   legacy: Record<string, number> | undefined,
@@ -214,14 +239,19 @@ export function planLegacyImport(currentState: SchoolState, legacyState: SchoolS
   }
   recordCount("attendanceRecords", attendanceAdded, attendanceMatched);
 
-  const proxyIncoming = legacy.proxyAssignments.map((item) => ({
+  const proxyIncoming = remapConflictingRecordIds(legacy.proxyAssignments.map((item) => ({
     ...item, absentTeacherId: remapTeacher(item.absentTeacherId), coverTeacherId: remapTeacher(item.coverTeacherId),
-  }));
+  })), current.proxyAssignments, "proxy", sourceFingerprint, (left, right) =>
+    [left.date, left.classNumber, left.period, left.absentTeacherId, left.coverTeacherId].join("|") ===
+    [right.date, right.classNumber, right.period, right.absentTeacherId, right.coverTeacherId].join("|"));
   const proxy = mergeByKey(current.proxyAssignments, proxyIncoming, (item) =>
     [item.date, item.classNumber, item.period, item.absentTeacherId, item.coverTeacherId].join("|"));
   recordCount("proxyAssignments", proxy.added, proxy.matched);
 
-  const routineIncoming = legacy.routineEntries.map((item) => ({ ...item, teacherIds: item.teacherIds.map(remapTeacher) }));
+  const routineIncoming = remapConflictingRecordIds(legacy.routineEntries.map((item) => ({ ...item, teacherIds: item.teacherIds.map(remapTeacher) })),
+    current.routineEntries, "routine", sourceFingerprint, (left, right) =>
+      [left.classNumber, left.term, left.day, left.period, normalize(left.subject), [...left.teacherIds].sort().join(",")].join("|") ===
+      [right.classNumber, right.term, right.day, right.period, normalize(right.subject), [...right.teacherIds].sort().join(",")].join("|"));
   const routines = mergeByKey(current.routineEntries, routineIncoming, (item) =>
     [item.classNumber, item.term, item.day, item.period, normalize(item.subject), [...item.teacherIds].sort().join(",")].join("|"));
   recordCount("routineEntries", routines.added, routines.matched);
@@ -283,40 +313,58 @@ export function planLegacyImport(currentState: SchoolState, legacyState: SchoolS
   })), (item) => [item.teacherId, item.classNumber, normalize(item.subject), item.term].join("|"));
   recordCount("assessmentPermissions", assessmentPermissions.added, assessmentPermissions.matched);
 
-  const promotions = mergeByKey(current.promotionHistory ?? [], (legacy.promotionHistory ?? []).map((item) => ({
+  const promotionIncoming = remapConflictingRecordIds((legacy.promotionHistory ?? []).map((item) => ({
     ...item,
     promotedStudentIds: item.promotedStudentIds.map(remapStudent),
     retainedStudentIds: item.retainedStudentIds.map(remapStudent),
     graduatingStudentIds: item.graduatingStudentIds.map(remapStudent),
-  })), (item) => item.id);
+  })), current.promotionHistory ?? [], "promotion", sourceFingerprint, (left, right) =>
+    JSON.stringify(left) === JSON.stringify(right));
+  const promotions = mergeByKey(current.promotionHistory ?? [], promotionIncoming, (item) => item.id);
   recordCount("promotionHistory", promotions.added, promotions.matched);
 
-  const activities = mergeByKey(current.activityEntries ?? [], legacy.activityEntries ?? [], (item) => item.id);
+  const activityIncoming = remapConflictingRecordIds(legacy.activityEntries ?? [], current.activityEntries ?? [], "activity", sourceFingerprint,
+    (left, right) => JSON.stringify(left) === JSON.stringify(right));
+  const activities = mergeByKey(current.activityEntries ?? [], activityIncoming, (item) => item.id);
   recordCount("activityEntries", activities.added, activities.matched);
 
-  const classFees = mergeByKey(
-    current.classFeeStructures ?? [],
-    (legacy.classFeeStructures ?? []).map((item) => ({
-      ...item, items: item.items.map((fee) => ({ ...fee, feeHeadId: remapFeeHead(fee.feeHeadId) })),
-    })),
-    (item) => [item.classNumber, item.academicYear].join("|"),
-  );
-  recordCount("classFeeStructures", classFees.added, classFees.matched);
+  const classFees = [...(current.classFeeStructures ?? [])];
+  let classFeesAdded = 0;
+  let classFeesMatched = 0;
+  const classFeeIncoming = remapConflictingRecordIds((legacy.classFeeStructures ?? []).map((item) => ({
+    ...item, items: item.items.map((fee) => ({ ...fee, feeHeadId: remapFeeHead(fee.feeHeadId) })),
+  })), current.classFeeStructures ?? [], "class-fee", sourceFingerprint, (left, right) =>
+    left.classNumber === right.classNumber && left.academicYear === right.academicYear);
+  for (const imported of classFeeIncoming) {
+    const index = classFees.findIndex((item) => item.classNumber === imported.classNumber && item.academicYear === imported.academicYear);
+    if (index < 0) {
+      classFees.push(imported);
+      classFeesAdded += 1;
+    } else {
+      const existing = classFees[index];
+      const mergedItems = new Map(imported.items.map((item) => [item.feeHeadId, item]));
+      existing.items.forEach((item) => mergedItems.set(item.feeHeadId, item));
+      classFees[index] = { ...existing, items: [...mergedItems.values()] };
+      classFeesMatched += 1;
+    }
+  }
+  recordCount("classFeeStructures", classFeesAdded, classFeesMatched);
 
-  const adjustments = mergeByKey(
-    current.studentFeeAdjustments ?? [],
-    (legacy.studentFeeAdjustments ?? []).map((item) => ({
-      ...item, studentId: remapStudent(item.studentId), feeHeadId: remapFeeHead(item.feeHeadId),
-    })),
-    (item) => item.id,
-  );
+  const adjustmentIncoming = remapConflictingRecordIds((legacy.studentFeeAdjustments ?? []).map((item) => ({
+    ...item, studentId: remapStudent(item.studentId), feeHeadId: remapFeeHead(item.feeHeadId),
+  })), current.studentFeeAdjustments ?? [], "adjustment", sourceFingerprint, (left, right) =>
+    [left.studentId, left.feeHeadId, left.academicYear, left.kind, left.amount, normalize(left.reason)].join("|") ===
+    [right.studentId, right.feeHeadId, right.academicYear, right.kind, right.amount, normalize(right.reason)].join("|"));
+  const adjustments = mergeByKey(current.studentFeeAdjustments ?? [], adjustmentIncoming, (item) =>
+    [item.studentId, item.feeHeadId, item.academicYear, item.kind, item.amount, normalize(item.reason)].join("|"));
   recordCount("studentFeeAdjustments", adjustments.added, adjustments.matched);
 
-  const payments = mergeByKey(
-    current.feePayments ?? [],
-    (legacy.feePayments ?? []).map((item) => ({ ...item, studentId: remapStudent(item.studentId) })),
-    (item) => [item.receiptNumber, item.studentId, item.academicYear, item.amount].join("|"),
-  );
+  const paymentIncoming = remapConflictingRecordIds((legacy.feePayments ?? []).map((item) => ({ ...item, studentId: remapStudent(item.studentId) })),
+    current.feePayments ?? [], "payment", sourceFingerprint, (left, right) =>
+      [left.receiptNumber, left.studentId, left.academicYear, left.amount].join("|") ===
+      [right.receiptNumber, right.studentId, right.academicYear, right.amount].join("|"));
+  const payments = mergeByKey(current.feePayments ?? [], paymentIncoming, (item) =>
+    [item.receiptNumber, item.studentId, item.academicYear, item.amount].join("|"));
   recordCount("feePayments", payments.added, payments.matched);
 
   const sourceList = [...new Set([...previousSources, sourceFingerprint])].slice(-1000);
