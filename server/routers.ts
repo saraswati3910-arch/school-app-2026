@@ -278,6 +278,31 @@ const schoolState = z.object({
   routineImportVersion: z.string().max(64).optional(),
   examSubjectImportVersion: z.string().max(64).optional(),
   syncTombstones: z.array(syncTombstone).max(10000).optional(),
+  feeHeads: z.array(z.object({
+    id: z.string().min(1).max(96), name: z.string().trim().min(1).max(120),
+    description: z.string().max(500).optional(), isActive: z.boolean(),
+    createdAt: timestampText, updatedAt: timestampText,
+  })).max(100).default([]),
+  classFeeStructures: z.array(z.object({
+    id: z.string().min(1).max(96), classNumber: schoolClass, academicYear: z.string().trim().min(1).max(64),
+    items: z.array(z.object({ feeHeadId: z.string().min(1).max(96), amount: z.number().int().min(0).max(10000000), frequency: z.enum(["one_time", "monthly", "termly", "yearly"]) })).max(100),
+    isActive: z.boolean(), createdAt: timestampText, updatedAt: timestampText,
+  })).max(200).default([]),
+  studentFeeAdjustments: z.array(z.object({
+    id: z.string().min(1).max(96), studentId: z.string().min(1).max(96), feeHeadId: z.string().min(1).max(96),
+    academicYear: z.string().trim().min(1).max(64), kind: z.enum(["discount", "additional_charge"]),
+    amount: z.number().int().min(0).max(10000000), reason: z.string().trim().min(1).max(500),
+    approvedBy: z.string().trim().min(1).max(320), createdAt: timestampText, updatedAt: timestampText,
+  })).max(20000).default([]),
+  feePayments: z.array(z.object({
+    id: z.string().min(1).max(96), receiptNumber: z.string().trim().min(1).max(64),
+    studentId: z.string().min(1).max(96), academicYear: z.string().trim().min(1).max(64),
+    paidAt: timestampText, method: z.enum(["cash", "bank", "online", "cheque"]),
+    amount: z.number().int().positive().max(10000000), receivedBy: z.string().trim().min(1).max(320),
+    note: z.string().max(500).optional(), reversedAt: timestampText.optional(),
+    reversedBy: z.string().max(320).optional(), reversalReason: z.string().max(500).optional(),
+    updatedAt: timestampText,
+  })).max(100000).default([]),
 });
 const schoolMarksSave = z.object({
   classNumber: schoolClass,
@@ -307,6 +332,21 @@ const studentDetailsPatch = z.object({
 type WorkspaceAccess = NonNullable<Awaited<ReturnType<typeof db.getOrBootstrapSchoolWorkspaceAccess>>>;
 
 function projectWorkspaceStateForMember(state: ReturnType<typeof parseSchoolState>, access: WorkspaceAccess) {
+  if (access.member.role === "accountant") {
+    return {
+      ...EMPTY_SCHOOL_STATE,
+      schoolIdentity: state.schoolIdentity,
+      academicYear: state.academicYear,
+      students: state.students.map((student) => ({
+        ...student, dateOfBirth: "", parentNames: "", guardianName: "", guardianPhone: "",
+        address: undefined, notes: undefined,
+      })),
+      feeHeads: state.feeHeads ?? [],
+      classFeeStructures: state.classFeeStructures ?? [],
+      studentFeeAdjustments: state.studentFeeAdjustments ?? [],
+      feePayments: state.feePayments ?? [],
+    };
+  }
   if (access.member.role === "class_teacher" || access.member.role === "attendance_class_teacher") {
     const teacher = state.teachers.find((item) => item.id === access.member.teacherId);
     return projectClassTeacherState(state, access.member.teacherId ?? "", teacher?.homeClass);
@@ -777,8 +817,18 @@ export const appRouter = router({
 
         if (access.member.role === "admin") {
           mergedState = mergeSchoolStates(incomingState, existingState);
+        } else if (access.member.role === "accountant") {
+          // Accountant updates only fee-related collections. Student, attendance,
+          // examination, staff, and workspace settings remain server-authoritative.
+          mergedState = {
+            ...existingState,
+            feeHeads: incomingState.feeHeads ?? existingState.feeHeads ?? [],
+            classFeeStructures: incomingState.classFeeStructures ?? existingState.classFeeStructures ?? [],
+            studentFeeAdjustments: incomingState.studentFeeAdjustments ?? existingState.studentFeeAdjustments ?? [],
+            feePayments: incomingState.feePayments ?? existingState.feePayments ?? [],
+          };
         } else {
-          throw new TRPCError({ code: "FORBIDDEN", message: "Only administrators may synchronize the full school register. Attendance teachers must use the attendance register." });
+          throw new TRPCError({ code: "FORBIDDEN", message: "Only administrators may synchronize the full school register. Accountants may synchronize fee records only." });
         }
 
         const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, {
@@ -1892,7 +1942,7 @@ export const appRouter = router({
         return db.listSchoolLoginActivities(access.workspace.id, input?.limit ?? 100);
       }),
     assignTeacher: protectedProcedure
-      .input(z.object({ email: z.string().email().max(320), role: z.enum(["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher", "principal"]), teacherId: z.string().min(1).max(96).optional() }))
+      .input(z.object({ email: z.string().email().max(320), role: z.enum(["viewer", "attendance_teacher", "class_teacher", "attendance_class_teacher", "principal", "accountant"]), teacherId: z.string().min(1).max(96).optional() }))
       .mutation(async ({ ctx, input }) => {
         const access = await requireWorkspaceAccess(ctx);
         requireAdministrator(access);
