@@ -984,7 +984,7 @@ export const appRouter = router({
           workspaceId: access.workspace.id,
           createdByEmail: access.member.email,
           backupType: "pre-restore",
-          stateJson: current.stateJson,
+          stateJson: JSON.stringify(currentState),
           stateUpdatedAt: new Date(),
         });
         const stored = await db.replaceSchoolWorkspaceState(access.workspace.id, {
