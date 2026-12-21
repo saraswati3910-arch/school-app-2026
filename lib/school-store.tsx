@@ -684,9 +684,21 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
 
     const remoteState = parseSchoolState(remoteValue);
     const localState = stateRef.current;
+    const accountantLocalState = {
+      ...EMPTY_SCHOOL_STATE,
+      schoolIdentity: remoteState.schoolIdentity,
+      academicYear: remoteState.academicYear,
+      students: remoteState.students,
+      feeHeads: localState.feeHeads ?? [],
+      classFeeStructures: localState.classFeeStructures ?? [],
+      studentFeeAdjustments: localState.studentFeeAdjustments ?? [],
+      feePayments: localState.feePayments ?? [],
+    };
     const nextState = role === "admin"
       ? mergeSchoolStates(localState, remoteState)
-      : remoteState;
+      : role === "accountant"
+        ? mergeSchoolStates(accountantLocalState, remoteState)
+        : remoteState;
 
     if (getSchoolStateFingerprint(nextState) === getSchoolStateFingerprint(localState)) return;
 
