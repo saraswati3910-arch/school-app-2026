@@ -285,7 +285,7 @@ const schoolState = z.object({
   })).max(100).default([]),
   classFeeStructures: z.array(z.object({
     id: z.string().min(1).max(96), classNumber: schoolClass, academicYear: z.string().trim().min(1).max(64),
-    items: z.array(z.object({ feeHeadId: z.string().min(1).max(96), amount: z.number().int().min(0).max(10000000), frequency: z.enum(["one_time", "monthly", "termly", "yearly"]) })).max(100),
+    items: z.array(z.object({ feeHeadId: z.string().min(1).max(96), amount: z.number().int().min(0).max(10000000), frequency: z.enum(["one_time", "monthly", "termly", "yearly"]), periods: z.number().int().min(1).max(24).optional() })).max(100),
     isActive: z.boolean(), createdAt: timestampText, updatedAt: timestampText,
   })).max(200).default([]),
   studentFeeAdjustments: z.array(z.object({
