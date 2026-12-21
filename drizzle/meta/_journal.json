@@ -141,6 +141,13 @@
       "when": 1797510557252,
       "tag": "0019_principal_access",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "5",
+      "when": 1797811200000,
+      "tag": "0020_accountant_role",
+      "breakpoints": true
     }
   ]
 }
