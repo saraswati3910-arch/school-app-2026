@@ -50,6 +50,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="attendance"
         options={{
+          href: accountant ? null : undefined,
           title: "Attendance",
           tabBarIcon: ({ color }) => <IconSymbol size={27} name="checkmark.circle.fill" color={color} />,
         }}
@@ -57,6 +58,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="exams"
         options={{
+          href: accountant ? null : undefined,
           title: "Exams",
           tabBarIcon: ({ color }) => <IconSymbol size={27} name="graduationcap.fill" color={color} />,
         }}
@@ -72,6 +74,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="homework"
         options={{
+          href: accountant ? null : undefined,
           title: "Homework",
           tabBarIcon: ({ color }) => <IconSymbol size={27} name="book.closed.fill" color={color} />,
         }}
@@ -79,6 +82,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="teachers"
         options={{
+          href: accountant ? null : undefined,
           title: "Teachers",
           href: undefined,
           tabBarIcon: ({ color }) => <IconSymbol size={27} name="person.3.fill" color={color} />,
@@ -87,6 +91,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="proxy"
         options={{
+          href: accountant ? null : undefined,
           title: "Proxy",
           href: undefined,
           tabBarIcon: ({ color }) => <IconSymbol size={27} name="calendar.badge.clock" color={color} />,
