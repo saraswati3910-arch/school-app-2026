@@ -953,7 +953,8 @@ export const appRouter = router({
       }),
     importLegacy: protectedProcedure
       .input(z.object({
-        state: schoolState,
+        currentState: schoolState,
+        legacyState: schoolState,
         sourceFingerprint: z.string().regex(/^[a-f0-9]{8}$/),
       }))
       .mutation(async ({ ctx, input }) => {
@@ -963,8 +964,11 @@ export const appRouter = router({
         if (!current) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Sync the school register to Cloud before importing old-app data." });
         }
-        const currentState = parseSchoolState(parseJson(current.stateJson, {}));
-        const plan = planLegacyImport(currentState, parseSchoolState(input.state), input.sourceFingerprint);
+        const cloudState = parseSchoolState(parseJson(current.stateJson, {}));
+        // Reconcile this device's current register with Cloud before adding the legacy file.
+        // This preserves offline edits that have not reached the server yet.
+        const currentState = mergeSchoolStates(cloudState, parseSchoolState(input.currentState));
+        const plan = planLegacyImport(currentState, parseSchoolState(input.legacyState), input.sourceFingerprint);
         if (plan.totalAdded === 0 && (currentState.legacyImportSources ?? []).includes(input.sourceFingerprint)) {
           return {
             state: schoolState.parse(currentState),
@@ -981,7 +985,7 @@ export const appRouter = router({
           createdByEmail: access.member.email,
           backupType: "pre-restore",
           stateJson: current.stateJson,
-          stateUpdatedAt: current.stateUpdatedAt,
+          stateUpdatedAt: new Date(),
         });
         const stored = await db.replaceSchoolWorkspaceState(access.workspace.id, {
           stateJson: JSON.stringify(plan.state),
