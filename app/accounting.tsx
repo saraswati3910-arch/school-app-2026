@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "expo-router";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, EmptyState, Field, PillSelector, schoolStyles } from "@/components/school-ui";
@@ -29,7 +28,6 @@ const makeId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toSt
 const periodDefault = (frequency: Frequency) => frequency === "monthly" ? "12" : frequency === "termly" ? "3" : "1";
 
 export default function AccountingScreen() {
-  const router = useRouter();
   const { access, state, schoolIdentity, saveAccountingData } = useSchoolData();
   const yearDefault = state.academicYear || schoolIdentity.academicYear || "2083";
   const [academicYear, setAcademicYear] = useState(yearDefault);
@@ -201,7 +199,6 @@ export default function AccountingScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={schoolStyles.pageTitle}>School Accounting</Text>
         <Text style={schoolStyles.pageSubtitle}>Fee settings, student ledger, installment collection, receipts, and due reports.</Text>
-        {access.isAdministrator ? <AppButton compact icon="file-upload" label="Import old app data safely" onPress={() => router.push("/data-migration" as never)} variant="outline" /> : null}
         <View style={schoolStyles.card}>
           <Text style={styles.sectionTitle}>Academic year and class</Text>
           <Field label="Academic year" onChangeText={setAcademicYear} value={academicYear} placeholder="e.g. 2083" />
