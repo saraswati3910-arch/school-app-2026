@@ -114,7 +114,7 @@ type SchoolDataContextValue = {
   canEditAssessment: (classNumber: SchoolClass, term: ExamTerm, subject: string) => boolean;
   promoteStudents: (fromYear: string, toYear: string, retainedStudentIds?: string[]) => void;
   replaceState: (next: SchoolState) => void;
-  saveAccountingData: (input: Partial<Pick<SchoolState, "feeHeads" | "classFeeStructures" | "studentFeeAdjustments" | "feePayments">>) => Promise<void>;
+  saveAccountingData: (input: Partial<Pick<SchoolState, "feeHeads" | "classFeeStructures" | "studentFeeAdjustments" | "feePayments">>) => Promise<SchoolState>;
   assignTeacherAccess: (teacher: Teacher) => Promise<void>;
   removeTeacherAccess: (email: string) => Promise<void>;
   access: {
@@ -1358,7 +1358,13 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         stateRef.current = next;
         setState(next);
         await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-        if (isAuthenticated) await syncNow();
+        if (isAuthenticated) {
+          await syncNow();
+          if (lastSyncedFingerprint.current !== getSchoolStateFingerprint(stateRef.current)) {
+            throw new Error("Fee records are saved on this device, but Cloud sync is not confirmed yet. Sync successfully before printing the official receipt.");
+          }
+        }
+        return stateRef.current;
       },
       assignTeacherAccess: async (teacher) => {
         if (!isAdministrator || !teacher.loginEmail || !teacher.accessRole) return;
