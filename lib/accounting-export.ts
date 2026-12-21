@@ -1,4 +1,8 @@
 import * as FileSystem from "expo-file-system/legacy";
+import { Asset } from "expo-asset";
+import fontkit from "@pdf-lib/fontkit";
+import { NotoSansDevanagari_400Regular } from "@expo-google-fonts/noto-sans-devanagari/400Regular";
+import { NotoSansDevanagari_700Bold } from "@expo-google-fonts/noto-sans-devanagari/700Bold";
 import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import type { FeeAccountSummary, FeePayment } from "@/lib/accounting";
@@ -13,21 +17,15 @@ type ReceiptInput = {
   format: ReceiptFormat;
 };
 
-function safePdfText(value: string) {
-  // PDF-Lib standard Helvetica uses WinAnsi; replace unsupported glyphs so
-  // Nepali-script names cannot crash the receipt generation process.
-  return value.replace(/[^\x20-\x7E]/g, "?");
+async function loadFontBytes(assetModule: number): Promise<Uint8Array> {
+  const asset = Asset.fromModule(assetModule);
+  await asset.downloadAsync();
+  const response = await fetch(asset.localUri ?? asset.uri);
+  if (!response.ok) throw new Error("Could not load the Nepali receipt font.");
+  return new Uint8Array(await response.arrayBuffer());
 }
-
 function money(value: number) {
   return `Rs. ${Math.round(value).toLocaleString("en-IN")}`;
-}
-
-function base64ToBytes(base64: string) {
-  const binary = globalThis.atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  return bytes;
 }
 
 function deliverBrowserBlob(blob: Blob, fileName: string, pdfWindow?: Window | null) {
@@ -49,10 +47,12 @@ function deliverBrowserBlob(blob: Blob, fileName: string, pdfWindow?: Window | n
 
 export async function exportFeeReceipt(input: ReceiptInput) {
   const pdfWindow = Platform.OS === "web" ? window.open("", "_blank") : null;
-  const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
+  const { PDFDocument, rgb } = await import("pdf-lib");
   const pdf = await PDFDocument.create();
-  const regular = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  pdf.registerFontkit(fontkit);
+  const [regularBytes, boldBytes] = await Promise.all([loadFontBytes(NotoSansDevanagari_400Regular), loadFontBytes(NotoSansDevanagari_700Bold)]);
+  const regular = await pdf.embedFont(regularBytes, { subset: true });
+  const bold = await pdf.embedFont(boldBytes, { subset: true });
   const navy = rgb(0.06, 0.16, 0.27);
   const muted = rgb(0.30, 0.38, 0.47);
   const line = rgb(0.78, 0.82, 0.87);
@@ -71,7 +71,7 @@ export async function exportFeeReceipt(input: ReceiptInput) {
     const left = narrow ? 14 : 38;
     const width = page.getWidth() - left * 2;
     const text = (value: string, x: number, y: number, size = narrow ? 7 : 9, font = regular, color = navy) => {
-      page.drawText(safePdfText(value), { x, y, size, font, color, maxWidth: width });
+      page.drawText(value, { x, y, size, font, color, maxWidth: width });
     };
     const rule = (y: number) => page.drawLine({ start: { x: left, y }, end: { x: left + width, y }, thickness: 0.7, color: line });
     page.drawRectangle({ x: left, y: top - height, width, height, borderColor: line, borderWidth: 1, color: rgb(1, 1, 1) });
