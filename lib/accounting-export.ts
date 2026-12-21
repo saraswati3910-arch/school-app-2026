@@ -100,7 +100,7 @@ export async function exportFeeReceipt(input: ReceiptInput) {
     let y = top - (narrow ? 181 : 151);
     for (const [label, value] of amountRows) {
       text(label, left + 10, y, narrow ? 7 : 9, label === "Current payment" ? bold : regular);
-      page.drawText(safePdfText(value), { x: left + width - (narrow ? 78 : 125), y, size: narrow ? 7 : 9, font: label === "Current payment" ? bold : regular, color: navy });
+      page.drawText(value, { x: left + width - (narrow ? 78 : 125), y, size: narrow ? 7 : 9, font: label === "Current payment" ? bold : regular, color: navy });
       y -= narrow ? 13 : 15;
     }
     rule(y + 5);
