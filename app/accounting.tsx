@@ -106,6 +106,7 @@ export default function AccountingScreen() {
 
   const saveClassFees = async () => {
     if (!academicYear.trim()) { Alert.alert("Academic year required", "Enter the academic year first."); return; }
+    try {
     const items = activeFeeHeads.flatMap((head) => {
       const draft = feeDrafts[head.id];
       if (!draft || draft.amount.trim() === "") return [];
@@ -124,6 +125,9 @@ export default function AccountingScreen() {
     };
     const structures = (state.classFeeStructures ?? []).filter((item) => item.id !== nextStructure.id && !(item.classNumber === classNumber && item.academicYear === academicYear.trim()));
     await persist({ classFeeStructures: [...structures, nextStructure] });
+    } catch (error) {
+      Alert.alert("Check fee structure", error instanceof Error ? error.message : "Please check the amounts.");
+    }
   };
 
   const addAdjustment = async () => {
@@ -218,7 +222,7 @@ export default function AccountingScreen() {
               <Field label="Number of periods in this academic year" keyboardType="number-pad" onChangeText={(value) => setFeeDrafts((previous) => ({ ...previous, [head.id]: { ...draft, periods: value } }))} value={draft.periods} />
             </View>;
           })}
-          <AppButton disabled={saving || activeFeeHeads.length === 0} icon="save" label={saving ? "Saving..." : "Save class fee structure"} onPress={() => { try { void saveClassFees(); } catch (error) { Alert.alert("Check fee structure", error instanceof Error ? error.message : "Please check the amounts."); } }} />
+          <AppButton disabled={saving || activeFeeHeads.length === 0} icon="save" label={saving ? "Saving..." : "Save class fee structure"} onPress={() => void saveClassFees()} />
         </View>
 
         <View style={schoolStyles.card}>
