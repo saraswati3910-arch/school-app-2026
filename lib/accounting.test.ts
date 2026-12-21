@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import {
+  nextReceiptNumber,
+  summarizeFeeAccount,
+  validateFeePayment,
+  type ClassFeeItem,
+  type FeePayment,
+  type StudentFeeAdjustment,
+} from "./accounting";
+
+const classItems: ClassFeeItem[] = [
+  { feeHeadId: "monthly", amount: 1000, frequency: "monthly" },
+  { feeHeadId: "exam", amount: 500, frequency: "termly" },
+];
+const adjustments: StudentFeeAdjustment[] = [
+  {
+    id: "discount-1",
+    studentId: "student-1",
+    feeHeadId: "monthly",
+    academicYear: "2083",
+    kind: "discount",
+    amount: 300,
+    reason: "Scholarship",
+    approvedBy: "admin@example.com",
+    createdAt: "2026-12-21T00:00:00.000Z",
+  },
+];
+const payments: FeePayment[] = [
+  {
+    id: "payment-1",
+    receiptNumber: "FEE-2083-000001",
+    studentId: "student-1",
+    academicYear: "2083",
+    paidAt: "2026-12-21T00:00:00.000Z",
+    method: "cash",
+    amount: 700,
+    receivedBy: "accountant@example.com",
+  },
+  {
+    id: "payment-2",
+    receiptNumber: "FEE-2083-000002",
+    studentId: "student-1",
+    academicYear: "2083",
+    paidAt: "2026-12-21T00:00:00.000Z",
+    method: "cash",
+    amount: 200,
+    receivedBy: "accountant@example.com",
+    reversedAt: "2026-12-21T01:00:00.000Z",
+    reversedBy: "admin@example.com",
+    reversalReason: "Duplicate entry",
+  },
+];
+
+describe("accounting fee calculations", () => {
+  it("applies class charges, student discount, and non-reversed payments", () => {
+    expect(summarizeFeeAccount(classItems, adjustments, payments, "student-1", "2083")).toEqual({
+      baseCharges: 1500,
+      additionalCharges: 0,
+      discounts: 300,
+      totalDue: 1200,
+      paid: 700,
+      balance: 500,
+    });
+  });
+
+  it("rejects a payment greater than the balance", () => {
+    const summary = summarizeFeeAccount(classItems, adjustments, payments, "student-1", "2083");
+    expect(() => validateFeePayment(501, summary)).toThrow(/outstanding balance/);
+    expect(() => validateFeePayment(500, summary)).not.toThrow();
+  });
+
+  it("creates readable sequential receipt numbers", () => {
+    expect(nextReceiptNumber(12, "2083")).toBe("FEE-2083-000012");
+  });
+});
