@@ -642,6 +642,18 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
     if (isAuthenticated && !schoolAccessQuery.data) {
       return { ...EMPTY_SCHOOL_STATE, schoolIdentity: state.schoolIdentity };
     }
+    if (accessRole === "accountant") {
+      return {
+        ...EMPTY_SCHOOL_STATE,
+        schoolIdentity: state.schoolIdentity,
+        academicYear: state.academicYear,
+        students: state.students.map((student) => ({ ...student, dateOfBirth: "", parentNames: "", guardianName: student.guardianName ?? "", guardianPhone: "", address: undefined, notes: undefined })),
+        feeHeads: state.feeHeads ?? [],
+        classFeeStructures: state.classFeeStructures ?? [],
+        studentFeeAdjustments: state.studentFeeAdjustments ?? [],
+        feePayments: state.feePayments ?? [],
+      };
+    }
     if (accessRole === "class_teacher" || accessRole === "attendance_class_teacher") {
       return classTeacherDisplayState(state, schoolAccessQuery.data?.teacherId);
     }
@@ -1354,7 +1366,19 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
           throw new Error("Only the administrator or assigned accountant can manage fee records.");
         }
         const previous = stateRef.current;
-        const next = parseSchoolState({ ...previous, ...input });
+        const accountingBase = accessRole === "accountant"
+          ? {
+              ...EMPTY_SCHOOL_STATE,
+              schoolIdentity: previous.schoolIdentity,
+              academicYear: previous.academicYear,
+              students: previous.students.map((student) => ({ ...student, dateOfBirth: "", parentNames: "", guardianName: student.guardianName ?? "", guardianPhone: "", address: undefined, notes: undefined })),
+              feeHeads: previous.feeHeads ?? [],
+              classFeeStructures: previous.classFeeStructures ?? [],
+              studentFeeAdjustments: previous.studentFeeAdjustments ?? [],
+              feePayments: previous.feePayments ?? [],
+            }
+          : previous;
+        const next = parseSchoolState({ ...accountingBase, ...input });
         stateRef.current = next;
         setState(next);
         await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
@@ -1407,6 +1431,8 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
               ? "This Gmail has not been assigned to the school workspace yet."
               : accessRole === "viewer"
                 ? "Viewer access: school records are read-only on this device."
+                : accessRole === "accountant"
+                  ? "Accountant access: fee records only. Student contact details, attendance, marks, staff, and school settings are restricted."
                 : accessRole === "attendance_class_teacher"
                   ? `Attendance + class teacher access: record first-period attendance and update student details in ${state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.homeClass ? `Class ${state.teachers.find((teacher) => teacher.id === schoolAccessQuery.data?.teacherId)?.homeClass}` : "your home class"}.`
                   : accessRole === "attendance_teacher"
