@@ -36,7 +36,7 @@ Target: Shree Saraswati Secondary School App
 4. Build and test the Android APK. The Windows desktop build remains a separate later packaging step.
 5. Test payment reversal with an actual administrator account and verify the audit trail and updated student balance.
 6. Obtain a JSON export from the previous school app and verify its real data shape before importing any production records. The first importer supports backups with the same school-state array structure (including common state/data wrappers); an older app with a different JSON, Excel, or CSV layout must be mapped and tested against a copy first.
-7. Test the legacy import with a copy of the old backup, verify student matching and historical attendance/exam/fee records, then retain the old app and its backup until the school signs off on the new register.
+6. Old-app data migration is intentionally postponed until its actual backup file is available. Keep the old app and original backup unchanged; map and test the exact file format before importing.
 
 ## Data integrity rules
 - Never silently delete a posted payment.
