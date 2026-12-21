@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   nextReceiptNumber,
+  reverseFeePayment,
   summarizeFeeAccount,
   validateFeePayment,
   type ClassFeeItem,
@@ -74,5 +75,14 @@ describe("accounting fee calculations", () => {
 
   it("creates readable sequential receipt numbers", () => {
     expect(nextReceiptNumber(12, "2083")).toBe("FEE-2083-000012");
+  });
+
+  it("requires a reason and does not allow a second payment reversal", () => {
+    const original = payments[0];
+    expect(() => reverseFeePayment(original, "  ", "admin@example.com")).toThrow(/reason is required/);
+    const reversed = reverseFeePayment(original, "Duplicate receipt", "admin@example.com", "2026-12-21T02:00:00.000Z");
+    expect(reversed.reversalReason).toBe("Duplicate receipt");
+    expect(reversed.amount).toBe(original.amount);
+    expect(() => reverseFeePayment(reversed, "Second attempt", "admin@example.com")).toThrow(/already been reversed/);
   });
 });
