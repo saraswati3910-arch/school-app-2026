@@ -700,7 +700,7 @@ export type SchoolNoticeWithAttachment = SchoolNotice & { attachment: SchoolNoti
 
 export type NoticeAudience = "all" | "teachers" | "guardians";
 
-export async function listSchoolNotices(workspaceId: number, recipientRole: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "principal" | "guardian"): Promise<SchoolNoticeWithAttachment[]> {
+export async function listSchoolNotices(workspaceId: number, recipientRole: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "principal" | "guardian" | "accountant"): Promise<SchoolNoticeWithAttachment[]> {
   const db = await getDb();
   if (!db) return [];
   const audienceFilter = recipientRole === "admin" ? undefined : recipientRole === "guardian"
@@ -880,7 +880,7 @@ export async function listSchoolNoticeDevicesForAudience(workspaceId: number, au
   return devices.filter((device) => {
     const role = memberRoles.get(normalizeEmail(device.email));
     if (audience === "guardians") return role === "guardian" || normalizeEmail(device.email) === "guardian@school.local";
-    return role === "admin" || role === "viewer" || role === "attendance_teacher" || role === "class_teacher" || role === "attendance_class_teacher" || role === "principal";
+    return role === "admin" || role === "viewer" || role === "attendance_teacher" || role === "class_teacher" || role === "attendance_class_teacher" || role === "principal" || role === "accountant";
   });
 }
 
