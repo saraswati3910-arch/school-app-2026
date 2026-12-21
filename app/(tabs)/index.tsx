@@ -56,6 +56,33 @@ export default function HomeScreen() {
   const attendanceTotals = getAttendanceTotals(state.attendanceRecords, state.students, today);
   const studentsNeedingFollowUp = getStudentsNeedingFollowUp(state.students, state.attendanceRecords);
   const guardianAttendance = trpc.schoolGuardian.overview.useQuery({ date: today }, { enabled: access.role === "guardian", retry: false, refetchInterval: 30000 });
+  if (access.role === "accountant") {
+    return (
+      <ScreenContainer edges={["top", "bottom", "left", "right"]}>
+        <View style={{ flex: 1, gap: 14, padding: 18 }}>
+          <View style={{ alignItems: "center", gap: 5, paddingVertical: 18 }}>
+            <Image accessibilityLabel={`${schoolIdentity.name} logo`} source={schoolIdentity.logoUrl ? { uri: schoolIdentity.logoUrl } : require("../../assets/images/school-logo.jpg")} style={styles.schoolLogo} />
+            <Text style={schoolStyles.pageTitle}>{schoolIdentity.name}</Text>
+            <Text style={schoolStyles.pageSubtitle}>{schoolIdentity.address}</Text>
+          </View>
+          <View style={[schoolStyles.card, { gap: 10, padding: 18 }]}>
+            <Text style={styles.sectionTitle}>Accounting workspace</Text>
+            <Text style={styles.sectionSubtitle}>Manage school fees, individual student accounts, installment payments, receipts, and outstanding dues.</Text>
+            <AppButton icon="account-balance-wallet" label="Open Accounting" onPress={() => router.push("/accounting" as never)} />
+          </View>
+          <View style={[schoolStyles.card, styles.syncCard]}>
+            <MaterialIcons color={cloudSync.status === "synced" ? "#15803D" : "#B45309"} name={cloudSync.status === "synced" ? "cloud-done" : "sync"} size={22} />
+            <View style={styles.syncCopy}>
+              <Text style={styles.syncTitle}>{cloudSync.status === "synced" ? "Cloud sync is active" : "Cloud sync status"}</Text>
+              <Text style={styles.syncDetail}>{cloudSync.detail}</Text>
+            </View>
+            <Pressable onPress={() => void cloudSync.syncNow()} style={styles.syncButton}><Text style={styles.syncButtonText}>Sync</Text></Pressable>
+          </View>
+          <AppButton icon="logout" label="Logout" onPress={() => void logout()} variant="outline" />
+        </View>
+      </ScreenContainer>
+    );
+  }
 
   return (
     <ScreenContainer containerClassName="bg-background">
@@ -210,8 +237,8 @@ export default function HomeScreen() {
   );
 }
 
-function RoleConfirmationCard({ access, onDismiss }: { access: { role: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian" | "principal" | "local" | "unassigned"; email?: string; teacherName?: string; homeClass?: number; sharedGuest: boolean; isAdministrator: boolean }; onDismiss: () => void }) {
-  const roleTitle = access.isAdministrator ? "Administrator" : access.role === "principal" ? "Principal" : access.role === "attendance_class_teacher" ? "Attendance + Class Teacher" : access.role === "attendance_teacher" ? "Attendance Teacher" : access.role === "class_teacher" ? "Class Teacher" : access.role === "guardian" ? "Guardian (read-only)" : "Viewer";
+function RoleConfirmationCard({ access, onDismiss }: { access: { role: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "guardian" | "principal" | "accountant" | "local" | "unassigned"; email?: string; teacherName?: string; homeClass?: number; sharedGuest: boolean; isAdministrator: boolean }; onDismiss: () => void }) {
+  const roleTitle = access.isAdministrator ? "Administrator" : access.role === "principal" ? "Principal" : access.role === "attendance_class_teacher" ? "Attendance + Class Teacher" : access.role === "attendance_teacher" ? "Attendance Teacher" : access.role === "class_teacher" ? "Class Teacher" : access.role === "guardian" ? "Guardian (read-only)" : access.role === "accountant" ? "Accountant" : "Viewer";
   const scope = access.teacherName
     ? `${access.teacherName}${access.homeClass ? ` · ${getClassLabel(access.homeClass)}` : ""}`
     : access.sharedGuest
@@ -219,7 +246,9 @@ function RoleConfirmationCard({ access, onDismiss }: { access: { role: "admin" |
       : "School account";
   const permissions = access.isAdministrator
     ? ["Full school administration", "Student, attendance, exams, routine, proxy, and staff controls"]
-    : access.role === "attendance_class_teacher"
+    : access.role === "accountant"
+      ? ["Manage class fee structures and student balances", "Collect installments and print payment receipts"]
+      : access.role === "attendance_class_teacher"
       ? ["View school records and routines", "Record assigned first-period attendance", `Update student details in ${access.homeClass ? getClassLabel(access.homeClass) : "your home class"}`]
     : access.role === "attendance_teacher"
       ? ["View school records and routines", "Record attendance for assigned first-period classes"]
