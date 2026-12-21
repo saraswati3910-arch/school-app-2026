@@ -84,7 +84,6 @@ export default function TabLayout() {
         options={{
           href: accountant ? null : undefined,
           title: "Teachers",
-          href: undefined,
           tabBarIcon: ({ color }) => <IconSymbol size={27} name="person.3.fill" color={color} />,
         }}
       />
@@ -93,7 +92,6 @@ export default function TabLayout() {
         options={{
           href: accountant ? null : undefined,
           title: "Proxy",
-          href: undefined,
           tabBarIcon: ({ color }) => <IconSymbol size={27} name="calendar.badge.clock" color={color} />,
         }}
       />
