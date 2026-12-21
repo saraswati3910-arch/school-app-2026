@@ -9,8 +9,8 @@ import {
 } from "./accounting";
 
 const classItems: ClassFeeItem[] = [
-  { feeHeadId: "monthly", amount: 1000, frequency: "monthly" },
-  { feeHeadId: "exam", amount: 500, frequency: "termly" },
+  { feeHeadId: "monthly", amount: 1000, frequency: "monthly", periods: 12 },
+  { feeHeadId: "exam", amount: 500, frequency: "termly", periods: 3 },
 ];
 const adjustments: StudentFeeAdjustment[] = [
   {
@@ -50,18 +50,19 @@ const payments: FeePayment[] = [
     reversedAt: "2026-12-21T01:00:00.000Z",
     reversedBy: "admin@example.com",
     reversalReason: "Duplicate entry",
+    updatedAt: "2026-12-21T01:00:00.000Z",
   },
 ];
 
 describe("accounting fee calculations", () => {
   it("applies class charges, student discount, and non-reversed payments", () => {
     expect(summarizeFeeAccount(classItems, adjustments, payments, "student-1", "2083")).toEqual({
-      baseCharges: 1500,
+      baseCharges: 13500,
       additionalCharges: 0,
       discounts: 300,
-      totalDue: 1200,
+      totalDue: 13200,
       paid: 700,
-      balance: 500,
+      balance: 12500,
     });
   });
 
