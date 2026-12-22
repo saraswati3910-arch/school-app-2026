@@ -1,7 +1,7 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { FlatList, Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
 import { AppUpdateQuickAction } from "@/components/app-update-banner";
@@ -27,6 +27,8 @@ import { trpc } from "@/lib/trpc";
  */
 export default function HomeScreen() {
   const router = useRouter();
+  const { width: windowWidth } = useWindowDimensions();
+  const isDesktop = Platform.OS === "web" && windowWidth >= 1100;
   const { access, state, schoolIdentity, isLoading, cloudSync, notices } = useSchoolData();
   const { logout } = useAuth({ autoFetch: false });
   const [showRoleConfirmation, setShowRoleConfirmation] = useState(false);
@@ -87,10 +89,13 @@ export default function HomeScreen() {
   return (
     <ScreenContainer containerClassName="bg-background">
       <FlatList
+        key={isDesktop ? "desktop-attendance-grid" : "mobile-attendance-list"}
+        numColumns={isDesktop ? 2 : 1}
+        columnWrapperStyle={isDesktop ? styles.classGridRow : undefined}
         contentContainerStyle={styles.content}
         data={access.role === "guardian" ? [] : classAttendance}
         keyExtractor={(item) => String(item.classNumber)}
-        renderItem={({ item }) => <ClassAttendanceRow onPress={() => router.push(`/attendance?classNumber=${item.classNumber}` as never)} summary={item} />}
+        renderItem={({ item }) => <ClassAttendanceRow desktop={isDesktop} onPress={() => router.push(`/attendance?classNumber=${item.classNumber}` as never)} summary={item} />}
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           <>
@@ -268,10 +273,10 @@ function RoleConfirmationCard({ access, onDismiss }: { access: { role: "admin" |
   </View>;
 }
 
-function ClassAttendanceRow({ summary, onPress }: { summary: ClassAttendanceSummary; onPress: () => void }) {
+function ClassAttendanceRow({ summary, onPress, desktop = false }: { summary: ClassAttendanceSummary; onPress: () => void; desktop?: boolean }) {
   const statusText = summary.recorded ? `${summary.present} present · ${summary.absent} absent${summary.late ? ` · ${summary.late} late` : ""}` : "Not recorded yet";
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Open attendance for ${getClassLabel(summary.classNumber)}`} onPress={onPress} style={({ pressed }) => [styles.classRow, pressed && styles.actionPressed]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Open attendance for ${getClassLabel(summary.classNumber)}`} onPress={onPress} style={({ pressed }) => [styles.classRow, desktop && styles.classRowDesktop, pressed && styles.actionPressed]}>
       <View style={[styles.classIndicator, summary.recorded ? styles.classIndicatorRecorded : styles.classIndicatorPending]}>
         <Text style={[styles.classIndicatorText, summary.recorded ? styles.classIndicatorTextRecorded : styles.classIndicatorTextPending]}>{summary.classNumber < 1 ? getClassLabel(summary.classNumber) : `C${summary.classNumber}`}</Text>
       </View>
@@ -366,6 +371,8 @@ const styles = StyleSheet.create({
   sectionSubtitle: { color: "#62738C", fontSize: 12, lineHeight: 17, marginTop: 1 },
   datePill: { backgroundColor: "#E7EFFD", borderRadius: 9, paddingHorizontal: 9, paddingVertical: 5 },
   datePillText: { color: "#1D4ED8", fontSize: 11, lineHeight: 14, fontWeight: "800" },
+  classGridRow: { gap: 10 },
+  classRowDesktop: { flex: 1, marginBottom: 0 },
   classRow: { minHeight: 70, backgroundColor: "#FFFFFF", borderColor: "#E4EAF3", borderWidth: 1, borderRadius: 15, flexDirection: "row", alignItems: "center", gap: 11, marginBottom: 2, paddingHorizontal: 13, paddingVertical: 10 },
   classIndicator: { width: 38, height: 38, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   classIndicatorRecorded: { backgroundColor: "#EAF7EE" },
