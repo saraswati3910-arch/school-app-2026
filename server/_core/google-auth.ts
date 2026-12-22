@@ -230,7 +230,7 @@ export function registerGoogleAuthRoutes(app: Express) {
         return res.redirect(`manusschoolclassadmin:///oauth/callback?code=${encodeURIComponent(oneTimeCode)}`);
       }
 
-      res.cookie(COOKIE_NAME, sessionToken, getSessionCookieOptions(req));
+      res.cookie(COOKIE_NAME, sessionToken, { ...getSessionCookieOptions(req), maxAge: ONE_YEAR_MS });
       return res.redirect("/");
     } catch (error) {
       console.error("[Google OAuth] Login failed:", error instanceof Error ? error.message : "Unknown error");
