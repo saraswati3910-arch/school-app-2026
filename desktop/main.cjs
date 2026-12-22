@@ -40,7 +40,12 @@ function createWindow() {
     },
   });
 
-  mainWindow.once("ready-to-show", () => mainWindow.show());
+  mainWindow.once("ready-to-show", () => {
+    // Fit the desktop app to the actual monitor instead of opening at a
+    // fixed 1440x920 size that can overflow smaller laptop displays.
+    mainWindow?.maximize();
+    mainWindow?.show();
+  });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isTrustedNavigation(url)) return { action: "allow" };
