@@ -1,4 +1,4 @@
-import { Image, StyleSheet, View, type ViewProps } from "react-native";
+import { Image, Platform, StyleSheet, View, useWindowDimensions, type ViewProps } from "react-native";
 import { SafeAreaView, type Edge } from "react-native-safe-area-context";
 
 import { cn } from "@/lib/utils";
@@ -47,6 +47,9 @@ export function ScreenContainer({
   style,
   ...props
 }: ScreenContainerProps) {
+  const { width } = useWindowDimensions();
+  const isDesktop = Platform.OS === "web" && width >= 1100;
+
   return (
     <View
       className={cn(
@@ -61,15 +64,15 @@ export function ScreenContainer({
         blurRadius={1}
         resizeMode="cover"
         source={require("../assets/images/school-building-background.jpg")}
-        style={styles.backgroundImage}
+        style={[styles.backgroundImage, isDesktop && styles.desktopBackgroundImage]}
       />
-      <View pointerEvents="none" style={styles.backgroundOverlay} />
+      <View pointerEvents="none" style={[styles.backgroundOverlay, isDesktop && styles.desktopBackgroundOverlay]} />
       <SafeAreaView
         edges={edges}
         className={cn("flex-1", safeAreaClassName)}
         style={style}
       >
-        <View className={cn("flex-1", className)}>{children}</View>
+        <View className={cn("flex-1", className)} style={isDesktop ? styles.desktopContent : undefined}>{children}</View>
       </SafeAreaView>
     </View>
   );
@@ -77,5 +80,8 @@ export function ScreenContainer({
 
 const styles = StyleSheet.create({
   backgroundImage: { ...StyleSheet.absoluteFillObject, opacity: 0.78 },
+  desktopBackgroundImage: { opacity: 0.08 },
   backgroundOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(232, 243, 255, 0.18)" },
+  desktopBackgroundOverlay: { backgroundColor: "rgba(247, 249, 252, 0.90)" },
+  desktopContent: { width: "100%", maxWidth: 1600, alignSelf: "center" },
 });
