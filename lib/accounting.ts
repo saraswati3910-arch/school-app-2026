@@ -40,6 +40,15 @@ export type StudentFeeAdjustment = {
   updatedAt: string;
 };
 
+export type NepaliMonth = "Baisakh" | "Jestha" | "Asar" | "Shrawan" | "Bhadau" | "Asoj" | "Kartik" | "Mangsir" | "Poush" | "Magh" | "Falgun" | "Chaitra";
+
+export const NEPALI_MONTHS: { value: NepaliMonth; label: string }[] = [
+  { value: "Baisakh", label: "बैशाख" }, { value: "Jestha", label: "जेठ" }, { value: "Asar", label: "असार" },
+  { value: "Shrawan", label: "साउन" }, { value: "Bhadau", label: "भदौ" }, { value: "Asoj", label: "असोज" },
+  { value: "Kartik", label: "कार्तिक" }, { value: "Mangsir", label: "मंसिर" }, { value: "Poush", label: "पुष" },
+  { value: "Magh", label: "माघ" }, { value: "Falgun", label: "फागुन" }, { value: "Chaitra", label: "चैत" },
+];
+
 export type FeePaymentMethod = "cash" | "bank" | "online" | "cheque";
 
 export type FeePayment = {
@@ -50,6 +59,8 @@ export type FeePayment = {
   paidAt: string;
   method: FeePaymentMethod;
   amount: number;
+  /** Nepali B.S. months covered by this payment, in school-year order. */
+  coveredMonths?: NepaliMonth[];
   receivedBy: string;
   note?: string;
   /** Reversals are separate entries; a posted payment is never silently deleted. */
