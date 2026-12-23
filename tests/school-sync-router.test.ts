@@ -186,6 +186,9 @@ describe("shared school workspace router", () => {
   });
 
   it("allows the administrator to synchronize fee data and Nepali-month receipt details", async () => {
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("admin"));
+    dbMocks.getSchoolWorkspaceState.mockResolvedValue(undefined);
+    const caller = appRouter.createCaller(authenticatedContext("saraswati3910@gmail.com"));
     const timestamp = stateUpdatedAt.toISOString();
     const student = {
       id: "student-billing",
@@ -199,7 +202,7 @@ describe("shared school workspace router", () => {
       updatedAt: timestamp,
       isActive: true,
     };
-    const billState = {
+    const billState: Parameters<typeof caller.schoolSync.upsert>[0]["state"] = {
       ...emptyState,
       academicYear: "2083",
       students: [student],
@@ -232,10 +235,6 @@ describe("shared school workspace router", () => {
         updatedAt: timestamp,
       }],
     };
-    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("admin"));
-    dbMocks.getSchoolWorkspaceState.mockResolvedValue(undefined);
-    const caller = appRouter.createCaller(authenticatedContext("saraswati3910@gmail.com"));
-
     await expect(caller.schoolSync.upsert({
       state: billState,
       stateUpdatedAt: timestamp,
