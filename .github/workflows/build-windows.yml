@@ -29,6 +29,39 @@ jobs:
         run: npm install --no-audit --no-fund
         working-directory: desktop
 
+      - name: Prepare GitHub release before uploading updater files
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("node:fs");
+            const version = JSON.parse(fs.readFileSync("desktop/package.json", "utf8")).version;
+            const tag_name = `v${version}`;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            let release;
+            try {
+              release = (await github.rest.repos.getReleaseByTag({ owner, repo, tag: tag_name })).data;
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              release = (await github.rest.repos.createRelease({
+                owner,
+                repo,
+                tag_name,
+                target_commitish: context.sha,
+                name: `Shree Saraswati School ${version}`,
+                body: "Windows 64-bit installer. Includes in-app Back navigation and automatic app updates.",
+                draft: false,
+                prerelease: false
+              })).data;
+            }
+            const { data: assets } = await github.rest.repos.listReleaseAssets({
+              owner, repo, release_id: release.id, per_page: 100
+            });
+            for (const asset of assets) {
+              await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: asset.id });
+            }
+            core.info(`Prepared release ${tag_name}; cleared ${assets.length} partial asset(s).`);
+
       - name: Build installer and publish GitHub update feed
         run: npx electron-builder --win nsis --x64 --publish always
         working-directory: desktop
