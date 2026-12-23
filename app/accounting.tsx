@@ -3,8 +3,8 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, EmptyState, Field, PillSelector, schoolStyles } from "@/components/school-ui";
 import { CLASS_NUMBERS, getClassLabel, type SchoolClass } from "@/lib/school-data";
-import { nextReceiptNumber, reverseFeePayment, summarizeFeeAccount, validateFeePayment, type ClassFeeStructure, type FeePayment, type FeePaymentMethod, type StudentFeeAdjustment } from "@/lib/accounting";
-import { exportFeeReceipt } from "@/lib/accounting-export";
+import { NEPALI_MONTHS, nextReceiptNumber, reverseFeePayment, summarizeFeeAccount, validateFeePayment, type ClassFeeStructure, type FeePayment, type FeePaymentMethod, type NepaliMonth, type StudentFeeAdjustment } from "@/lib/accounting";
+import { exportCustomBill, exportFeeReceipt, type CustomBillLine } from "@/lib/accounting-export";
 import { useSchoolData } from "@/lib/school-store";
 
 type Frequency = "one_time" | "monthly" | "termly" | "yearly";
@@ -44,6 +44,14 @@ export default function AccountingScreen() {
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<FeePaymentMethod>("cash");
   const [paymentNote, setPaymentNote] = useState("");
+  const [coveredMonths, setCoveredMonths] = useState<NepaliMonth[]>([]);
+  const [customBillTitle, setCustomBillTitle] = useState("अन्य शुल्क बिल");
+  const [customRecipientName, setCustomRecipientName] = useState("");
+  const [customBillNumber, setCustomBillNumber] = useState("");
+  const [customLineTitle, setCustomLineTitle] = useState("");
+  const [customLineAmount, setCustomLineAmount] = useState("");
+  const [customBillNote, setCustomBillNote] = useState("");
+  const [customBillLines, setCustomBillLines] = useState<CustomBillLine[]>([]);
   const [reversalReason, setReversalReason] = useState("");
   const [receiptFormat, setReceiptFormat] = useState<"a4-two-copy" | "thermal">("a4-two-copy");
   const [saving, setSaving] = useState(false);
@@ -158,12 +166,12 @@ export default function AccountingScreen() {
     const now = timestamp();
     const payment: FeePayment = {
       id: makeId("fee-payment"), receiptNumber: nextReceiptNumber(sequence, academicYear), studentId: selectedStudent.id, academicYear,
-      paidAt: now, method: paymentMethod, amount, receivedBy: access.email ?? "School Accountant", note: paymentNote.trim() || undefined, updatedAt: now,
+      paidAt: now, method: paymentMethod, amount, coveredMonths: coveredMonths.length ? [...coveredMonths] : undefined, receivedBy: access.email ?? "School Accountant", note: paymentNote.trim() || undefined, updatedAt: now,
     };
     const nextPayments = [...payments, payment];
     const savedState = await persist({ feePayments: nextPayments });
     if (savedState) {
-      setPaymentAmount(""); setPaymentNote("");
+      setPaymentAmount(""); setPaymentNote(""); setCoveredMonths([]);
       const savedPayment = (savedState.feePayments ?? []).find((item) => item.id === payment.id) ?? payment;
       const paymentsAtReceipt = (savedState.feePayments ?? []).filter((item) => item.studentId === selectedStudent.id && item.academicYear === academicYear && item.paidAt <= savedPayment.paidAt);
       const savedSummary = summarizeFeeAccount(classItems, adjustments, paymentsAtReceipt, selectedStudent.id, academicYear);
@@ -256,7 +264,7 @@ export default function AccountingScreen() {
           <Text style={styles.sectionTitle}>5. Collect installment</Text>
           <Field label="Amount received (Rs.)" keyboardType="number-pad" onChangeText={setPaymentAmount} value={paymentAmount} placeholder="0" />
           <PillSelector items={PAYMENT_METHODS} label="Payment method" onChange={setPaymentMethod} value={paymentMethod} />
-          <Field label="Note (optional)" onChangeText={setPaymentNote} value={paymentNote} placeholder="Installment / month / remarks" />
+          <Text style={styles.hint}>यो रकमले कुन नेपाली महिनाको शुल्क तिरेको हो छान्नुहोस्। एकभन्दा बढी महिना पनि छान्न मिल्छ।</Text>\n          <View style={styles.monthGrid}>{NEPALI_MONTHS.map((month) => { const selected = coveredMonths.includes(month.value); return <Pressable key={month.value} onPress={() => setCoveredMonths((previous) => selected ? previous.filter((item) => item !== month.value) : [...previous, month.value])} style={[styles.monthChip, selected && styles.monthChipSelected]}><Text style={[styles.monthChipText, selected && styles.monthChipTextSelected]}>{month.label}</Text></Pressable>; })}</View>\n          <Field label="Note (optional)" onChangeText={setPaymentNote} value={paymentNote} placeholder="Installment / remarks" />
           <PillSelector items={[{ label: "A4 · 2 copies", value: "a4-two-copy" as const }, { label: "Thermal", value: "thermal" as const }]} label="Receipt print format" onChange={setReceiptFormat} value={receiptFormat} />
           <AppButton disabled={saving || summary.balance <= 0 || !paymentAmount.trim()} icon="payments" label={saving ? "Saving..." : "Save payment and print receipt"} onPress={() => void collectPayment()} />
         </View> : null}
@@ -267,7 +275,7 @@ export default function AccountingScreen() {
           {studentPayments.length ? studentPayments.map((payment) => <View key={payment.id} style={styles.paymentRow}>
             <View style={styles.grow}>
               <Text style={styles.bodyText}>{payment.receiptNumber}</Text>
-              <Text style={styles.hint}>{new Date(payment.paidAt).toLocaleDateString("en-GB")} · {payment.method.toUpperCase()}</Text>
+              <Text style={styles.hint}>{new Date(payment.paidAt).toLocaleDateString("en-GB")} · {payment.method.toUpperCase()}{payment.coveredMonths?.length ? ` · महिना: ${payment.coveredMonths.map((month) => NEPALI_MONTHS.find((item) => item.value === month)?.label ?? month).join(", ")}` : ""}</Text>
               <Text style={styles.bodyText}>Rs. {payment.amount.toLocaleString("en-IN")}{payment.reversedAt ? " · REVERSED" : ""}</Text>
               {payment.reversedAt ? <Text style={styles.hint}>Reversed by {payment.reversedBy ?? "administrator"} · {payment.reversalReason ?? "No reason recorded"}</Text> : null}
             </View>
@@ -292,6 +300,28 @@ export default function AccountingScreen() {
             const rowSummary = summarizeFeeAccount(classItems, adjustments, payments, student.id, academicYear);
             return rowSummary.balance > 0 ? <Pressable key={student.id} onPress={() => { setSelectedStudentId(student.id); setStudentSearch(student.fullName); }} style={styles.dueRow}><Text style={styles.bodyText}>{student.fullName}</Text><Text style={styles.balanceValue}>Rs. {rowSummary.balance.toLocaleString("en-IN")}</Text></Pressable> : null;
           })}
+
+        <View style={schoolStyles.card}>
+          <Text style={styles.sectionTitle}>8. Blank / Custom bill</Text>
+          <Text style={styles.hint}>विद्यार्थीको खातासँग नजोडिएको आफ्नै शीर्षक, नाम र रकम राखेर छुट्टै बिल बनाउनुहोस्। जस्तै: Certificate Fee, Character Certificate, ID Card, Recommendation आदि।</Text>
+          <Field label="Bill title / बिलको शीर्षक" onChangeText={setCustomBillTitle} value={customBillTitle} placeholder="Certificate / Other charges" />
+          <Field label="Name on bill / कसको नाममा" onChangeText={setCustomRecipientName} value={customRecipientName} placeholder="पूरा नाम लेख्नुहोस्" />
+          <Field label="Bill number (optional)" onChangeText={setCustomBillNumber} value={customBillNumber} placeholder="आफैँ लेख्नुहोस्" />
+          <Field label="New item / शुल्क शीर्षक" onChangeText={setCustomLineTitle} value={customLineTitle} placeholder="e.g. Character Certificate Fee" />
+          <Field label="Amount (Rs.)" keyboardType="number-pad" onChangeText={setCustomLineAmount} value={customLineAmount} placeholder="0" />
+          <AppButton compact disabled={!customLineTitle.trim() || !customLineAmount.trim() || customBillLines.length >= 8} icon="add" label="Add bill item" onPress={() => {
+            const amount = Number(customLineAmount);
+            if (!customLineTitle.trim() || !Number.isSafeInteger(amount) || amount < 0) { Alert.alert("Check bill item", "Enter a title and a whole-rupee amount."); return; }
+            setCustomBillLines((previous) => [...previous, { title: customLineTitle.trim(), amount }]);
+            setCustomLineTitle(""); setCustomLineAmount("");
+          }} />
+          {customBillLines.map((item, index) => <View key={index} style={styles.customLineRow}><View style={styles.grow}><Text style={styles.bodyText}>{item.title}</Text><Text style={styles.hint}>Rs. {item.amount.toLocaleString("en-IN")}</Text></View><Pressable onPress={() => setCustomBillLines((previous) => previous.filter((_, itemIndex) => itemIndex !== index))}><Text style={styles.removeText}>Remove</Text></Pressable></View>)}
+          <Field label="Note (optional)" onChangeText={setCustomBillNote} value={customBillNote} placeholder="थप विवरण" />
+          <Text style={styles.summaryValue}>Total: Rs. {customBillLines.reduce((sum, item) => sum + item.amount, 0).toLocaleString("en-IN")}</Text>
+          <AppButton disabled={!customRecipientName.trim() || !customBillTitle.trim() || customBillLines.length === 0} icon="print" label="Generate blank / custom bill (A4 2 copies)" onPress={() => {
+            void exportCustomBill({ title: customBillTitle, recipientName: customRecipientName, billNumber: customBillNumber, academicYear, lines: customBillLines, note: customBillNote, school: schoolIdentity }).catch((error) => Alert.alert("Could not create custom bill", error instanceof Error ? error.message : "Please try again."));
+          }} />
+        </View>
         </View>
       </ScrollView>
     </ScreenContainer>
@@ -318,4 +348,11 @@ const styles = StyleSheet.create({
   historyText: { color: "#486581", fontSize: 12, marginTop: 6 },
   paymentRow: { alignItems: "center", borderBottomColor: "#E5EAF1", borderBottomWidth: 1, flexDirection: "row", gap: 8, paddingVertical: 10 },
   dueRow: { alignItems: "center", borderBottomColor: "#E5EAF1", borderBottomWidth: 1, flexDirection: "row", justifyContent: "space-between", paddingVertical: 9 },
+  monthGrid: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginVertical: 8 },
+  monthChip: { borderColor: "#CBD5E1", borderRadius: 18, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 7 },
+  monthChipSelected: { backgroundColor: "#DBEAFE", borderColor: "#2563EB" },
+  monthChipText: { color: "#334E68", fontSize: 12, fontWeight: "700" },
+  monthChipTextSelected: { color: "#1D4ED8" },
+  customLineRow: { alignItems: "center", borderBottomColor: "#E5EAF1", borderBottomWidth: 1, flexDirection: "row", paddingVertical: 8 },
+  removeText: { color: "#B91C1C", fontSize: 12, fontWeight: "700", padding: 8 },
 });
