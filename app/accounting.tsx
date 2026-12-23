@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, EmptyState, Field, PillSelector, schoolStyles } from "@/components/school-ui";
 import { CLASS_NUMBERS, getClassLabel, type SchoolClass } from "@/lib/school-data";
@@ -169,6 +169,9 @@ export default function AccountingScreen() {
       paidAt: now, method: paymentMethod, amount, coveredMonths: coveredMonths.length ? [...coveredMonths] : undefined, receivedBy: access.email ?? "School Accountant", note: paymentNote.trim() || undefined, updatedAt: now,
     };
     const nextPayments = [...payments, payment];
+    // Reserve the PDF print window while this function still has the button's
+    // user gesture; cloud confirmation can take long enough for popup blocking.
+    const receiptWindow = Platform.OS === "web" ? window.open("", "_blank") : undefined;
     const savedState = await persist({ feePayments: nextPayments });
     if (savedState) {
       setPaymentAmount(""); setPaymentNote(""); setCoveredMonths([]);
@@ -176,10 +179,12 @@ export default function AccountingScreen() {
       const paymentsAtReceipt = (savedState.feePayments ?? []).filter((item) => item.studentId === selectedStudent.id && item.academicYear === academicYear && item.paidAt <= savedPayment.paidAt);
       const savedSummary = summarizeFeeAccount(classItems, adjustments, paymentsAtReceipt, selectedStudent.id, academicYear);
       try {
-        await exportFeeReceipt({ payment: savedPayment, student: selectedStudent, school: schoolIdentity, summary: savedSummary, format: receiptFormat });
+        await exportFeeReceipt({ payment: savedPayment, student: selectedStudent, school: schoolIdentity, summary: savedSummary, format: receiptFormat, pdfWindow: receiptWindow });
       } catch (error) {
         Alert.alert("Payment saved; receipt not opened", error instanceof Error ? error.message : "Open the payment history and print the receipt again.");
       }
+    } else if (receiptWindow && !receiptWindow.closed) {
+      receiptWindow.close();
     }
   };
 
