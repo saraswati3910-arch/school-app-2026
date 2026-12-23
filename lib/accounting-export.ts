@@ -15,6 +15,7 @@ type ReceiptInput = {
   school: SchoolIdentity;
   summary: FeeAccountSummary;
   format: ReceiptFormat;
+  pdfWindow?: Window | null;
 };
 
 async function loadFontBytes(assetModule: number): Promise<Uint8Array> {
@@ -46,7 +47,9 @@ function deliverBrowserBlob(blob: Blob, fileName: string, pdfWindow?: Window | n
 }
 
 export async function exportFeeReceipt(input: ReceiptInput) {
-  const pdfWindow = Platform.OS === "web" ? window.open("", "_blank") : null;
+  const pdfWindow = Platform.OS === "web"
+    ? input.pdfWindow !== undefined ? input.pdfWindow : window.open("", "_blank")
+    : null;
   const { PDFDocument, rgb } = await import("pdf-lib");
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
