@@ -214,7 +214,7 @@ describe("shared school workspace router", () => {
         id: "fee-structure-4",
         classNumber: 4,
         academicYear: "2083",
-        items: [{ feeHeadId: "fee-monthly", amount: 1000, frequency: "monthly", periods: 12 }],
+        items: [{ feeHeadId: "fee-monthly", amount: 1000, frequency: "monthly" as const, periods: 12 }],
         isActive: true,
         createdAt: timestamp,
         updatedAt: timestamp,
