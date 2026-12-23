@@ -1,6 +1,6 @@
 import { toBsDateKey, getCurrentBsDateKey } from "./bs-date";
 import { SCHOOL } from "../constants/school";
-import type { ClassFeeStructure, FeeHead, FeePayment, StudentFeeAdjustment } from "./accounting";
+import { NEPALI_MONTHS, type ClassFeeStructure, type FeeHead, type FeePayment, type StudentFeeAdjustment } from "./accounting";
 // Nursery and KG use reserved negative identifiers so existing integer-backed
 // classNumber fields remain compatible with Classes 1–10.
 export const CLASS_NUMBERS = [-2, -1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
@@ -352,7 +352,7 @@ export function parseSchoolState(value: unknown): SchoolState {
     feeHeads: Array.isArray(candidate.feeHeads) ? candidate.feeHeads : [],
     classFeeStructures: Array.isArray(candidate.classFeeStructures) ? candidate.classFeeStructures : [],
     studentFeeAdjustments: Array.isArray(candidate.studentFeeAdjustments) ? candidate.studentFeeAdjustments : [],
-    feePayments: Array.isArray(candidate.feePayments) ? candidate.feePayments : [],
+    feePayments: Array.isArray(candidate.feePayments) ? candidate.feePayments.map((payment) => ({ ...payment, coveredMonths: Array.isArray(payment.coveredMonths) ? payment.coveredMonths.filter((month) => NEPALI_MONTHS.some((item) => item.value === month)) : undefined })) : [],
   };
 }
 
