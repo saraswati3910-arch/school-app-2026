@@ -83,7 +83,7 @@ export async function exportFeeReceipt(input: ReceiptInput) {
     if (narrow) {
       text(`Receipt No: ${input.payment.receiptNumber}`, left + 10, top - 86, 7, bold);
       text(`Date: ${new Date(input.payment.paidAt).toLocaleDateString("en-GB")}`, left + 10, top - 99, 7);
-      text(`Student: ${input.student.fullName}`, left + 10, top - 114, 7, bold);
+      text(`Name: ${input.student.guardianName || input.student.parentNames || "Not provided"}`, left + 10, top - 114, 7, bold);
       text(`Class: ${input.student.classNumber < 0 ? (input.student.classNumber === -2 ? "Nursery" : "KG") : input.student.classNumber}`, left + 10, top - 127, 7);
       text(`Guardian: ${input.student.guardianName || "Not listed"}`, left + 10, top - 140, 7);
       text(`Academic year: ${input.payment.academicYear}`, left + 10, top - 153, 7);
@@ -91,7 +91,7 @@ export async function exportFeeReceipt(input: ReceiptInput) {
     } else {
       text(`Receipt No: ${input.payment.receiptNumber}`, left + 10, top - 86, 9, bold);
       text(`Date: ${new Date(input.payment.paidAt).toLocaleDateString("en-GB")}`, left + width - 145, top - 86, 9, regular);
-      text(`Student: ${input.student.fullName}`, left + 10, top - 105, 9, bold);
+      text(`Name: ${input.student.guardianName || input.student.parentNames || "Not provided"}`, left + 10, top - 105, 9, bold);
       text(`Class: ${input.student.classNumber < 0 ? (input.student.classNumber === -2 ? "Nursery" : "KG") : input.student.classNumber}`, left + width - 145, top - 105, 9);
       text(`Guardian: ${input.student.guardianName || "Not listed"}`, left + 10, top - 121, 9);
       text(`Academic year: ${input.payment.academicYear}`, left + width - 145, top - 121, 9);
@@ -134,4 +134,84 @@ export async function exportFeeReceipt(input: ReceiptInput) {
   await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
   if (!(await Sharing.isAvailableAsync())) throw new Error("PDF sharing is not available on this device.");
   await Sharing.shareAsync(uri, { dialogTitle: "Print or share fee receipt", mimeType: "application/pdf" });
+}
+
+
+export type CustomBillLine = { title: string; amount: number };
+export type CustomBillInput = {
+  title: string;
+  recipientName: string;
+  billNumber?: string;
+  date?: string;
+  academicYear?: string;
+  lines: CustomBillLine[];
+  note?: string;
+  school: SchoolIdentity;
+};
+
+export async function exportCustomBill(input: CustomBillInput) {
+  const { PDFDocument, rgb } = await import("pdf-lib");
+  const pdf = await PDFDocument.create();
+  pdf.registerFontkit(fontkit);
+  const [regularBytes, boldBytes] = await Promise.all([loadFontBytes(NotoSansDevanagari_400Regular), loadFontBytes(NotoSansDevanagari_700Bold)]);
+  const regular = await pdf.embedFont(regularBytes, { subset: true });
+  const bold = await pdf.embedFont(boldBytes, { subset: true });
+  const navy = rgb(0.06, 0.16, 0.27);
+  const muted = rgb(0.30, 0.38, 0.47);
+  const line = rgb(0.78, 0.82, 0.87);
+  const total = input.lines.reduce((sum, item) => sum + item.amount, 0);
+  const page = pdf.addPage([595.28, 841.89]);
+  const drawCopy = (top: number, copyLabel: string) => {
+    const left = 38;
+    const width = 519;
+    const height = 365;
+    const text = (value: string, x: number, y: number, size = 9, font = regular, color = navy) =>
+      page.drawText(value, { x, y, size, font, color, maxWidth: width - 20 });
+    const rule = (y: number) => page.drawLine({ start: { x: left, y }, end: { x: left + width, y }, thickness: 0.7, color: line });
+    page.drawRectangle({ x: left, y: top - height, width, height, borderColor: line, borderWidth: 1, color: rgb(1, 1, 1) });
+    text(copyLabel.toUpperCase(), left + width - 105, top - 20, 8, bold, muted);
+    text(input.school.name || "Shree Saraswati Secondary School", left + 12, top - 36, 14, bold);
+    text(input.school.address || "", left + 12, top - 51, 8, regular, muted);
+    rule(top - 62);
+    text(input.title.trim() || "BILL / RECEIPT", left + 12, top - 82, 12, bold);
+    text(`Bill No: ${input.billNumber || "____________"}`, left + 12, top - 103, 9, bold);
+    text(`Date: ${input.date || new Date().toLocaleDateString("en-GB")}`, left + width - 150, top - 103, 9);
+    text(`Name: ${input.recipientName || "____________________________"}`, left + 12, top - 124, 10, bold);
+    if (input.academicYear) text(`Academic year: ${input.academicYear}`, left + width - 150, top - 124, 8, regular, muted);
+    rule(top - 137);
+    let y = top - 158;
+    text("Description / शीर्षक", left + 12, y, 9, bold);
+    page.drawText("Amount (Rs.)", { x: left + width - 112, y, size: 9, font: bold, color: navy });
+    y -= 12;
+    rule(y);
+    y -= 19;
+    input.lines.slice(0, 8).forEach((item, index) => {
+      text(`${index + 1}. ${item.title}`, left + 12, y, 9);
+      page.drawText(Math.round(item.amount).toLocaleString("en-IN"), { x: left + width - 112, y, size: 9, font: regular, color: navy });
+      y -= 22;
+    });
+    rule(y + 8);
+    text("Total", left + 12, y - 12, 10, bold);
+    page.drawText(money(total), { x: left + width - 112, y: y - 12, size: 10, font: bold, color: navy });
+    if (input.note) text(`Note: ${input.note}`, left + 12, y - 36, 8, regular, muted);
+    page.drawLine({ start: { x: left + width - 180, y: top - height + 35 }, end: { x: left + width - 12, y: top - height + 35 }, thickness: 0.8, color: navy });
+    text("Received by / Authorized signature", left + width - 180, top - height + 20, 7, regular, muted);
+  };
+  drawCopy(820, "School Copy");
+  page.drawLine({ start: { x: 28, y: 421 }, end: { x: 567, y: 421 }, thickness: 0.7, color: line, dashArray: [4, 4] });
+  drawCopy(405, "Customer Copy");
+
+  const bytes = await pdf.save();
+  const safeTitle = (input.title || "custom-bill").replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 40);
+  const fileName = `${safeTitle}-${Date.now()}.pdf`;
+  if (Platform.OS === "web") {
+    deliverBrowserBlob(new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }), fileName);
+    return;
+  }
+  const binary = String.fromCharCode(...bytes);
+  const base64 = globalThis.btoa(binary);
+  const uri = `${FileSystem.cacheDirectory}${fileName}`;
+  await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
+  if (!(await Sharing.isAvailableAsync())) throw new Error("PDF sharing is not available on this device.");
+  await Sharing.shareAsync(uri, { dialogTitle: "Print or share custom bill", mimeType: "application/pdf" });
 }
