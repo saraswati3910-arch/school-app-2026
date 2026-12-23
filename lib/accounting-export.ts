@@ -15,6 +15,7 @@ type ReceiptInput = {
   school: SchoolIdentity;
   summary: FeeAccountSummary;
   format: ReceiptFormat;
+  pdfWindow?: Window | null;
 };
 
 async function loadFontBytes(assetModule: number): Promise<Uint8Array> {
@@ -46,7 +47,9 @@ function deliverBrowserBlob(blob: Blob, fileName: string, pdfWindow?: Window | n
 }
 
 export async function exportFeeReceipt(input: ReceiptInput) {
-  const pdfWindow = Platform.OS === "web" ? window.open("", "_blank") : null;
+  const pdfWindow = Platform.OS === "web"
+    ? input.pdfWindow !== undefined ? input.pdfWindow : window.open("", "_blank")
+    : null;
   const { PDFDocument, rgb } = await import("pdf-lib");
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
@@ -150,6 +153,10 @@ export type CustomBillInput = {
 };
 
 export async function exportCustomBill(input: CustomBillInput) {
+  // Reserve the PDF window inside the print-button click before async font loading.
+  // Electron only opens this trusted blank window, then the generated blob PDF is
+  // loaded into it so the user gets the normal PDF print controls.
+  const pdfWindow = Platform.OS === "web" ? window.open("", "_blank") : null;
   const { PDFDocument, rgb } = await import("pdf-lib");
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
@@ -205,7 +212,7 @@ export async function exportCustomBill(input: CustomBillInput) {
   const safeTitle = (input.title || "custom-bill").replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 40);
   const fileName = `${safeTitle}-${Date.now()}.pdf`;
   if (Platform.OS === "web") {
-    deliverBrowserBlob(new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }), fileName);
+    deliverBrowserBlob(new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }), fileName, pdfWindow);
     return;
   }
   const binary = String.fromCharCode(...bytes);

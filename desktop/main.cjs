@@ -144,6 +144,9 @@ function createWindow() {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    // Fee receipts first reserve a blank popup synchronously, then navigate it
+    // to a same-origin blob PDF after the Nepali fonts have loaded.
+    if (url === "about:blank") return { action: "allow" };
     if (isTrustedNavigation(url)) return { action: "allow" };
     if (/^(https?:|mailto:|tel:)/i.test(url)) {
       void shell.openExternal(url);

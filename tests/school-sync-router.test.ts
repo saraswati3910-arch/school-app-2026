@@ -185,6 +185,74 @@ describe("shared school workspace router", () => {
     expect(dbMocks.getSchoolWorkspaceState).not.toHaveBeenCalled();
   });
 
+  it("allows the administrator to synchronize fee data and Nepali-month receipt details", async () => {
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("admin"));
+    dbMocks.getSchoolWorkspaceState.mockResolvedValue(undefined);
+    const caller = appRouter.createCaller(authenticatedContext("saraswati3910@gmail.com"));
+    const timestamp = stateUpdatedAt.toISOString();
+    const student = {
+      id: "student-billing",
+      fullName: "Billing Test Student",
+      classNumber: 4,
+      dateOfBirth: "",
+      parentNames: "Parent Name",
+      guardianName: "Guardian Name",
+      guardianPhone: "9800000000",
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      isActive: true,
+    };
+    const billState: Parameters<typeof caller.schoolSync.upsert>[0]["state"] = {
+      ...emptyState,
+      academicYear: "2083",
+      students: [student],
+      feeHeads: [{
+        id: "fee-monthly",
+        name: "Monthly Tuition",
+        isActive: true,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      }],
+      classFeeStructures: [{
+        id: "fee-structure-4",
+        classNumber: 4,
+        academicYear: "2083",
+        items: [{ feeHeadId: "fee-monthly", amount: 1000, frequency: "monthly" as const, periods: 12 }],
+        isActive: true,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      }],
+      feePayments: [{
+        id: "fee-payment-1",
+        receiptNumber: "FEE-2083-000001",
+        studentId: student.id,
+        academicYear: "2083",
+        paidAt: timestamp,
+        method: "cash",
+        amount: 1000,
+        coveredMonths: ["Baisakh", "Jestha"],
+        receivedBy: "admin@example.com",
+        updatedAt: timestamp,
+      }],
+    };
+    await expect(caller.schoolSync.upsert({
+      state: billState,
+      stateUpdatedAt: timestamp,
+    })).resolves.toMatchObject({
+      state: {
+        feePayments: [expect.objectContaining({
+          receiptNumber: "FEE-2083-000001",
+          coveredMonths: ["Baisakh", "Jestha"],
+          amount: 1000,
+        })],
+      },
+    });
+
+    expect(dbMocks.upsertSchoolWorkspaceState).toHaveBeenCalledTimes(1);
+    const stored = dbMocks.upsertSchoolWorkspaceState.mock.calls[0]?.[1];
+    expect(JSON.parse(stored.stateJson).feePayments[0].coveredMonths).toEqual(["Baisakh", "Jestha"]);
+  });
+
   it("allows a viewer to read but not upload the school register", async () => {
     dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("viewer"));
     dbMocks.getSchoolWorkspaceState.mockResolvedValue({ stateJson: JSON.stringify(emptyState), stateUpdatedAt, workspaceId: workspace.id });
