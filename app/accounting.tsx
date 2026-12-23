@@ -28,7 +28,7 @@ const makeId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toSt
 const periodDefault = (frequency: Frequency) => frequency === "monthly" ? "12" : frequency === "termly" ? "3" : "1";
 
 export default function AccountingScreen() {
-  const { access, state, schoolIdentity, saveAccountingData } = useSchoolData();
+  const { access, state, schoolIdentity, saveAccountingData, cloudSync } = useSchoolData();
   const yearDefault = state.academicYear || schoolIdentity.academicYear || "2083";
   const [academicYear, setAcademicYear] = useState(yearDefault);
   const [classValue, setClassValue] = useState(String(CLASS_NUMBERS[0]));
@@ -198,8 +198,26 @@ export default function AccountingScreen() {
     await persist({ feeHeads: [...feeHeads, ...missing.map((name) => ({ id: makeId("fee-head"), name, isActive: true, createdAt: now, updatedAt: now }))] });
   };
 
+  if (cloudSync.accessLoading) {
+    return <ScreenContainer><EmptyState icon="lock" title="Checking accounting access" message="Please wait while the school confirms your signed-in account permissions." /></ScreenContainer>;
+  }
+
   if (!canUseAccounting) {
-    return <ScreenContainer><EmptyState icon="lock" title="Accounting access required" message="Only the school administrator and assigned accountant can view fee records and collect payments." /></ScreenContainer>;
+    const message = cloudSync.accessError
+      ? `The school could not verify this account's permission: ${cloudSync.accessError}`
+      : `Current account role: ${access.role}. Only the school administrator and assigned accountant can view fee records, collect payments, and print bills.`;
+    return (
+      <ScreenContainer>
+        <View style={{ padding: 16, gap: 12 }}>
+          <EmptyState icon="lock" title="Accounting access required" message={message} />
+          {cloudSync.accessError ? (
+            <AppButton compact icon="refresh" label="Retry permission check" onPress={() => {
+              void cloudSync.retryAccess().catch((error) => Alert.alert("Permission check failed", error instanceof Error ? error.message : "Please check the internet connection and try again."));
+            }} variant="outline" />
+          ) : null}
+        </View>
+      </ScreenContainer>
+    );
   }
 
   return (
