@@ -299,7 +299,7 @@ const schoolState = z.object({
     id: z.string().min(1).max(96), receiptNumber: z.string().trim().min(1).max(64),
     studentId: z.string().min(1).max(96), academicYear: z.string().trim().min(1).max(64),
     paidAt: timestampText, method: z.enum(["cash", "bank", "online", "cheque"]),
-    amount: z.number().int().positive().max(10000000), receivedBy: z.string().trim().min(1).max(320),
+    amount: z.number().int().positive().max(10000000), coveredMonths: z.array(z.enum(["Baisakh", "Jestha", "Asar", "Shrawan", "Bhadau", "Asoj", "Kartik", "Mangsir", "Poush", "Magh", "Falgun", "Chaitra"])).max(12).optional(), receivedBy: z.string().trim().min(1).max(320),
     note: z.string().max(500).optional(), reversedAt: timestampText.optional(),
     reversedBy: z.string().max(320).optional(), reversalReason: z.string().max(500).optional(),
     updatedAt: timestampText,
@@ -847,7 +847,7 @@ export const appRouter = router({
           const newPayments = (incomingState.feePayments ?? []).filter((item) => !existingPayments.has(item.id));
           for (const payment of incomingState.feePayments ?? []) {
             const existing = existingPayments.get(payment.id);
-            if (existing && (existing.receiptNumber !== payment.receiptNumber || existing.studentId !== payment.studentId || existing.academicYear !== payment.academicYear || existing.paidAt !== payment.paidAt || existing.method !== payment.method || existing.amount !== payment.amount || existing.receivedBy !== payment.receivedBy || (existing.note ?? "") !== (payment.note ?? "") || (existing.reversedAt ?? "") !== (payment.reversedAt ?? "") || (existing.reversedBy ?? "") !== (payment.reversedBy ?? "") || (existing.reversalReason ?? "") !== (payment.reversalReason ?? "") || existing.updatedAt !== payment.updatedAt)) {
+            if (existing && (existing.receiptNumber !== payment.receiptNumber || existing.studentId !== payment.studentId || existing.academicYear !== payment.academicYear || existing.paidAt !== payment.paidAt || existing.method !== payment.method || existing.amount !== payment.amount || JSON.stringify(existing.coveredMonths ?? []) !== JSON.stringify(payment.coveredMonths ?? []) || existing.receivedBy !== payment.receivedBy || (existing.note ?? "") !== (payment.note ?? "") || (existing.reversedAt ?? "") !== (payment.reversedAt ?? "") || (existing.reversedBy ?? "") !== (payment.reversedBy ?? "") || (existing.reversalReason ?? "") !== (payment.reversalReason ?? "") || existing.updatedAt !== payment.updatedAt)) {
               throw new TRPCError({ code: "FORBIDDEN", message: "A posted receipt cannot be edited or deleted. Contact the administrator for a correction." });
             }
           }
