@@ -147,6 +147,9 @@ type SchoolDataContextValue = {
   cloudSync: {
     isAuthenticated: boolean;
     isSyncing: boolean;
+    accessLoading: boolean;
+    accessError?: string;
+    retryAccess: () => Promise<void>;
     status: "local" | "syncing" | "synced" | "error" | "sign-in";
     detail: string;
     syncNow: () => Promise<void>;
@@ -316,6 +319,9 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
   const stateRef = useRef<SchoolState>(EMPTY_SCHOOL_STATE);
   const lastSyncedFingerprint = useRef("");
   const syncInProgress = useRef(false);
+  // Multiple callers (auto-sync, foreground refresh, and a fee save) must wait
+  // for the same active sync instead of treating it as already completed.
+  const syncPromiseRef = useRef<Promise<void> | null>(null);
   const automaticRetryAt = useRef(0);
   const automaticRetryDelay = useRef(2000);
   const knownNoticeIds = useRef<Set<number> | null>(null);
@@ -546,88 +552,118 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
       await startOAuthLogin();
       return;
     }
-    if (isLoading || syncInProgress.current) return;
+    if (isLoading) return;
+
+    // A foreground refresh may already be syncing when a fee receipt is saved.
+    // Wait for it, then run one more pass if that save was not part of the
+    // state snapshot confirmed by the active request.
+    const activeSync = syncPromiseRef.current;
+    if (activeSync) {
+      await activeSync;
+      const latestFingerprint = getSchoolStateFingerprint(stateRef.current);
+      if (
+        latestFingerprint !== lastSyncedFingerprint.current &&
+        Date.now() >= automaticRetryAt.current
+      ) {
+        await syncNow();
+      }
+      return;
+    }
 
     syncInProgress.current = true;
     setIsSyncing(true);
     setSyncError(null);
-    try {
-      const accessResponse = await schoolAccessQuery.refetch({ throwOnError: true, cancelRefetch: false });
-      const role = accessResponse.data?.role;
-      if (!role) throw new Error("School workspace access has not been assigned.");
-      const response = await cloudSchoolQuery.refetch({ throwOnError: true, cancelRefetch: false });
-      const localState = stateRef.current;
-      const remoteState = response.data?.state ? parseSchoolState(response.data.state) : null;
-      const accountingFields = {
-        feeHeads: localState.feeHeads ?? [],
-        classFeeStructures: localState.classFeeStructures ?? [],
-        studentFeeAdjustments: localState.studentFeeAdjustments ?? [],
-        feePayments: localState.feePayments ?? [],
-      };
-      const mergedState = role === "admin" && remoteState
-        ? mergeSchoolStates(localState, remoteState)
-        : role === "accountant"
-          ? { ...(remoteState ?? EMPTY_SCHOOL_STATE), ...accountingFields }
-          : remoteState ?? localState;
-      const mergedFingerprint = getSchoolStateFingerprint(mergedState);
-      const remoteFingerprint = remoteState ? getSchoolStateFingerprint(remoteState) : "";
-      let confirmedState = mergedState;
 
-      const localAccountingFingerprint = JSON.stringify(accountingFields);
-      const remoteAccountingFingerprint = JSON.stringify({
-        feeHeads: remoteState?.feeHeads ?? [],
-        classFeeStructures: remoteState?.classFeeStructures ?? [],
-        studentFeeAdjustments: remoteState?.studentFeeAdjustments ?? [],
-        feePayments: remoteState?.feePayments ?? [],
-      });
-      if ((role === "admin" && (!remoteState || mergedFingerprint !== remoteFingerprint)) ||
-          (role === "accountant" && (!remoteState || localAccountingFingerprint !== remoteAccountingFingerprint))) {
-        const result = await cloudSchoolUpsert.mutateAsync({
-          state: mergedState,
-          stateUpdatedAt: now(),
+    const syncTask = (async () => {
+      try {
+        const accessResponse = await schoolAccessQuery.refetch({ throwOnError: true, cancelRefetch: false });
+        const role = accessResponse.data?.role;
+        if (!role) throw new Error("School workspace access has not been assigned.");
+        const response = await cloudSchoolQuery.refetch({ throwOnError: true, cancelRefetch: false });
+        const localState = stateRef.current;
+        const remoteState = response.data?.state ? parseSchoolState(response.data.state) : null;
+        const accountingFields = {
+          feeHeads: localState.feeHeads ?? [],
+          classFeeStructures: localState.classFeeStructures ?? [],
+          studentFeeAdjustments: localState.studentFeeAdjustments ?? [],
+          feePayments: localState.feePayments ?? [],
+        };
+        const mergedState = role === "admin" && remoteState
+          ? mergeSchoolStates(localState, remoteState)
+          : role === "accountant"
+            ? { ...(remoteState ?? EMPTY_SCHOOL_STATE), ...accountingFields }
+            : remoteState ?? localState;
+        const mergedFingerprint = getSchoolStateFingerprint(mergedState);
+        const remoteFingerprint = remoteState ? getSchoolStateFingerprint(remoteState) : "";
+        let confirmedState = mergedState;
+
+        const localAccountingFingerprint = JSON.stringify(accountingFields);
+        const remoteAccountingFingerprint = JSON.stringify({
+          feeHeads: remoteState?.feeHeads ?? [],
+          classFeeStructures: remoteState?.classFeeStructures ?? [],
+          studentFeeAdjustments: remoteState?.studentFeeAdjustments ?? [],
+          feePayments: remoteState?.feePayments ?? [],
         });
-        confirmedState = mergeSchoolStates(mergedState, parseSchoolState(result.state));
-      }
+        if ((role === "admin" && (!remoteState || mergedFingerprint !== remoteFingerprint)) ||
+            (role === "accountant" && (!remoteState || localAccountingFingerprint !== remoteAccountingFingerprint))) {
+          const result = await cloudSchoolUpsert.mutateAsync({
+            state: mergedState,
+            stateUpdatedAt: now(),
+          });
+          confirmedState = mergeSchoolStates(mergedState, parseSchoolState(result.state));
+        }
 
-      // Remember the exact state confirmed by the server, not any newer local
-      // edits made while the network request was in flight. This makes the
-      // auto-sync effect send those newer edits in the next pass instead of
-      // accidentally marking them as synced.
-      const confirmedFingerprint = getSchoolStateFingerprint(confirmedState);
-      const latestLocalState = stateRef.current;
-      const reconciledState = role === "admin"
-        ? mergeSchoolStates(latestLocalState, confirmedState)
-        : confirmedState;
-      if (getSchoolStateFingerprint(reconciledState) !== getSchoolStateFingerprint(latestLocalState)) {
-        stateRef.current = reconciledState;
-        setState(reconciledState);
-        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(reconciledState));
+        // Remember the exact state confirmed by the server, not any newer local
+        // edits made while the network request was in flight. The waiting caller
+        // above will initiate another pass for those newer edits.
+        const confirmedFingerprint = getSchoolStateFingerprint(confirmedState);
+        const latestLocalState = stateRef.current;
+        const reconciledState = role === "admin"
+          ? mergeSchoolStates(latestLocalState, confirmedState)
+          : confirmedState;
+        if (getSchoolStateFingerprint(reconciledState) !== getSchoolStateFingerprint(latestLocalState)) {
+          stateRef.current = reconciledState;
+          setState(reconciledState);
+          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(reconciledState));
+        }
+        lastSyncedFingerprint.current = confirmedFingerprint;
+        automaticRetryAt.current = 0;
+        automaticRetryDelay.current = 2000;
+      } catch (error) {
+        const cancellation = error as { name?: string; message?: string };
+        const cancellationName = cancellation?.name?.toLowerCase() ?? "";
+        const cancellationMessage = cancellation?.message?.toLowerCase() ?? "";
+        if (cancellationName.includes("cancel") || cancellationName === "aborterror" || cancellationMessage.includes("cancelled") || cancellationMessage.includes("canceled")) {
+          // Keep local data and let the next foreground/polling sync retry quietly.
+          return;
+        }
+        automaticRetryAt.current = Date.now() + automaticRetryDelay.current;
+        automaticRetryDelay.current = Math.min(automaticRetryDelay.current * 2, 60_000);
+        const message = error instanceof Error ? error.message : "Cloud sync could not be completed.";
+        setSyncError(
+          message.includes("not been added") || message.includes("not been assigned")
+            ? "This Gmail has not been added by the school administrator."
+            : `Cloud sync failed: ${message}. Your updates remain saved on this device.`,
+        );
+      } finally {
+        syncInProgress.current = false;
+        setIsSyncing(false);
       }
-      lastSyncedFingerprint.current = confirmedFingerprint;
-      automaticRetryAt.current = 0;
-      automaticRetryDelay.current = 2000;
-    } catch (error) {
-      const cancellation = error as { name?: string; message?: string };
-      const cancellationName = cancellation?.name?.toLowerCase() ?? "";
-      const cancellationMessage = cancellation?.message?.toLowerCase() ?? "";
-      if (cancellationName.includes("cancel") || cancellationName === "aborterror" || cancellationMessage.includes("cancelled") || cancellationMessage.includes("canceled")) {
-        // A query may be cancelled when the screen changes or the app backgrounds.
-        // Keep local data and let the next foreground/polling sync retry quietly.
-        return;
-      }
-      automaticRetryAt.current = Date.now() + automaticRetryDelay.current;
-      automaticRetryDelay.current = Math.min(automaticRetryDelay.current * 2, 60_000);
-      const message = error instanceof Error ? error.message : "Cloud sync could not be completed.";
-      setSyncError(
-        message.includes("not been added") || message.includes("not been assigned")
-          ? "This Gmail has not been added by the school administrator."
-          : `Cloud sync failed: ${message}. Your updates remain saved on this device.`,
-      );
+    })();
+
+    syncPromiseRef.current = syncTask;
+    try {
+      await syncTask;
     } finally {
-      syncInProgress.current = false;
-      setIsSyncing(false);
+      if (syncPromiseRef.current === syncTask) syncPromiseRef.current = null;
     }
   }, [cloudSchoolQuery, cloudSchoolUpsert, isAuthenticated, isLoading, schoolAccessQuery]);
+
+  const retrySchoolAccess = useCallback(async () => {
+    const result = await schoolAccessQuery.refetch({ throwOnError: true, cancelRefetch: false });
+    if (!result.data?.role) throw new Error("The signed-in account has no assigned school role.");
+    await syncNow();
+  }, [schoolAccessQuery.refetch, syncNow]);
 
   const schoolFingerprint = useMemo(() => getSchoolStateFingerprint(state), [state]);
   const workspaceIdentity: SchoolIdentity = schoolAccessQuery.data?.workspaceName
@@ -1414,6 +1450,9 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
       cloudSync: {
         isAuthenticated,
         isSyncing,
+        accessLoading: isAuthenticated && schoolAccessQuery.isLoading,
+        accessError: schoolAccessQuery.error instanceof Error ? schoolAccessQuery.error.message : undefined,
+        retryAccess: retrySchoolAccess,
         status: authLoading
           ? "local"
           : !isAuthenticated
@@ -1449,7 +1488,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         syncNow,
       },
     }),
-    [accessRole, assignSchoolAccess, authLoading, canEditStudentDetails, canManageSchool, canRecordAttendance, commit, displayState, isAdministrator, isAuthenticated, isLoading, isSharedGuest, isSyncing, notices, pushStatus, registerPushNotifications, removeSchoolAccess, schoolAccessQuery.data?.email, schoolAccessQuery.data?.teacherId ?? undefined, schoolAccessQuery.data?.workspaceKey, schoolAttendanceSave, schoolMarksSave, schoolProxySaveBatch, schoolProxyRemove, schoolStudentArchive, schoolStudentBulkUpdate, schoolStudentCreate, schoolStudentUpdate, state, syncError, syncNow, unreadNoticeIds, user?.email, user?.name, workspaceIdentity, workspaceIdentityUpdate],
+    [accessRole, assignSchoolAccess, authLoading, canEditStudentDetails, canManageSchool, canRecordAttendance, commit, displayState, isAdministrator, isAuthenticated, isLoading, isSharedGuest, isSyncing, notices, pushStatus, registerPushNotifications, removeSchoolAccess, retrySchoolAccess, schoolAccessQuery.data?.email, schoolAccessQuery.data?.teacherId ?? undefined, schoolAccessQuery.data?.workspaceKey, schoolAccessQuery.error, schoolAccessQuery.isLoading, schoolAttendanceSave, schoolMarksSave, schoolProxySaveBatch, schoolProxyRemove, schoolStudentArchive, schoolStudentBulkUpdate, schoolStudentCreate, schoolStudentUpdate, state, syncError, syncNow, unreadNoticeIds, user?.email, user?.name, workspaceIdentity, workspaceIdentityUpdate],
   );
 
   return <SchoolDataContext.Provider value={value}>{children}</SchoolDataContext.Provider>;
