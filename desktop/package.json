@@ -1,12 +1,15 @@
 {
   "name": "shree-saraswati-school-desktop",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "private": true,
-  "description": "Windows desktop launcher for Shree Saraswati Secondary School",
+  "description": "Windows desktop app for Shree Saraswati Secondary School",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win nsis --x64"
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2"
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -20,6 +23,7 @@
     },
     "files": [
       "main.cjs",
+      "preload.cjs",
       "package.json"
     ],
     "win": {
@@ -39,6 +43,15 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Shree Saraswati School"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "saraswati3910-arch",
+        "repo": "school-app-2026",
+        "releaseType": "release"
+      }
+    ],
+    "updateManifest": false
   }
 }
