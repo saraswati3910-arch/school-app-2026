@@ -52,6 +52,7 @@ export default function AccountingScreen() {
   const [customLineAmount, setCustomLineAmount] = useState("");
   const [customBillNote, setCustomBillNote] = useState("");
   const [customBillLines, setCustomBillLines] = useState<CustomBillLine[]>([]);
+  const [customBillGenerating, setCustomBillGenerating] = useState(false);
   const [reversalReason, setReversalReason] = useState("");
   const [receiptFormat, setReceiptFormat] = useState<"a4-two-copy" | "thermal">("a4-two-copy");
   const [saving, setSaving] = useState(false);
@@ -194,6 +195,29 @@ export default function AccountingScreen() {
     const receiptSummary = summarizeFeeAccount(classItems, adjustments, paymentsAtReceipt, selectedStudent.id, academicYear);
     try { await exportFeeReceipt({ payment, student: selectedStudent, school: schoolIdentity, summary: receiptSummary, format: receiptFormat }); }
     catch (error) { Alert.alert("Receipt unavailable", error instanceof Error ? error.message : "Please try again."); }
+  };
+
+  const generateCustomBill = async () => {
+    if (customBillGenerating) return;
+    setCustomBillGenerating(true);
+    try {
+      await exportCustomBill({
+        title: customBillTitle,
+        recipientName: customRecipientName,
+        billNumber: customBillNumber,
+        academicYear,
+        lines: customBillLines,
+        note: customBillNote,
+        school: schoolIdentity,
+      });
+    } catch (error) {
+      Alert.alert(
+        "Could not create custom bill",
+        error instanceof Error ? error.message : "Please check the internet connection and try again.",
+      );
+    } finally {
+      setCustomBillGenerating(false);
+    }
   };
 
   const defaultHeads = async () => {
@@ -343,9 +367,8 @@ export default function AccountingScreen() {
           {customBillLines.map((item, index) => <View key={index} style={styles.customLineRow}><View style={styles.grow}><Text style={styles.bodyText}>{item.title}</Text><Text style={styles.hint}>Rs. {item.amount.toLocaleString("en-IN")}</Text></View><Pressable onPress={() => setCustomBillLines((previous) => previous.filter((_, itemIndex) => itemIndex !== index))}><Text style={styles.removeText}>Remove</Text></Pressable></View>)}
           <Field label="Note (optional)" onChangeText={setCustomBillNote} value={customBillNote} placeholder="थप विवरण" />
           <Text style={styles.summaryValue}>Total: Rs. {customBillLines.reduce((sum, item) => sum + item.amount, 0).toLocaleString("en-IN")}</Text>
-          <AppButton disabled={!customRecipientName.trim() || !customBillTitle.trim() || customBillLines.length === 0} icon="print" label="Generate blank / custom bill (A4 2 copies)" onPress={() => {
-            void exportCustomBill({ title: customBillTitle, recipientName: customRecipientName, billNumber: customBillNumber, academicYear, lines: customBillLines, note: customBillNote, school: schoolIdentity }).catch((error) => Alert.alert("Could not create custom bill", error instanceof Error ? error.message : "Please try again."));
-          }} />
+          <AppButton disabled={customBillGenerating || !customRecipientName.trim() || !customBillTitle.trim() || customBillLines.length === 0} icon="print" label={customBillGenerating ? "Preparing PDF..." : "Generate blank / custom bill (A4 2 copies)"} onPress={() => void generateCustomBill()} />
+          {customBillGenerating ? <Text style={styles.hint}>PDF बनाउँदैछु। तयार भएपछि Windows को PDF viewer खुल्नेछ।</Text> : null}
         </View>
         </View>
       </ScrollView>

@@ -29,6 +29,13 @@ jobs:
         run: npm install --no-audit --no-fund
         working-directory: desktop
 
+      - name: Validate Windows desktop shell syntax
+        run: |
+          node --check main.cjs
+          node --check preload.cjs
+          node -e "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8'))"
+        working-directory: desktop
+
       - name: Prepare GitHub release before uploading updater files
         uses: actions/github-script@v7
         with:

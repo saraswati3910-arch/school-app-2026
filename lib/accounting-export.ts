@@ -6,6 +6,7 @@ import { NotoSansDevanagari_700Bold } from "@expo-google-fonts/noto-sans-devanag
 import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import { formatCoveredNepaliMonths, type FeeAccountSummary, type FeePayment } from "@/lib/accounting";
+import { bytesToBase64 } from "@/lib/pdf-utils";
 import type { SchoolIdentity, Student } from "@/lib/school-data";
 
 type ReceiptFormat = "a4-two-copy" | "thermal";
@@ -28,6 +29,10 @@ async function loadFontBytes(assetModule: number): Promise<Uint8Array> {
 function money(value: number) {
   return `Rs. ${Math.round(value).toLocaleString("en-IN")}`;
 }
+
+type DesktopPdfBridge = {
+  openPdf?: (pdfBase64: string, fileName: string) => Promise<{ success: boolean }>;
+};
 
 function deliverBrowserBlob(blob: Blob, fileName: string, pdfWindow?: Window | null) {
   const url = URL.createObjectURL(blob);
@@ -132,8 +137,7 @@ export async function exportFeeReceipt(input: ReceiptInput) {
     deliverBrowserBlob(new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }), fileName, pdfWindow);
     return;
   }
-  const binary = String.fromCharCode(...bytes);
-  const base64 = globalThis.btoa(binary);
+  const base64 = bytesToBase64(bytes);
   const uri = `${FileSystem.cacheDirectory}${fileName}`;
   await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
   if (!(await Sharing.isAvailableAsync())) throw new Error("PDF sharing is not available on this device.");
@@ -154,10 +158,13 @@ export type CustomBillInput = {
 };
 
 export async function exportCustomBill(input: CustomBillInput) {
-  // Reserve the PDF window inside the print-button click before async font loading.
-  // Electron only opens this trusted blank window, then the generated blob PDF is
-  // loaded into it so the user gets the normal PDF print controls.
-  const pdfWindow = Platform.OS === "web" ? window.open("", "_blank") : null;
+  // The Windows desktop wrapper opens generated PDFs through a native IPC bridge.
+  // This avoids relying on popup permissions while the fonts and PDF are loading.
+  const desktopBridge = Platform.OS === "web"
+    ? (window as Window & { schoolDesktop?: DesktopPdfBridge }).schoolDesktop
+    : undefined;
+  // Normal browsers still reserve their print tab synchronously during the click.
+  const pdfWindow = Platform.OS === "web" && !desktopBridge?.openPdf ? window.open("", "_blank") : null;
   const { PDFDocument, rgb } = await import("pdf-lib");
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
@@ -213,11 +220,15 @@ export async function exportCustomBill(input: CustomBillInput) {
   const safeTitle = (input.title || "custom-bill").replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 40);
   const fileName = `${safeTitle}-${Date.now()}.pdf`;
   if (Platform.OS === "web") {
+    if (desktopBridge?.openPdf) {
+      const result = await desktopBridge.openPdf(bytesToBase64(bytes), fileName);
+      if (!result?.success) throw new Error("Windows could not open the generated PDF.");
+      return;
+    }
     deliverBrowserBlob(new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }), fileName, pdfWindow);
     return;
   }
-  const binary = String.fromCharCode(...bytes);
-  const base64 = globalThis.btoa(binary);
+  const base64 = bytesToBase64(bytes);
   const uri = `${FileSystem.cacheDirectory}${fileName}`;
   await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
   if (!(await Sharing.isAvailableAsync())) throw new Error("PDF sharing is not available on this device.");
