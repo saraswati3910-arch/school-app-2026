@@ -233,11 +233,15 @@ export async function exportCustomBill(input: CustomBillInput) {
   const safeTitle = (input.title || "custom-bill").replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 40);
   const fileName = `${safeTitle}-${Date.now()}.pdf`;
   if (Platform.OS === "web") {
+    if (desktopBridge?.openPdf) {
+      const result = await desktopBridge.openPdf(bytesToBase64(bytes), fileName);
+      if (!result?.success) throw new Error("Windows could not open the generated PDF.");
+      return;
+    }
     deliverBrowserBlob(new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }), fileName, pdfWindow);
     return;
   }
-  const binary = String.fromCharCode(...bytes);
-  const base64 = globalThis.btoa(binary);
+  const base64 = bytesToBase64(bytes);
   const uri = `${FileSystem.cacheDirectory}${fileName}`;
   await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
   if (!(await Sharing.isAvailableAsync())) throw new Error("PDF sharing is not available on this device.");
