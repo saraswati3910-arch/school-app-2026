@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("schoolDesktop", {
   reload: () => ipcRenderer.send("navigation:reload"),
   checkForUpdates: () => ipcRenderer.send("updates:check"),
   installUpdate: () => ipcRenderer.send("updates:install"),
+  openPdf: (pdfBase64, fileName) => ipcRenderer.invoke("pdf:open", { pdfBase64, fileName }),
   onUpdateStatus: (callback) => {
     if (typeof callback !== "function") return () => {};
     const listener = (_event, status) => callback(status);
