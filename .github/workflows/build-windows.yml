@@ -7,13 +7,44 @@ on:
     paths:
       - "desktop/**"
       - ".github/workflows/build-windows.yml"
+  pull_request:
+    paths:
+      - "desktop/**"
+      - ".github/workflows/build-windows.yml"
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  validate-desktop:
+    name: Validate Windows desktop icon and shell
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install desktop dependencies
+        run: npm install --no-audit --no-fund
+        working-directory: desktop
+
+      - name: Generate and validate Windows icon
+        run: |
+          npm run build:icon
+          node --check main.cjs
+          node --check preload.cjs
+          node --check scripts/build-icon.mjs
+          node -e "const fs=require('node:fs'); const p=JSON.parse(fs.readFileSync('package.json','utf8')); const b=fs.readFileSync('assets/school-app-icon.ico'); if(b.readUInt16LE(0)!==0 || b.readUInt16LE(2)!==1 || b.readUInt16LE(4)<4) throw new Error('Invalid Windows ICO resource'); if(p.build.win.icon!=='assets/school-app-icon.ico' || p.build.nsis.installerIcon!=='assets/school-app-icon.ico' || p.build.nsis.uninstallerIcon!=='assets/school-app-icon.ico') throw new Error('Windows icon configuration mismatch');"
+        working-directory: desktop
+
   build-windows:
+    if: github.event_name != 'pull_request'
+    needs: validate-desktop
     name: Build and publish Windows 64-bit setup
     runs-on: windows-latest
     steps:
