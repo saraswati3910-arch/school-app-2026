@@ -29,6 +29,7 @@ function createAuthContext(): { ctx: TrpcContext; clearedCookies: CookieCall[] }
     user,
     req: {
       protocol: "https",
+      hostname: "school-app-2026.onrender.com",
       headers: {},
     } as TrpcContext["req"],
     res: {
