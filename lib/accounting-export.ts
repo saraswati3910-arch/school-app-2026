@@ -201,7 +201,7 @@ export async function exportCustomBill(input: CustomBillInput) {
     rule(y + 8);
     text("Total", left + 12, y - 12, 10, bold);
     page.drawText(money(total), { x: left + width - 112, y: y - 12, size: 10, font: bold, color: navy });
-    if (input.note) text(`Note: ${input.note}`, left + 12, y - 36, 8, regular, muted);
+    if (input.note) text(`Note: ${input.note}`, left + 12, y - 24, 8, regular, muted);
     page.drawLine({ start: { x: left + width - 180, y: top - height + 35 }, end: { x: left + width - 12, y: top - height + 35 }, thickness: 0.8, color: navy });
     text("Received by / Authorized signature", left + width - 180, top - height + 20, 7, regular, muted);
   };
