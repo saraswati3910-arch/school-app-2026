@@ -18,6 +18,15 @@ function sendUpdateStatus(status) {
   }
 }
 
+function isAppOrigin(rawUrl) {
+  try {
+    const url = new URL(rawUrl);
+    return url.protocol === "https:" && url.origin === APP_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
 function isTrustedNavigation(rawUrl) {
   try {
     const url = new URL(rawUrl);
@@ -268,8 +277,7 @@ app.whenReady().then(() => {
 
   const appSession = session.fromPartition("persist:shree-saraswati-school");
   appSession.setPermissionRequestHandler((webContents, permission, callback) => {
-    const origin = webContents.getURL();
-    const allowed = origin.startsWith(APP_ORIGIN) && permission === "notifications";
+    const allowed = isAppOrigin(webContents.getURL()) && permission === "notifications";
     callback(allowed);
   });
 

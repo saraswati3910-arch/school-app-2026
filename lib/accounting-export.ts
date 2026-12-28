@@ -5,7 +5,7 @@ import { NotoSansDevanagari_400Regular } from "@expo-google-fonts/noto-sans-deva
 import { NotoSansDevanagari_700Bold } from "@expo-google-fonts/noto-sans-devanagari/700Bold";
 import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
-import type { FeeAccountSummary, FeePayment } from "@/lib/accounting";
+import { formatCoveredNepaliMonths, type FeeAccountSummary, type FeePayment } from "@/lib/accounting";
 import type { SchoolIdentity, Student } from "@/lib/school-data";
 
 type ReceiptFormat = "a4-two-copy" | "thermal";
@@ -108,7 +108,8 @@ export async function exportFeeReceipt(input: ReceiptInput) {
     }
     rule(y + 5);
     text(`Payment mode: ${input.payment.method.toUpperCase()}`, left + 10, y - 10, narrow ? 7 : 9, bold);
-    if (input.payment.note) text(`Note: ${input.payment.note}`, left + 10, y - (narrow ? 20 : 25), narrow ? 6 : 8, regular, muted);
+    text(`Months covered: ${formatCoveredNepaliMonths(input.payment.coveredMonths)}`, left + 10, y - (narrow ? 22 : 25), narrow ? 5 : 8, regular, muted);
+    if (input.payment.note) text(`Note: ${input.payment.note}`, left + 10, y - (narrow ? 35 : 40), narrow ? 5 : 8, regular, muted);
     const signY = top - height + (narrow ? 22 : 28);
     page.drawLine({ start: { x: left + width - (narrow ? 125 : 175), y: signY + 18 }, end: { x: left + width - 8, y: signY + 18 }, thickness: 0.8, color: navy });
     text("Received by / Authorized signature", left + width - (narrow ? 125 : 175), signY + 5, narrow ? 5 : 7, regular, muted);
@@ -200,13 +201,13 @@ export async function exportCustomBill(input: CustomBillInput) {
     rule(y + 8);
     text("Total", left + 12, y - 12, 10, bold);
     page.drawText(money(total), { x: left + width - 112, y: y - 12, size: 10, font: bold, color: navy });
-    if (input.note) text(`Note: ${input.note}`, left + 12, y - 36, 8, regular, muted);
+    if (input.note) text(`Note: ${input.note}`, left + 12, y - 24, 8, regular, muted);
     page.drawLine({ start: { x: left + width - 180, y: top - height + 35 }, end: { x: left + width - 12, y: top - height + 35 }, thickness: 0.8, color: navy });
     text("Received by / Authorized signature", left + width - 180, top - height + 20, 7, regular, muted);
   };
   drawCopy(820, "School Copy");
   page.drawLine({ start: { x: 28, y: 421 }, end: { x: 567, y: 421 }, thickness: 0.7, color: line, dashArray: [4, 4] });
-  drawCopy(405, "Customer Copy");
+  drawCopy(405, "Guardian Copy");
 
   const bytes = await pdf.save();
   const safeTitle = (input.title || "custom-bill").replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 40);

@@ -3,7 +3,7 @@
 This is a Windows desktop wrapper for the live school web application:
 
 - App URL: https://school-app-2026.onrender.com
-- Package version: 1.2.2
+- Package version: 1.2.6
 - Installer target: Windows 10/11, 64-bit (NSIS setup .exe)
 
 ## Important architecture note

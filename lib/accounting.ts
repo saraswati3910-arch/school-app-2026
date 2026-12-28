@@ -49,6 +49,13 @@ export const NEPALI_MONTHS: { value: NepaliMonth; label: string }[] = [
   { value: "Magh", label: "माघ" }, { value: "Falgun", label: "फागुन" }, { value: "Chaitra", label: "चैत" },
 ];
 
+/** Formats receipt month allocations in the school's Nepali calendar order. */
+export function formatCoveredNepaliMonths(months?: NepaliMonth[]): string {
+  if (!months?.length) return "Not specified";
+  const selected = new Set(months);
+  return NEPALI_MONTHS.filter((month) => selected.has(month.value)).map((month) => month.label).join(", ");
+}
+
 export type FeePaymentMethod = "cash" | "bank" | "online" | "cheque";
 
 export type FeePayment = {

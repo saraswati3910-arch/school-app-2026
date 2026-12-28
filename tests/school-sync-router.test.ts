@@ -46,7 +46,7 @@ const workspace = { id: 24, workspaceKey: "shree-saraswati-secondary-school", sc
 const emptyState = { students: [], teachers: [], attendanceRecords: [], proxyAssignments: [], routineEntries: [], examSubjects: [], examRecords: [] };
 const stateUpdatedAt = new Date("2026-08-27T09:00:00.000Z");
 
-function access(role: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher", teacherId?: string) {
+function access(role: "admin" | "viewer" | "attendance_teacher" | "class_teacher" | "attendance_class_teacher" | "accountant", teacherId?: string) {
   return { workspace, member: { id: 1, workspaceId: workspace.id, email: "member@gmail.com", role, teacherId: teacherId ?? null, createdAt: new Date(), updatedAt: new Date() } };
 }
 
@@ -253,6 +253,116 @@ describe("shared school workspace router", () => {
     expect(JSON.parse(stored.stateJson).feePayments[0].coveredMonths).toEqual(["Baisakh", "Jestha"]);
   });
 
+  it("allows accountants to add fee payments without replacing the school register", async () => {
+    const timestamp = stateUpdatedAt.toISOString();
+    const student = {
+      id: "student-accountant",
+      fullName: "Accountant Test Student",
+      classNumber: 4,
+      dateOfBirth: "2075-01-01",
+      parentNames: "Private Parent",
+      guardianName: "Guardian",
+      guardianPhone: "9800000000",
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      isActive: true,
+    };
+    const feeHead = { id: "fee-monthly", name: "Monthly Tuition", isActive: true, createdAt: timestamp, updatedAt: timestamp };
+    const feeStructure = {
+      id: "fee-structure-4",
+      classNumber: 4,
+      academicYear: "2083",
+      items: [{ feeHeadId: feeHead.id, amount: 1000, frequency: "one_time" as const, periods: 1 }],
+      isActive: true,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    const existingState = {
+      ...emptyState,
+      students: [student],
+      teachers: [{ id: "teacher-1", fullName: "Existing Teacher", subject: "Science", homeClass: 4, isAvailable: true, createdAt: timestamp, updatedAt: timestamp }],
+      feeHeads: [feeHead],
+      classFeeStructures: [feeStructure],
+      studentFeeAdjustments: [],
+      feePayments: [],
+    };
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("accountant"));
+    dbMocks.getSchoolWorkspaceState.mockResolvedValue({
+      stateJson: JSON.stringify(existingState),
+      stateUpdatedAt,
+      workspaceId: workspace.id,
+    });
+    const caller = appRouter.createCaller(authenticatedContext());
+    const accountantState: Parameters<typeof caller.schoolSync.upsert>[0]["state"] = {
+      ...emptyState,
+      students: [{ ...student, dateOfBirth: "", parentNames: "", guardianName: "Guardian", guardianPhone: "" }],
+      feeHeads: [feeHead],
+      classFeeStructures: [feeStructure],
+      studentFeeAdjustments: [],
+      feePayments: [{
+        id: "accountant-payment-1",
+        receiptNumber: "FEE-2083-000001",
+        studentId: student.id,
+        academicYear: "2083",
+        paidAt: timestamp,
+        method: "cash",
+        amount: 500,
+        receivedBy: "accountant@gmail.com",
+        updatedAt: timestamp,
+      }],
+    };
+
+    await caller.schoolSync.upsert({ state: accountantState, stateUpdatedAt: timestamp });
+
+    const stored = JSON.parse(dbMocks.upsertSchoolWorkspaceState.mock.calls[0]?.[1].stateJson);
+    expect(stored.students).toEqual([student]);
+    expect(stored.teachers).toEqual(existingState.teachers);
+    expect(stored.feePayments).toMatchObject([{ id: "accountant-payment-1", amount: 500, receivedBy: "member@gmail.com" }]);
+  });
+
+  it("prevents accountants from changing or deleting a posted receipt", async () => {
+    const timestamp = stateUpdatedAt.toISOString();
+    const student = {
+      id: "student-accountant",
+      fullName: "Accountant Test Student",
+      classNumber: 4,
+      dateOfBirth: "",
+      parentNames: "",
+      guardianName: "Guardian",
+      guardianPhone: "",
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      isActive: true,
+    };
+    const feePayment = {
+      id: "posted-payment",
+      receiptNumber: "FEE-2083-000001",
+      studentId: student.id,
+      academicYear: "2083",
+      paidAt: timestamp,
+      method: "cash" as const,
+      amount: 500,
+      receivedBy: "member@gmail.com",
+      updatedAt: timestamp,
+    };
+    const existingState = { ...emptyState, students: [student], feePayments: [feePayment] };
+    dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("accountant"));
+    dbMocks.getSchoolWorkspaceState.mockResolvedValue({
+      stateJson: JSON.stringify(existingState),
+      stateUpdatedAt,
+      workspaceId: workspace.id,
+    });
+    const caller = appRouter.createCaller(authenticatedContext());
+    const editedState: Parameters<typeof caller.schoolSync.upsert>[0]["state"] = {
+      ...existingState,
+      feePayments: [{ ...feePayment, amount: 400 }],
+    };
+
+    await expect(caller.schoolSync.upsert({ state: editedState, stateUpdatedAt: timestamp }))
+      .rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(dbMocks.upsertSchoolWorkspaceState).not.toHaveBeenCalled();
+  });
+
   it("allows a viewer to read but not upload the school register", async () => {
     dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("viewer"));
     dbMocks.getSchoolWorkspaceState.mockResolvedValue({ stateJson: JSON.stringify(emptyState), stateUpdatedAt, workspaceId: workspace.id });
@@ -269,10 +379,12 @@ describe("shared school workspace router", () => {
     const caller = appRouter.createCaller(authenticatedContext("saraswati3910@gmail.com"));
 
     await caller.schoolAccess.assignTeacher({ email: "teacher@gmail.com", role: "attendance_teacher", teacherId: "teacher-1" });
+    await caller.schoolAccess.assignTeacher({ email: "accountant@gmail.com", role: "accountant" });
     await caller.schoolAccess.removeTeacher({ email: "teacher@gmail.com" });
     await expect(caller.schoolAccess.assignTeacher({ email: "saraswati3910@gmail.com", role: "viewer" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
     expect(dbMocks.upsertSchoolWorkspaceMember).toHaveBeenCalledWith({ workspaceId: workspace.id, email: "teacher@gmail.com", role: "attendance_teacher", teacherId: "teacher-1" });
+    expect(dbMocks.upsertSchoolWorkspaceMember).toHaveBeenCalledWith({ workspaceId: workspace.id, email: "accountant@gmail.com", role: "accountant", teacherId: undefined });
     expect(dbMocks.removeSchoolWorkspaceMember).toHaveBeenCalledWith(workspace.id, "teacher@gmail.com");
   });
 
