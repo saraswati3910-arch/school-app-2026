@@ -34,6 +34,7 @@ jobs:
           node --check main.cjs
           node --check preload.cjs
           node -e "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8'))"
+          node -e "const s=require('node:fs').readFileSync('main.cjs','utf8'); if (!s.includes('autoUpdater.quitAndInstall(true, true)')) throw new Error('Windows updates must install silently in the existing installation directory')"
         working-directory: desktop
 
       - name: Prepare GitHub release before uploading updater files

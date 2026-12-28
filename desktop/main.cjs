@@ -305,7 +305,8 @@ ipcMain.on("updates:check", async (event) => {
 });
 ipcMain.on("updates:install", (event) => {
   if (event.sender !== mainWindow?.webContents || !updateDownloaded) return;
-  autoUpdater.quitAndInstall(false, true);
+  // Silent NSIS update reuses the registered installation directory instead of reopening setup.
+  autoUpdater.quitAndInstall(true, true);
 });
 
 app.whenReady().then(() => {
