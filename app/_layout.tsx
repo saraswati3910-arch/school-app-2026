@@ -88,6 +88,7 @@ export default function RootLayout() {
           <SchoolDataProvider>
             <Stack screenOptions={{ headerShown: false }}>
               <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="accounting" />
               <Stack.Screen name="routine" />
               <Stack.Screen name="proxy-summary" />
               <Stack.Screen name="guest-login" />
