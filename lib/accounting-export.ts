@@ -35,20 +35,50 @@ type DesktopPdfBridge = {
 };
 
 function deliverBrowserBlob(blob: Blob, fileName: string, pdfWindow?: Window | null) {
+  if (blob.size < 500 || blob.type !== "application/pdf") {
+    throw new Error("PDF was generated without readable bill content. Please try again.");
+  }
+
   const url = URL.createObjectURL(blob);
   if (pdfWindow && !pdfWindow.closed) {
-    pdfWindow.document.title = fileName;
-    pdfWindow.location.href = url;
+    // Keep a visible fallback on the opened tab. Some browsers show a blank
+    // native PDF viewer for blob URLs; the download/open links still work.
+    const safeName = fileName.replace(/[&<>"']/g, (character) => {
+      if (character === "&") return "&amp;";
+      if (character === "<") return "&lt;";
+      if (character === ">") return "&gt;";
+      if (character === '"') return "&quot;";
+      return "&#39;";
+    });
+    pdfWindow.document.open();
+    pdfWindow.document.write(`<!doctype html>
+      <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+      <title>${safeName}</title>
+      <style>
+        html,body{margin:0;width:100%;height:100%;font:14px Arial,sans-serif;background:#eef2f6;color:#172b3a}
+        .toolbar{height:48px;display:flex;align-items:center;gap:12px;padding:0 16px;background:#fff;border-bottom:1px solid #ccd5df;box-sizing:border-box}
+        .toolbar a{color:#0759a5;font-weight:600;text-decoration:none}
+        .viewer{width:100%;height:calc(100% - 48px);border:0;background:#fff}
+      </style></head><body>
+      <div class="toolbar"><strong>${safeName}</strong><span>PDF नदेखिएमा:</span>
+      <a href="${url}" target="_blank" rel="noopener">PDF खोल्नुहोस्</a>
+      <a href="${url}" download="${safeName}">Download PDF</a></div>
+      <iframe class="viewer" title="Bill PDF" src="${url}"></iframe>
+      </body></html>`);
+    pdfWindow.document.close();
   } else {
     const link = document.createElement("a");
     link.href = url;
     link.download = fileName;
-    link.target = "_blank";
+    link.rel = "noopener";
     document.body.appendChild(link);
     link.click();
     link.remove();
   }
-  window.setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
+
+  // Keep the object URL alive long enough for the PDF viewer and fallback
+  // download link to finish loading, including slower mobile connections.
+  window.setTimeout(() => URL.revokeObjectURL(url), 30 * 60 * 1000);
 }
 
 export async function exportFeeReceipt(input: ReceiptInput) {
