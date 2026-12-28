@@ -44,6 +44,18 @@ function openBrowserPdfTab(): Window | null {
   return tab;
 }
 
+function showBrowserPdfError(pdfWindow: Window | null, error: unknown) {
+  if (!pdfWindow || pdfWindow.closed) return;
+  const message = error instanceof Error ? error.message : "An unexpected error occurred while preparing the PDF.";
+  try {
+    pdfWindow.document.open();
+    pdfWindow.document.write(`<!doctype html><html lang="ne"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>बिल बनाउन समस्या</title><style>body{font:16px Arial,sans-serif;padding:24px;color:#172b3a;background:#f8fafc}main{max-width:620px;margin:36px auto;padding:24px;background:white;border:1px solid #fecaca;border-radius:12px}h2{color:#b91c1c}p{line-height:1.6;overflow-wrap:anywhere}</style></head><body><main><h2>बिल तयार हुन सकेन</h2><p>PDF बनाउँदा समस्या आयो। कृपया यो सन्देश स्कूलको प्राविधिक सहयोगमा पठाउनुहोस्।</p><p><strong>त्रुटि:</strong> <span id="error"></span></p><button onclick="window.close()">बन्द गर्नुहोस्</button></main><script>document.getElementById("error").textContent=${JSON.stringify(message)};</script></body></html>`);
+    pdfWindow.document.close();
+  } catch {
+    // Keep the original error for the calling screen if the browser blocks the error page.
+  }
+}
+
 function deliverBrowserBlob(blob: Blob, fileName: string, pdfWindow?: Window | null) {
   if (blob.size < 500 || blob.type !== "application/pdf") {
     throw new Error("PDF was generated without readable bill content. Please try again.");
@@ -73,6 +85,7 @@ export async function exportFeeReceipt(input: ReceiptInput) {
   const pdfWindow = Platform.OS === "web"
     ? input.pdfWindow !== undefined ? input.pdfWindow : openBrowserPdfTab()
     : null;
+  try {
   const { PDFDocument, rgb } = await import("pdf-lib");
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
@@ -160,6 +173,10 @@ export async function exportFeeReceipt(input: ReceiptInput) {
   await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
   if (!(await Sharing.isAvailableAsync())) throw new Error("PDF sharing is not available on this device.");
   await Sharing.shareAsync(uri, { dialogTitle: "Print or share fee receipt", mimeType: "application/pdf" });
+  } catch (error) {
+    showBrowserPdfError(pdfWindow, error);
+    throw error;
+  }
 }
 
 
@@ -183,6 +200,7 @@ export async function exportCustomBill(input: CustomBillInput) {
     : undefined;
   // Normal browsers still reserve their print tab synchronously during the click.
   const pdfWindow = Platform.OS === "web" && !desktopBridge?.openPdf ? openBrowserPdfTab() : null;
+  try {
   const { PDFDocument, rgb } = await import("pdf-lib");
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
@@ -251,4 +269,8 @@ export async function exportCustomBill(input: CustomBillInput) {
   await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
   if (!(await Sharing.isAvailableAsync())) throw new Error("PDF sharing is not available on this device.");
   await Sharing.shareAsync(uri, { dialogTitle: "Print or share custom bill", mimeType: "application/pdf" });
+  } catch (error) {
+    showBrowserPdfError(pdfWindow, error);
+    throw error;
+  }
 }
