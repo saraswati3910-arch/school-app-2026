@@ -346,10 +346,6 @@ describe("shared school workspace router", () => {
       updatedAt: timestamp,
     };
     const existingState = { ...emptyState, students: [student], feePayments: [feePayment] };
-    const editedState: Parameters<typeof appRouter.createCaller(authenticatedContext()).schoolSync.upsert>[0]["state"] = {
-      ...existingState,
-      feePayments: [{ ...feePayment, amount: 400 }],
-    };
     dbMocks.getOrBootstrapSchoolWorkspaceAccess.mockResolvedValue(access("accountant"));
     dbMocks.getSchoolWorkspaceState.mockResolvedValue({
       stateJson: JSON.stringify(existingState),
@@ -357,6 +353,10 @@ describe("shared school workspace router", () => {
       workspaceId: workspace.id,
     });
     const caller = appRouter.createCaller(authenticatedContext());
+    const editedState: Parameters<typeof caller.schoolSync.upsert>[0]["state"] = {
+      ...existingState,
+      feePayments: [{ ...feePayment, amount: 400 }],
+    };
 
     await expect(caller.schoolSync.upsert({ state: editedState, stateUpdatedAt: timestamp }))
       .rejects.toMatchObject({ code: "FORBIDDEN" });
