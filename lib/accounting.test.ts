@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   nextReceiptNumber,
+  formatCoveredNepaliMonths,
   reverseFeePayment,
   summarizeFeeAccount,
   validateFeePayment,
@@ -71,6 +72,11 @@ describe("accounting fee calculations", () => {
     const summary = summarizeFeeAccount(classItems, adjustments, payments, "student-1", "2083");
     expect(() => validateFeePayment(12501, summary)).toThrow(/outstanding balance/);
     expect(() => validateFeePayment(12500, summary)).not.toThrow();
+  });
+
+  it("formats allocated Nepali months in calendar order", () => {
+    expect(formatCoveredNepaliMonths(["Jestha", "Baisakh"])).toBe("बैशाख, जेठ");
+    expect(formatCoveredNepaliMonths([])).toBe("Not specified");
   });
 
   it("creates readable sequential receipt numbers", () => {
