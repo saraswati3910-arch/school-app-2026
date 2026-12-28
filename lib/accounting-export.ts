@@ -6,7 +6,7 @@ import { NotoSansDevanagari_700Bold } from "@expo-google-fonts/noto-sans-devanag
 import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import { formatCoveredNepaliMonths, type FeeAccountSummary, type FeePayment } from "@/lib/accounting";
-import { bytesToBase64 } from "@/lib/pdf-utils";
+import { bytesToBase64, createPdfBlob } from "@/lib/pdf-utils";
 import type { SchoolIdentity, Student } from "@/lib/school-data";
 
 type ReceiptFormat = "a4-two-copy" | "thermal";
@@ -55,15 +55,16 @@ function deliverBrowserBlob(blob: Blob, fileName: string, pdfWindow?: Window | n
       <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
       <title>${safeName}</title>
       <style>
-        html,body{margin:0;width:100%;height:100%;font:14px Arial,sans-serif;background:#eef2f6;color:#172b3a}
-        .toolbar{height:48px;display:flex;align-items:center;gap:12px;padding:0 16px;background:#fff;border-bottom:1px solid #ccd5df;box-sizing:border-box}
-        .toolbar a{color:#0759a5;font-weight:600;text-decoration:none}
-        .viewer{width:100%;height:calc(100% - 48px);border:0;background:#fff}
+        html,body{margin:0;min-height:100%;font:16px Arial,sans-serif;background:#eef2f6;color:#172b3a}
+        main{max-width:560px;margin:48px auto;padding:24px;background:#fff;border-radius:12px;box-shadow:0 2px 12px #0001}
+        h2{font-size:20px;margin:0 0 12px}p{line-height:1.55}
+        a{display:block;margin:14px 0;padding:15px;border-radius:8px;text-align:center;background:#0759a5;color:#fff;font-weight:700;text-decoration:none}
+        a.secondary{background:#e8f0f8;color:#0759a5}
       </style></head><body>
-      <div class="toolbar"><strong>${safeName}</strong><span>PDF नदेखिएमा:</span>
-      <a href="${url}" target="_blank" rel="noopener">PDF खोल्नुहोस्</a>
-      <a href="${url}" download="${safeName}">Download PDF</a></div>
-      <iframe class="viewer" title="Bill PDF" src="${url}"></iframe>
+      <main><h2>PDF तयार भयो</h2><p><strong>${safeName}</strong></p>
+      <p>मोबाइल वा ब्राउजरमा PDF नदेखिएमा तलको विकल्प प्रयोग गर्नुहोस्।</p>
+      <a href="${url}" target="_blank" rel="noopener">PDF खोल्नुहोस् / Print गर्नुहोस्</a>
+      <a class="secondary" href="${url}" download="${safeName}">Download PDF</a></main>
       </body></html>`);
     pdfWindow.document.close();
   } else {
@@ -121,7 +122,7 @@ export async function exportFeeReceipt(input: ReceiptInput) {
     if (narrow) {
       text(`Receipt No: ${input.payment.receiptNumber}`, left + 10, top - 86, 7, bold);
       text(`Date: ${new Date(input.payment.paidAt).toLocaleDateString("en-GB")}`, left + 10, top - 99, 7);
-      text(`Name: ${input.student.guardianName || input.student.parentNames || "Not provided"}`, left + 10, top - 114, 7, bold);
+      text(`Student: ${input.student.fullName || "Not provided"}`, left + 10, top - 114, 7, bold);
       text(`Class: ${input.student.classNumber < 0 ? (input.student.classNumber === -2 ? "Nursery" : "KG") : input.student.classNumber}`, left + 10, top - 127, 7);
       text(`Guardian: ${input.student.guardianName || "Not listed"}`, left + 10, top - 140, 7);
       text(`Academic year: ${input.payment.academicYear}`, left + 10, top - 153, 7);
@@ -164,7 +165,7 @@ export async function exportFeeReceipt(input: ReceiptInput) {
   const bytes = await pdf.save();
   const fileName = `fee-${input.payment.receiptNumber}-${input.format}.pdf`;
   if (Platform.OS === "web") {
-    deliverBrowserBlob(new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }), fileName, pdfWindow);
+    deliverBrowserBlob(createPdfBlob(bytes), fileName, pdfWindow);
     return;
   }
   const base64 = bytesToBase64(bytes);
