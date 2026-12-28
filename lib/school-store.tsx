@@ -338,14 +338,19 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
     refetchInterval: 5000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
-    retry: false,
+    // Render Free may take time to wake after inactivity. Retry transient
+    // cold-start/network failures so the school register can recover itself.
+    retry: (failureCount) => failureCount < 4,
+    retryDelay: (attempt) => Math.min(2000 * 2 ** attempt, 15000),
   });
   const cloudSchoolUpsert = trpc.schoolSync.upsert.useMutation();
   const workspaceIdentityUpdate = trpc.schoolWorkspaces.updateIdentity.useMutation();
   const schoolAccessQuery = trpc.schoolAccess.me.useQuery(undefined, {
     enabled: isAuthenticated && !isLoading,
     refetchOnWindowFocus: false,
-    retry: false,
+    // Workspace access can fail transiently while the free API instance wakes.
+    retry: (failureCount) => failureCount < 4,
+    retryDelay: (attempt) => Math.min(2000 * 2 ** attempt, 15000),
   });
   const assignSchoolAccess = trpc.schoolAccess.assignTeacher.useMutation();
   const removeSchoolAccess = trpc.schoolAccess.removeTeacher.useMutation();
