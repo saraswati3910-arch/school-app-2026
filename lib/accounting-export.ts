@@ -1,6 +1,7 @@
 import * as FileSystem from "expo-file-system/legacy";
 import { Asset } from "expo-asset";
 import fontkit from "@pdf-lib/fontkit";
+import { PDFDocument, rgb } from "pdf-lib";
 import { NotoSansDevanagari_400Regular } from "@expo-google-fonts/noto-sans-devanagari/400Regular";
 import { NotoSansDevanagari_700Bold } from "@expo-google-fonts/noto-sans-devanagari/700Bold";
 import * as Sharing from "expo-sharing";
@@ -86,7 +87,6 @@ export async function exportFeeReceipt(input: ReceiptInput) {
     ? input.pdfWindow !== undefined ? input.pdfWindow : openBrowserPdfTab()
     : null;
   try {
-  const { PDFDocument, rgb } = await import("pdf-lib");
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
   const [regularBytes, boldBytes] = await Promise.all([loadFontBytes(NotoSansDevanagari_400Regular), loadFontBytes(NotoSansDevanagari_700Bold)]);
@@ -201,7 +201,6 @@ export async function exportCustomBill(input: CustomBillInput) {
   // Normal browsers still reserve their print tab synchronously during the click.
   const pdfWindow = Platform.OS === "web" && !desktopBridge?.openPdf ? openBrowserPdfTab() : null;
   try {
-  const { PDFDocument, rgb } = await import("pdf-lib");
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
   const [regularBytes, boldBytes] = await Promise.all([loadFontBytes(NotoSansDevanagari_400Regular), loadFontBytes(NotoSansDevanagari_700Bold)]);
