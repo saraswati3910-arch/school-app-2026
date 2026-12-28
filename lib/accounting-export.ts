@@ -34,6 +34,16 @@ type DesktopPdfBridge = {
   openPdf?: (pdfBase64: string, fileName: string) => Promise<{ success: boolean }>;
 };
 
+function openBrowserPdfTab(): Window | null {
+  const tab = window.open("", "_blank");
+  if (tab && !tab.closed) {
+    tab.document.open();
+    tab.document.write(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>बिल तयार हुँदैछ</title><style>body{font:16px Arial,sans-serif;padding:32px;color:#172b3a}main{max-width:520px;margin:40px auto;padding:24px;background:#f3f6fa;border-radius:12px}p{line-height:1.6}</style></head><body><main><h2>बिल तयार हुँदैछ…</h2><p>कृपया यो ट्याब बन्द नगर्नुहोस्। PDF तयार भएपछि यहीँ खुल्नेछ।</p></main></body></html>`);
+    tab.document.close();
+  }
+  return tab;
+}
+
 function deliverBrowserBlob(blob: Blob, fileName: string, pdfWindow?: Window | null) {
   if (blob.size < 500 || blob.type !== "application/pdf") {
     throw new Error("PDF was generated without readable bill content. Please try again.");
@@ -41,33 +51,11 @@ function deliverBrowserBlob(blob: Blob, fileName: string, pdfWindow?: Window | n
 
   const url = URL.createObjectURL(blob);
   if (pdfWindow && !pdfWindow.closed) {
-    // Keep a visible fallback on the opened tab. Some browsers show a blank
-    // native PDF viewer for blob URLs; the download/open links still work.
-    const safeName = fileName.replace(/[&<>"']/g, (character) => {
-      if (character === "&") return "&amp;";
-      if (character === "<") return "&lt;";
-      if (character === ">") return "&gt;";
-      if (character === '"') return "&quot;";
-      return "&#39;";
-    });
-    pdfWindow.document.open();
-    pdfWindow.document.write(`<!doctype html>
-      <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-      <title>${safeName}</title>
-      <style>
-        html,body{margin:0;min-height:100%;font:16px Arial,sans-serif;background:#eef2f6;color:#172b3a}
-        main{max-width:560px;margin:48px auto;padding:24px;background:#fff;border-radius:12px;box-shadow:0 2px 12px #0001}
-        h2{font-size:20px;margin:0 0 12px}p{line-height:1.55}
-        a{display:block;margin:14px 0;padding:15px;border-radius:8px;text-align:center;background:#0759a5;color:#fff;font-weight:700;text-decoration:none}
-        a.secondary{background:#e8f0f8;color:#0759a5}
-      </style></head><body>
-      <main><h2>PDF तयार भयो</h2><p><strong>${safeName}</strong></p>
-      <p>मोबाइल वा ब्राउजरमा PDF नदेखिएमा तलको विकल्प प्रयोग गर्नुहोस्।</p>
-      <a href="${url}" target="_blank" rel="noopener">PDF खोल्नुहोस् / Print गर्नुहोस्</a>
-      <a class="secondary" href="${url}" download="${safeName}">Download PDF</a></main>
-      </body></html>`);
-    pdfWindow.document.close();
+    // Navigate the reserved tab directly to the PDF. Avoid document.write-based
+    // intermediate viewers, which can remain blank in mobile browsers.
+    pdfWindow.location.href = url;
   } else {
+    // If popups are blocked, download the PDF in the current tab instead.
     const link = document.createElement("a");
     link.href = url;
     link.download = fileName;
@@ -77,14 +65,13 @@ function deliverBrowserBlob(blob: Blob, fileName: string, pdfWindow?: Window | n
     link.remove();
   }
 
-  // Keep the object URL alive long enough for the PDF viewer and fallback
-  // download link to finish loading, including slower mobile connections.
+  // Keep the object URL alive while the browser PDF viewer loads it.
   window.setTimeout(() => URL.revokeObjectURL(url), 30 * 60 * 1000);
 }
 
 export async function exportFeeReceipt(input: ReceiptInput) {
   const pdfWindow = Platform.OS === "web"
-    ? input.pdfWindow !== undefined ? input.pdfWindow : window.open("", "_blank")
+    ? input.pdfWindow !== undefined ? input.pdfWindow : openBrowserPdfTab()
     : null;
   const { PDFDocument, rgb } = await import("pdf-lib");
   const pdf = await PDFDocument.create();
@@ -195,7 +182,7 @@ export async function exportCustomBill(input: CustomBillInput) {
     ? (window as Window & { schoolDesktop?: DesktopPdfBridge }).schoolDesktop
     : undefined;
   // Normal browsers still reserve their print tab synchronously during the click.
-  const pdfWindow = Platform.OS === "web" && !desktopBridge?.openPdf ? window.open("", "_blank") : null;
+  const pdfWindow = Platform.OS === "web" && !desktopBridge?.openPdf ? openBrowserPdfTab() : null;
   const { PDFDocument, rgb } = await import("pdf-lib");
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
@@ -256,7 +243,7 @@ export async function exportCustomBill(input: CustomBillInput) {
       if (!result?.success) throw new Error("Windows could not open the generated PDF.");
       return;
     }
-    deliverBrowserBlob(new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }), fileName, pdfWindow);
+    deliverBrowserBlob(createPdfBlob(bytes), fileName, pdfWindow);
     return;
   }
   const base64 = bytesToBase64(bytes);
