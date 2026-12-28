@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { ErrorBoundaryProps } from "expo-router";
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, EmptyState, Field, PillSelector, schoolStyles } from "@/components/school-ui";
@@ -349,6 +350,7 @@ export default function AccountingScreen() {
             const rowSummary = summarizeFeeAccount(classItems, adjustments, payments, student.id, academicYear);
             return rowSummary.balance > 0 ? <Pressable key={student.id} onPress={() => { setSelectedStudentId(student.id); setStudentSearch(student.fullName); }} style={styles.dueRow}><Text style={styles.bodyText}>{student.fullName}</Text><Text style={styles.balanceValue}>Rs. {rowSummary.balance.toLocaleString("en-IN")}</Text></Pressable> : null;
           })}
+        </View>
 
         <View style={schoolStyles.card}>
           <Text style={styles.sectionTitle}>8. Blank / Custom bill</Text>
@@ -370,8 +372,22 @@ export default function AccountingScreen() {
           <AppButton disabled={customBillGenerating || !customRecipientName.trim() || !customBillTitle.trim() || customBillLines.length === 0} icon="print" label={customBillGenerating ? "Preparing PDF..." : "Generate blank / custom bill (A4 2 copies)"} onPress={() => void generateCustomBill()} />
           {customBillGenerating ? <Text style={styles.hint}>PDF बनाउँदैछु। तयार भएपछि Windows को PDF viewer खुल्नेछ।</Text> : null}
         </View>
-        </View>
       </ScrollView>
+    </ScreenContainer>
+  );
+}
+
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  return (
+    <ScreenContainer>
+      <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 14 }}>
+        <EmptyState
+          icon="error-outline"
+          title="Accounting could not load"
+          message={error.message || "An unexpected error occurred while opening the accounting page."}
+        />
+        <AppButton icon="refresh" label="Try again" onPress={retry} />
+      </View>
     </ScreenContainer>
   );
 }
