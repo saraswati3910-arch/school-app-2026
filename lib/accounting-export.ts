@@ -142,11 +142,6 @@ export async function exportFeeReceipt(input: ReceiptInput) {
   const bytes = await pdf.save();
   const fileName = `fee-${input.payment.receiptNumber}-${input.format}.pdf`;
   if (Platform.OS === "web") {
-    if (desktopBridge?.openPdf) {
-      const result = await desktopBridge.openPdf(bytesToBase64(bytes), fileName);
-      if (!result?.success) throw new Error("Windows could not open the generated PDF.");
-      return;
-    }
     deliverBrowserBlob(new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }), fileName, pdfWindow);
     return;
   }
