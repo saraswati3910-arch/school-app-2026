@@ -1,5 +1,7 @@
 const { app, BrowserWindow, Menu, shell, session, ipcMain } = require("electron");
 const { autoUpdater } = require("electron-updater");
+const fs = require("node:fs/promises");
+const path = require("node:path");
 
 const APP_URL = "https://school-app-2026.onrender.com";
 const APP_ORIGIN = new URL(APP_URL).origin;
@@ -244,6 +246,40 @@ autoUpdater.on("error", (error) => {
     text: "Update check failed",
     detail: error?.message || "Please check your internet connection and try again.",
   });
+});
+
+ipcMain.handle("pdf:open", async (event, payload) => {
+  if (event.sender !== mainWindow?.webContents) {
+    throw new Error("This window is not allowed to open school documents.");
+  }
+  if (!payload || typeof payload.pdfBase64 !== "string" || typeof payload.fileName !== "string") {
+    throw new Error("The generated PDF data is invalid.");
+  }
+  if (payload.pdfBase64.length < 8 || payload.pdfBase64.length > 20 * 1024 * 1024) {
+    throw new Error("The generated PDF is empty or too large to open.");
+  }
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(payload.pdfBase64) || payload.pdfBase64.length % 4 !== 0) {
+    throw new Error("The generated PDF data is not valid base64.");
+  }
+
+  const pdfBytes = Buffer.from(payload.pdfBase64, "base64");
+  if (pdfBytes.length < 5 || pdfBytes.subarray(0, 5).toString("ascii") !== "%PDF-") {
+    throw new Error("The generated document is not a valid PDF.");
+  }
+
+  const safeName = payload.fileName.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 80);
+  const fileName = safeName.toLowerCase().endsWith(".pdf") ? safeName : `${safeName}.pdf`;
+  const outputDirectory = path.join(app.getPath("temp"), "Shree Saraswati School", "Bills");
+  await fs.mkdir(outputDirectory, { recursive: true });
+  const outputPath = path.join(outputDirectory, `${Date.now()}-${fileName}`);
+  await fs.writeFile(outputPath, pdfBytes, { flag: "wx" });
+
+  const openError = await shell.openPath(outputPath);
+  if (openError) {
+    await fs.unlink(outputPath).catch(() => undefined);
+    throw new Error(`Windows could not open the PDF: ${openError}`);
+  }
+  return { success: true };
 });
 
 ipcMain.on("navigation:back", (event) => {
