@@ -269,7 +269,7 @@ app.whenReady().then(() => {
   const appSession = session.fromPartition("persist:shree-saraswati-school");
   appSession.setPermissionRequestHandler((webContents, permission, callback) => {
     const origin = webContents.getURL();
-    const allowed = origin.startsWith(APP_ORIGIN) && permission === "notifications";
+    const allowed = origin === APP_ORIGIN && permission === "notifications";
     callback(allowed);
   });
 
