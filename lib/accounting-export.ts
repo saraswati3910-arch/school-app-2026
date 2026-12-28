@@ -43,9 +43,13 @@ function deliverBrowserBlob(blob: Blob, fileName: string, pdfWindow?: Window | n
   if (pdfWindow && !pdfWindow.closed) {
     // Keep a visible fallback on the opened tab. Some browsers show a blank
     // native PDF viewer for blob URLs; the download/open links still work.
-    const safeName = fileName.replace(/[&<>"']/g, (character) => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-    })[character] ?? character);
+    const safeName = fileName.replace(/[&<>"']/g, (character) => {
+      if (character === "&") return "&amp;";
+      if (character === "<") return "&lt;";
+      if (character === ">") return "&gt;";
+      if (character === '"') return "&quot;";
+      return "&#39;";
+    });
     pdfWindow.document.open();
     pdfWindow.document.write(`<!doctype html>
       <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
