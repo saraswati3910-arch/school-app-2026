@@ -1,19 +1,21 @@
 {
   "name": "shree-saraswati-school-desktop",
-  "version": "1.2.8",
+  "version": "1.2.9",
   "private": true,
   "description": "Windows desktop app for Shree Saraswati Secondary School",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win nsis --x64"
+    "dist": "npm run build:icon && electron-builder --win nsis --x64",
+    "build:icon": "node scripts/build-icon.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.6.2"
   },
   "devDependencies": {
     "electron": "45.8.2",
-    "electron-builder": "^26.0.12"
+    "electron-builder": "^26.0.12",
+    "@resvg/resvg-js": "^2.6.2"
   },
   "build": {
     "appId": "com.app.schoolclassadmin.desktop",
@@ -24,7 +26,8 @@
     "files": [
       "main.cjs",
       "preload.cjs",
-      "package.json"
+      "package.json",
+      "assets/school-app-icon.ico"
     ],
     "win": {
       "target": [
@@ -35,14 +38,17 @@
           ]
         }
       ],
-      "artifactName": "Shree-Saraswati-School-Setup-${version}-${arch}.${ext}"
+      "artifactName": "Shree-Saraswati-School-Setup-${version}-${arch}.${ext}",
+      "icon": "assets/school-app-icon.ico"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Shree Saraswati School"
+      "shortcutName": "Shree Saraswati School",
+      "installerIcon": "assets/school-app-icon.ico",
+      "uninstallerIcon": "assets/school-app-icon.ico"
     },
     "publish": [
       {
