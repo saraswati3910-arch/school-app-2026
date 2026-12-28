@@ -134,6 +134,7 @@ function createWindow() {
     show: false,
     autoHideMenuBar: true,
     backgroundColor: "#F4F7FB",
+    icon: path.join(__dirname, "assets", "school-app-icon.ico"),
     webPreferences: {
       partition: "persist:shree-saraswati-school",
       preload: require("path").join(__dirname, "preload.cjs"),
