@@ -3,7 +3,7 @@
 This is a Windows desktop wrapper for the live school web application:
 
 - App URL: https://school-app-2026.onrender.com
-- Package version: 1.2.7
+- Package version: 1.2.8
 - Installer target: Windows 10/11, 64-bit (NSIS setup .exe)
 
 ## Important architecture note
@@ -28,5 +28,7 @@ The installer is written to `dist/`.
 Use the school's normal web/username login. Google sign-in may be subject to Google's restrictions on embedded browser windows; when that happens, use the school's assigned username and password or open the web app in Edge/Chrome.
 
 ## Data
+
+Windows updates are downloaded and installed from the app's Check Update button. The silent NSIS update reuses the registered installation directory; it does not require downloading and manually launching a separate setup file for every release.
 
 The desktop shell does not keep a separate school database. School records remain in the same cloud backend used by the APK and website. Keep using the app's normal save/sync process.
