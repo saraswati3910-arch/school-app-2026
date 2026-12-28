@@ -6,6 +6,7 @@ import { NotoSansDevanagari_700Bold } from "@expo-google-fonts/noto-sans-devanag
 import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import { formatCoveredNepaliMonths, type FeeAccountSummary, type FeePayment } from "@/lib/accounting";
+import { bytesToBase64 } from "@/lib/pdf-utils";
 import type { SchoolIdentity, Student } from "@/lib/school-data";
 
 type ReceiptFormat = "a4-two-copy" | "thermal";
@@ -27,15 +28,6 @@ async function loadFontBytes(assetModule: number): Promise<Uint8Array> {
 }
 function money(value: number) {
   return `Rs. ${Math.round(value).toLocaleString("en-IN")}`;
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
-  }
-  return globalThis.btoa(binary);
 }
 
 type DesktopPdfBridge = {
