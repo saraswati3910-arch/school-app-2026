@@ -340,7 +340,7 @@ describe("shared school workspace router", () => {
       studentId: student.id,
       academicYear: "2083",
       paidAt: timestamp,
-      method: "cash",
+      method: "cash" as const,
       amount: 500,
       receivedBy: "member@gmail.com",
       updatedAt: timestamp,
