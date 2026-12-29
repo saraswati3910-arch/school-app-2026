@@ -193,17 +193,26 @@ export default function AccountingScreen() {
 
   const printExistingReceipt = async (payment: FeePayment) => {
     if (!selectedStudent || !summary) return;
+    const pdfWindow = Platform.OS === "web" ? window.open("", "_blank") : null;
     const paymentsAtReceipt = payments.filter((item) => item.studentId === selectedStudent.id && item.academicYear === academicYear && item.paidAt <= payment.paidAt);
     const receiptSummary = summarizeFeeAccount(classItems, adjustments, paymentsAtReceipt, selectedStudent.id, academicYear);
     try {
       const { exportFeeReceipt } = await import("@/lib/accounting-export");
-      await exportFeeReceipt({ payment, student: selectedStudent, school: schoolIdentity, summary: receiptSummary, format: receiptFormat });
+      await exportFeeReceipt({ payment, student: selectedStudent, school: schoolIdentity, summary: receiptSummary, format: receiptFormat, pdfWindow });
     }
     catch (error) { Alert.alert("Receipt unavailable", error instanceof Error ? error.message : "Please try again."); }
   };
 
   const generateCustomBill = async () => {
     if (customBillGenerating) return;
+    // Reserve the browser tab synchronously during the button click. Waiting
+    // for the lazy-loaded PDF module first makes browsers block window.open().
+    const desktopBridge = Platform.OS === "web"
+      ? (window as Window & { schoolDesktop?: { openPdf?: unknown } }).schoolDesktop
+      : undefined;
+    const pdfWindow = Platform.OS === "web" && typeof desktopBridge?.openPdf !== "function"
+      ? window.open("", "_blank")
+      : null;
     setCustomBillGenerating(true);
     try {
       const { exportCustomBill } = await import("@/lib/accounting-export");
@@ -215,6 +224,7 @@ export default function AccountingScreen() {
         lines: customBillLines,
         note: customBillNote,
         school: schoolIdentity,
+        pdfWindow,
       });
     } catch (error) {
       Alert.alert(

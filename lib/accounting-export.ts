@@ -190,6 +190,7 @@ export type CustomBillInput = {
   lines: CustomBillLine[];
   note?: string;
   school: SchoolIdentity;
+  pdfWindow?: Window | null;
 };
 
 export async function exportCustomBill(input: CustomBillInput) {
@@ -198,8 +199,13 @@ export async function exportCustomBill(input: CustomBillInput) {
   const desktopBridge = Platform.OS === "web"
     ? (window as Window & { schoolDesktop?: DesktopPdfBridge }).schoolDesktop
     : undefined;
-  // Normal browsers still reserve their print tab synchronously during the click.
-  const pdfWindow = Platform.OS === "web" && !desktopBridge?.openPdf ? openBrowserPdfTab() : null;
+  // The Accounting screen reserves this tab inside the original click handler,
+  // before any lazy import or PDF work. Keep a fallback for other callers.
+  const pdfWindow = input.pdfWindow !== undefined
+    ? input.pdfWindow
+    : Platform.OS === "web" && !desktopBridge?.openPdf
+      ? openBrowserPdfTab()
+      : null;
   try {
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);

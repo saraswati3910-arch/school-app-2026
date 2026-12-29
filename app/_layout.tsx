@@ -1,12 +1,12 @@
 import "regenerator-runtime/runtime";
 import "@/global.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Stack } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import "react-native-reanimated";
-import { Platform } from "react-native";
+import { Platform, Pressable, Text } from "react-native";
 import "@/lib/_core/nativewind-pressable";
 import { ThemeProvider } from "@/lib/theme-provider";
 import {
@@ -31,6 +31,7 @@ export const unstable_settings = {
 };
 
 export default function RootLayout() {
+  const router = useRouter();
   const initialInsets = initialWindowMetrics?.insets ?? DEFAULT_WEB_INSETS;
   const initialFrame = initialWindowMetrics?.frame ?? DEFAULT_WEB_FRAME;
 
@@ -87,9 +88,28 @@ export default function RootLayout() {
       <trpc.Provider client={trpcClient} queryClient={queryClient}>
         <QueryClientProvider client={queryClient}>
           <SchoolDataProvider>
-            <Stack screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="accounting" />
+            <Stack screenOptions={Platform.OS === "web" ? {
+              headerShown: true,
+              headerTitle: "School App",
+              headerTitleStyle: { color: "#102A43", fontSize: 16, fontWeight: "700" },
+              headerStyle: { backgroundColor: "#F8FAFC" },
+              headerShadowVisible: true,
+              headerLeft: () => (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Back to previous page or dashboard"
+                  onPress={() => {
+                    if (router.canGoBack()) router.back();
+                    else router.replace("/(tabs)" as never);
+                  }}
+                  style={{ paddingVertical: 8, paddingRight: 16 }}
+                >
+                  <Text style={{ color: "#175CD3", fontSize: 15, fontWeight: "700" }}>‹ Back</Text>
+                </Pressable>
+              ),
+            } : { headerShown: false }}>
+              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+              <Stack.Screen name="accounting" options={{ title: "Accounting" }} />
               <Stack.Screen name="routine" />
               <Stack.Screen name="proxy-summary" />
               <Stack.Screen name="guest-login" />
