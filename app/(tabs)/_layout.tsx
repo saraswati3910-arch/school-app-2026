@@ -14,6 +14,7 @@ export default function TabLayout() {
   const { access } = useSchoolData();
   const guardian = access.role === "guardian";
   const accountant = access.role === "accountant";
+  const canUseAccounting = access.canManageAccounting && !access.sharedGuest;
   const insets = useSafeAreaInsets();
   const bottomPadding = Platform.OS === "web" ? 12 : Math.max(insets.bottom, 8);
   const tabBarHeight = 56 + bottomPadding;
@@ -60,6 +61,14 @@ export default function TabLayout() {
         options={{
           title: "Today",
           tabBarIcon: ({ color }) => <IconSymbol size={isDesktop ? 22 : 28} name="house.fill" color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="accounting-workspace"
+        options={{
+          title: "Accounting",
+          href: canUseAccounting ? undefined : null,
+          tabBarIcon: ({ color }) => <IconSymbol size={isDesktop ? 22 : 27} name="creditcard.fill" color={color} />,
         }}
       />
       <Tabs.Screen

@@ -70,7 +70,7 @@ export default function HomeScreen() {
           <View style={[schoolStyles.card, { gap: 10, padding: 18 }]}>
             <Text style={styles.sectionTitle}>Accounting workspace</Text>
             <Text style={styles.sectionSubtitle}>Manage school fees, individual student accounts, installment payments, receipts, and outstanding dues.</Text>
-            <AppButton icon="account-balance-wallet" label="Open Accounting" onPress={() => router.push("/accounting" as never)} />
+            <AppButton icon="account-balance-wallet" label="Open Accounting" onPress={() => router.push("/accounting-workspace" as never)} />
           </View>
           <View style={[schoolStyles.card, styles.syncCard]}>
             <MaterialIcons color={cloudSync.status === "synced" ? "#15803D" : "#B45309"} name={cloudSync.status === "synced" ? "cloud-done" : "sync"} size={22} />
@@ -220,7 +220,7 @@ export default function HomeScreen() {
               {access.isAdministrator ? <QuickAction desktop={isDesktop} icon="chat" title="Teacher messages" subtitle="Read problems and questions sent by staff" onPress={() => router.push("/admin-messages" as never)} /> : null}
               {access.role === "guardian" || access.role === "attendance_teacher" || access.role === "class_teacher" || access.role === "attendance_class_teacher" || access.role === "viewer" ? <QuickAction desktop={isDesktop} icon="chat" title="Message admin" subtitle={access.role === "guardian" ? "Send a message to the administrator about your child" : "Send a problem or question directly to the administrator"} onPress={() => router.push("/admin-messages" as never)} /> : null}
               {access.role !== "guardian" ? <QuickAction desktop={isDesktop} icon="assessment" title="Monthly attendance" subtitle="Review rates and guardian follow-up" onPress={() => router.push("/monthly-attendance" as never)} /> : null}
-              {access.isAdministrator ? <QuickAction desktop={isDesktop} icon="account-balance-wallet" title="School accounting" subtitle="Manage fees, student balances, installments, receipts, and due reports" onPress={() => router.push("/accounting" as never)} /> : null}
+              {access.isAdministrator ? <QuickAction desktop={isDesktop} icon="account-balance-wallet" title="School accounting" subtitle="Manage fees, student balances, installments, receipts, and due reports" onPress={() => router.push("/accounting-workspace" as never)} /> : null}
               {access.isAdministrator ? <QuickAction desktop={isDesktop} icon="backup" title="Data safety" subtitle="Download or restore the school register" onPress={() => router.push("/data-management" as never)} /> : null}
               {access.isAdministrator ? <QuickAction desktop={isDesktop} icon="trending-up" title="Academic year" subtitle="Promote the active student roster" onPress={() => router.push("/academic-year" as never)} /> : null}
               {access.isAdministrator ? <QuickAction desktop={isDesktop} icon="history" title="Activity history" subtitle="Review recent school register changes" onPress={() => router.push("/activity-log" as never)} /> : null}
