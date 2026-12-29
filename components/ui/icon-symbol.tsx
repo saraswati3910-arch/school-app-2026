@@ -23,6 +23,7 @@ const MAPPING = {
   "book.closed.fill": "menu-book",
   "chart.bar.fill": "bar-chart",
   "paperplane.fill": "send",
+  "creditcard.fill": "credit-card",
   "chevron.left.forwardslash.chevron.right": "code",
   "chevron.right": "chevron-right",
 } as IconMapping;
