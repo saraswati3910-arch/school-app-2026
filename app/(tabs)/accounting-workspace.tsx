@@ -1,4 +1,6 @@
-import AccountingScreen, { ErrorBoundary } from "@/components/accounting-screen";
+import { Redirect } from "expo-router";
 
-export default AccountingScreen;
-export { ErrorBoundary };
+// All Accounting entry points use the same dedicated root screen.
+export default function AccountingWorkspaceRedirect() {
+  return <Redirect href="/accounting" />;
+}

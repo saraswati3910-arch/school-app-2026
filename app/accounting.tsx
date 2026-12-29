@@ -1,6 +1,6 @@
-import { Redirect } from "expo-router";
+import AccountingScreen, { ErrorBoundary } from "@/components/accounting-screen";
 
-// Preserve old bookmarks while opening Accounting inside the main tab navigator.
-export default function AccountingRedirect() {
-  return <Redirect href="/accounting-workspace" />;
-}
+// Keep Accounting on a dedicated root route. This avoids mounting the fee ledger
+// inside the tab navigator and preserves a visible route-level error boundary.
+export default AccountingScreen;
+export { ErrorBoundary };
