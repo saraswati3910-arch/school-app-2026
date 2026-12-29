@@ -5,7 +5,7 @@ import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, EmptyState, Field, PillSelector, schoolStyles } from "@/components/school-ui";
 import { CLASS_NUMBERS, getClassLabel, type SchoolClass } from "@/lib/school-data";
 import { NEPALI_MONTHS, nextReceiptNumber, reverseFeePayment, summarizeFeeAccount, validateFeePayment, type ClassFeeStructure, type FeePayment, type FeePaymentMethod, type NepaliMonth, type StudentFeeAdjustment } from "@/lib/accounting";
-import { exportCustomBill, exportFeeReceipt, type CustomBillLine } from "@/lib/accounting-export";
+import type { CustomBillLine } from "@/lib/accounting-export";
 import { useSchoolData } from "@/lib/school-store";
 
 type Frequency = "one_time" | "monthly" | "termly" | "yearly";
@@ -181,6 +181,7 @@ export default function AccountingScreen() {
       const paymentsAtReceipt = (savedState.feePayments ?? []).filter((item) => item.studentId === selectedStudent.id && item.academicYear === academicYear && item.paidAt <= savedPayment.paidAt);
       const savedSummary = summarizeFeeAccount(classItems, adjustments, paymentsAtReceipt, selectedStudent.id, academicYear);
       try {
+        const { exportFeeReceipt } = await import("@/lib/accounting-export");
         await exportFeeReceipt({ payment: savedPayment, student: selectedStudent, school: schoolIdentity, summary: savedSummary, format: receiptFormat, pdfWindow: receiptWindow });
       } catch (error) {
         Alert.alert("Payment saved; receipt not opened", error instanceof Error ? error.message : "Open the payment history and print the receipt again.");
@@ -194,7 +195,10 @@ export default function AccountingScreen() {
     if (!selectedStudent || !summary) return;
     const paymentsAtReceipt = payments.filter((item) => item.studentId === selectedStudent.id && item.academicYear === academicYear && item.paidAt <= payment.paidAt);
     const receiptSummary = summarizeFeeAccount(classItems, adjustments, paymentsAtReceipt, selectedStudent.id, academicYear);
-    try { await exportFeeReceipt({ payment, student: selectedStudent, school: schoolIdentity, summary: receiptSummary, format: receiptFormat }); }
+    try {
+      const { exportFeeReceipt } = await import("@/lib/accounting-export");
+      await exportFeeReceipt({ payment, student: selectedStudent, school: schoolIdentity, summary: receiptSummary, format: receiptFormat });
+    }
     catch (error) { Alert.alert("Receipt unavailable", error instanceof Error ? error.message : "Please try again."); }
   };
 
@@ -202,6 +206,7 @@ export default function AccountingScreen() {
     if (customBillGenerating) return;
     setCustomBillGenerating(true);
     try {
+      const { exportCustomBill } = await import("@/lib/accounting-export");
       await exportCustomBill({
         title: customBillTitle,
         recipientName: customRecipientName,
