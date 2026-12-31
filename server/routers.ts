@@ -1594,7 +1594,7 @@ export const appRouter = router({
         if (item.phase === "after_support" && !matching.some((record) => record.phase === "regular" || record.phase === "after_support")) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "पुनर्मूल्याङ्कन गर्नुअघि नियमित मूल्याङ्कन सुरक्षित हुनुपर्छ।" });
         }
-        const record = { ...item, id: existing?.id ?? `assessment-${crypto.randomUUID()}`, createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp };
+        const record = { ...item, classNumber: item.classNumber as SchoolClass, id: existing?.id ?? `assessment-${crypto.randomUUID()}`, createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp };
         if (existing) {
           const index = records.findIndex((candidate) => candidate.id === existing.id);
           records[index] = record;
