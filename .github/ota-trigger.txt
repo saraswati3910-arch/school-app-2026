@@ -1,0 +1,1 @@
+Publish the validated Android OTA for the current main branch. Runtime must remain 1.2.2.
