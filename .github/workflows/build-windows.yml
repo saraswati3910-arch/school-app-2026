@@ -13,6 +13,9 @@ on:
   pull_request:
     paths:
       - "desktop/**"
+      - "package.json"
+      - "app.config.ts"
+      - "scripts/check-release-versions.mjs"
       - ".github/workflows/build-windows.yml"
   workflow_dispatch:
 
@@ -31,6 +34,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Validate unified platform release versions
+        run: npm run check:release
 
       - name: Install desktop dependencies
         run: npm install --no-audit --no-fund
