@@ -4,7 +4,7 @@ import { Platform } from "react-native";
 import * as XLSX from "xlsx";
 import type { AssessmentFramework, ContinuousAssessmentRecord, ExamTerm, Student } from "@/lib/school-data";
 import { calculateSubjectAchievementGrades, getFinalAssessedOutcomes, gradeAchievementPercentage, normalizeAssessmentSubject } from "./assessment-grade-data";
-export { getFinalAssessedOutcomes } from "./assessment-grade-data";
+export { getFinalAssessedOutcomes };
 
 function esc(value: unknown) { return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c)); }
 export function assessmentGrade(rating: number) {
@@ -88,6 +88,9 @@ export function buildStudentSubjectGradeSheetHtml(input: {
   term?: ExamTerm;
   records: ContinuousAssessmentRecord[];
   subjectAreas: string[];
+  academicYear?: string;
+  classTeacherName?: string;
+  principalName?: string;
 }) {
   const studentRecords = input.records.filter((record) =>
     record.studentId === input.student.id &&
@@ -145,7 +148,7 @@ export function buildStudentSubjectGradeSheetHtml(input: {
     <h2>विद्यार्थीको विषयगत समग्र उपलब्धि ग्रेडसिट</h2>
     <div class="meta"><div><b>विद्यार्थीको नाम:</b> ${esc(input.student.fullName)}</div><div><b>कक्षा:</b> ${input.student.classNumber}</div>
       <div><b>अभिभावकको नाम:</b> ${esc(input.student.guardianName || "—")}</div><div><b>मूल्याङ्कन आधार:</b> ${frameworkLabel} · CDC</div>
-      <div><b>मूल्याङ्कन अवधि:</b> ${esc(termLabel)}</div><div><b>मूल्याङ्कन भएका सिकाइ उपलब्धि:</b> ${totalOutcomes}</div>
+      <div><b>शैक्षिक सत्र:</b> ${esc(input.academicYear || "—")}</div><div><b>मूल्याङ्कन अवधि:</b> ${esc(termLabel)}</div><div><b>मूल्याङ्कन भएका सिकाइ उपलब्धि:</b> ${totalOutcomes}</div>
     </div>
     <div class="summary-title">१. विषयगत समग्र नतिजा</div>
     <table><thead><tr><th>क्र.सं.</th><th>विषय</th><th>मूल्याङ्कन भएका उपलब्धि</th><th>उपलब्धि प्रतिशत</th><th>ग्रेड</th><th>GP</th><th>ग्रेडको व्याख्या</th></tr></thead><tbody>${rows}</tbody></table>
@@ -153,7 +156,7 @@ export function buildStudentSubjectGradeSheetHtml(input: {
     <b>ग्रेड सीमा:</b> लेटर ग्रेडिङ निर्देशिका, २०८३ अनुसूची–१ अनुसार: A+ ९०% वा बढी, A ८०–९०% भन्दा कम, B+ ७०–८०% भन्दा कम, B ६०–७०% भन्दा कम, C+ ५०–६०% भन्दा कम, C ४०–५०% भन्दा कम, D ३५–४०% भन्दा कम, NG ३५% भन्दा कम।<br>
     <b>महत्त्वपूर्ण:</b> यो विषयगत Grade Sheet हो। विषयको पाठ्यघण्टा/क्रेडिट आधार उपलब्ध नभएकाले समग्र GPA निकालिएको छैन। कुनै विषयमा मूल्याङ्कन नभएमा ग्रेड खाली राखिएको छ।</div>
     <div class="legend"><b>उपलब्धि स्तर:</b> १ = आधारभूतभन्दा कम / थप सुधारात्मक सहयोग चाहिने · २ = आधारभूत / आंशिक उपलब्धि · ३ = दक्ष / धेरैजसो उपलब्धि हासिल · ४ = उच्च / पूर्ण उपलब्धि।</div>
-    <div class="sign"><span>कक्षा शिक्षकको हस्ताक्षर</span><span>प्रधानाध्यापकको हस्ताक्षर</span><span>मिति</span></div>
+    <div class="sign"><span>${esc(input.classTeacherName || "कक्षा शिक्षक")}<br>हस्ताक्षर</span><span>${esc(input.principalName || "प्रधानाध्यापक")}<br>हस्ताक्षर</span><span>मिति</span></div>
     <section class="details"><div class="detail-title">२. विषय–पाठगत व्यक्तिगत अभिलेख (विस्तृत विवरण)</div>
     <p>नियमित मूल्याङ्कन र थप सहयोगपछिको पुनर्मूल्याङ्कन छुट्टाछुट्टै देखाइएको छ। अन्तिम स्तर पछिल्लो मान्य मूल्याङ्कन हो।</p>
     <table><thead><tr><th>क्र.सं.</th><th>विषय</th><th>पाठ / Theme</th><th>सिकाइ उपलब्धि</th><th>नियमित स्तर / मिति</th><th>थप सहयोगपछिको स्तर / मिति</th><th>अन्तिम स्तर</th><th>विधि / प्रमाण / कैफियत</th></tr></thead><tbody>${detailSections || '<tr><td colspan="8" class="center">अहिलेसम्म मूल्याङ्कन अभिलेख छैन।</td></tr>'}</tbody></table>
@@ -188,7 +191,7 @@ export async function printStudentSubjectGradeSheet(input: {
 export async function printBulkStudentSubjectGradeSheets(
   schoolName: string,
   schoolAddress: string,
-  reports: Array<{ student: Student; framework: AssessmentFramework; term?: ExamTerm; records: ContinuousAssessmentRecord[]; subjectAreas: string[] }>,
+  reports: Array<{ student: Student; framework: AssessmentFramework; term?: ExamTerm; records: ContinuousAssessmentRecord[]; subjectAreas: string[]; academicYear?: string; classTeacherName?: string; principalName?: string }>,
 ) {
   if (!reports.length) throw new Error("Select at least one student to print subject grade sheets.");
   const sections = reports.map((report) => {
