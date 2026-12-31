@@ -34,7 +34,7 @@ export default function ContinuousAssessmentScreen() {
   const [nextStep, setNextStep] = useState("");
   const [month, setMonth] = useState(getTodayKey().slice(0, 7));
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
-  const [entryMode, setEntryMode] = useState<"grid" | "individual">("grid");
+  const entryMode = "grid" as const;
   const [gridRatings, setGridRatings] = useState<Record<string, AssessmentRating>>({});
   const [quickFillRating, setQuickFillRating] = useState<AssessmentRating>(3);
   const [showMoreOptions, setShowMoreOptions] = useState(false);
