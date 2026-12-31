@@ -21,7 +21,8 @@
     "ios": "expo start --ios",
     "qr": "node scripts/generate_qr.mjs",
     "ota:publish": "npx --yes eas-cli@latest update --branch production",
-    "check:release": "node scripts/check-release-versions.mjs"
+    "check:release": "node scripts/check-release-versions.mjs",
+    "android:release-apk": "npx --yes eas-cli@latest build --platform android --profile preview"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
