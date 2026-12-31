@@ -22,7 +22,7 @@ This work is additive. Do not merge or deploy the LMS until the existing school 
 - Existing school roles and guardian linkage remain the source of identity. LMS permissions must be checked server-side for every read/write, not only hidden in the UI.
 
 ### Learning structure
-Academic year → Course (class + subject; Nursery through Grade 10, including KG levels) → Unit/Chapter → Lesson → Resource/Activity.
+Academic year → Course (class + subject; Nursery, KG, Grades 1–10) → Unit/Chapter → Lesson → Resource/Activity. Use stable class codes `nursery`, `kg`, `1` … `10`; never coerce Nursery/KG into numeric class numbers.
 Resources: PDF, notes, images, links and video. Keep metadata, owner, class/course scope, MIME type, byte size, checksum, visibility and timestamps. Validate file signatures and enforce per-file and per-workspace quotas.
 
 ### Learning activities
