@@ -46,7 +46,7 @@ export default function StaffManagementScreen() {
   const [role, setRole] = useState<WorkspaceStaffRole>("viewer");
   const [teacherId, setTeacherId] = useState("");
   const [marksTeacherId, setMarksTeacherId] = useState("");
-  const [selectedClassNumbers, setSelectedClassNumbers] = useState<SchoolClass[]>([CLASS_NUMBERS[0]]);
+  const [selectedClassNumbers, setSelectedClassNumbers] = useState<SchoolClass[]>([...CLASS_NUMBERS]);
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
 
   const teacherOptions = state.teachers
@@ -292,14 +292,15 @@ export default function StaffManagementScreen() {
             <View style={[schoolStyles.card, styles.formCard]}>
               <Text style={styles.formTitle}>Teacher Permission Manager</Text>
               <Text style={styles.helper}>शिक्षक छान्नुहोस् → कक्षा छान्नुहोस् → ठूलो बटन थिच्नुहोस्। छानिएका सबै कक्षाका उपलब्ध विषयमा अनुमति एकैपटक जान्छ।</Text>
-              <PillSelector items={marksTeachers.map((teacher) => ({ label: teacher.fullName, value: teacher.id }))} label="१. शिक्षक छान्नुहोस्" onChange={setMarksTeacherId} value={selectedMarksTeacherId} />
-              <Text style={styles.selectorLabel}>२. कक्षा छान्नुहोस्</Text>
+              <Text style={styles.selectorLabel}>१. अनुमति पाउने शिक्षक छान्नुहोस्</Text>
+              <View style={styles.teacherPermissionList}>{marksTeachers.map((teacher) => <Pressable key={teacher.id} accessibilityRole="button" accessibilityState={{ selected: selectedMarksTeacherId === teacher.id }} onPress={() => setMarksTeacherId(teacher.id)} style={[styles.teacherPermissionOption, selectedMarksTeacherId === teacher.id && styles.teacherPermissionOptionSelected]}><View style={[styles.teacherPermissionAvatar, selectedMarksTeacherId === teacher.id && styles.teacherPermissionAvatarSelected]}><Text style={[styles.teacherPermissionAvatarText, selectedMarksTeacherId === teacher.id && styles.teacherPermissionAvatarTextSelected]}>{teacher.fullName.trim().charAt(0)}</Text></View><View style={styles.copy}><Text style={[styles.teacherPermissionName, selectedMarksTeacherId === teacher.id && styles.teacherPermissionNameSelected]}>{teacher.fullName}</Text><Text style={styles.teacherPermissionHint}>{getClassLabel(teacher.homeClass ?? 1)} · शिक्षक</Text></View><Text style={[styles.teacherPermissionCheck, selectedMarksTeacherId === teacher.id && styles.teacherPermissionCheckSelected]}>{selectedMarksTeacherId === teacher.id ? "✓ छानियो" : "छान्नुहोस्"}</Text></Pressable>)}</View>
+              <Text style={styles.selectorLabel}>२. कुन कक्षामा अनुमति दिने?</Text>
               <View style={styles.chipWrap}>
                 <Pressable onPress={() => setSelectedClassNumbers([...CLASS_NUMBERS])} style={[styles.chip, selectedClassNumbers.length === CLASS_NUMBERS.length && styles.chipActive]}><Text style={[styles.chipText, selectedClassNumbers.length === CLASS_NUMBERS.length && styles.chipTextActive]}>सबै कक्षा</Text></Pressable>
                 <Pressable onPress={() => setSelectedClassNumbers([])} style={styles.chip}><Text style={styles.chipText}>हटाउनुहोस्</Text></Pressable>
                 {CLASS_NUMBERS.map((value) => <Pressable key={value} onPress={() => setSelectedClassNumbers((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value])} style={[styles.chip, selectedClassNumbers.includes(value) && styles.chipActive]}><Text style={[styles.chipText, selectedClassNumbers.includes(value) && styles.chipTextActive]}>{getClassLabel(value)}</Text></Pressable>)}
               </View>
-              <Text style={styles.helper}>Exam Marks: छानिएका कक्षाका सबै विषय। Internal Assessment: उपलब्ध कक्षा १–५ का सबै मूल्याङ्कन क्षेत्र। Term स्वतः २०८३ Final/Yearly हुनेछ।</Text>
+              <Text style={styles.helper}>सुरुमा सबै कक्षा छानिएका छन्। चाहिएको कक्षा मात्र राख्न कक्षा थिचेर छान्नुहोस्/हटाउनुहोस्। Exam Marks का सबै विषय र कक्षा १–५ को Internal Assessment अनुमति एकैपटक दिइन्छ। अवधि स्वतः २०८३ Final/Yearly हुन्छ।</Text>
               <Pressable disabled={!selectedMarksTeacherId || !selectedClassNumbers.length} onPress={assignAllTeacherPermissions} style={({ pressed }) => [styles.grantAllButton, (!selectedMarksTeacherId || !selectedClassNumbers.length) && styles.grantAllButtonDisabled, pressed && styles.grantAllButtonPressed]}>
                 <Text style={styles.grantAllButtonTitle}>✓  दुवै अनुमति एकैपटक दिनुहोस्</Text>
                 <Text style={styles.grantAllButtonSubtitle}>Exam Marks + Internal Assessment</Text>
@@ -346,10 +347,22 @@ const styles = StyleSheet.create({
   grantAllButtonPressed: { opacity: 0.86, transform: [{ scale: 0.99 }] },
   grantAllButtonTitle: { color: "#FFFFFF", fontSize: 16, fontWeight: "900", textAlign: "center" },
   grantAllButtonSubtitle: { color: "#E8F1FF", fontSize: 12, fontWeight: "700", textAlign: "center" },
-  selectorLabel: { color: "#425466", fontSize: 12, fontWeight: "800", marginTop: 2 },
-  chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
-  chip: { backgroundColor: "#F2F6FB", borderColor: "#D8E2EF", borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8 },
-  chipActive: { backgroundColor: "#DBEAFE", borderColor: "#2563EB" },
+  selectorLabel: { color: "#183B5B", fontSize: 14, fontWeight: "900", marginTop: 5 },
+  teacherPermissionList: { gap: 8 },
+  teacherPermissionOption: { alignItems: "center", backgroundColor: "#F8FAFD", borderColor: "#D8E2EF", borderRadius: 13, borderWidth: 1.5, flexDirection: "row", gap: 10, minHeight: 64, paddingHorizontal: 11, paddingVertical: 9 },
+  teacherPermissionOptionSelected: { backgroundColor: "#EAF3FF", borderColor: "#2563EB", borderWidth: 2 },
+  teacherPermissionAvatar: { alignItems: "center", backgroundColor: "#E8EEF6", borderRadius: 22, height: 42, justifyContent: "center", width: 42 },
+  teacherPermissionAvatarSelected: { backgroundColor: "#2563EB" },
+  teacherPermissionAvatarText: { color: "#425466", fontSize: 18, fontWeight: "900" },
+  teacherPermissionAvatarTextSelected: { color: "#FFFFFF" },
+  teacherPermissionName: { color: "#183B5B", fontSize: 14, fontWeight: "800" },
+  teacherPermissionNameSelected: { color: "#124A91" },
+  teacherPermissionHint: { color: "#62738C", fontSize: 11 },
+  teacherPermissionCheck: { color: "#64748B", fontSize: 11, fontWeight: "800" },
+  teacherPermissionCheckSelected: { color: "#1D4ED8" },
+  chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: { backgroundColor: "#F2F6FB", borderColor: "#D8E2EF", borderRadius: 12, borderWidth: 1.5, minWidth: 62, alignItems: "center", paddingHorizontal: 13, paddingVertical: 11 },
+  chipActive: { backgroundColor: "#DBEAFE", borderColor: "#2563EB", borderWidth: 2 },
   chipText: { color: "#425466", fontSize: 12, fontWeight: "700" },
   chipTextActive: { color: "#1D4ED8" },
   permissionRow: { alignItems: "center", borderTopColor: "#E7EDF6", borderTopWidth: 1, flexDirection: "row", gap: 10, paddingTop: 9 },
