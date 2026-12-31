@@ -21,6 +21,12 @@ export type ExamTerm = (typeof EXAM_TERMS)[number];
 
 export type AssessmentFramework = "grades-1-3" | "grades-4-5";
 export type AssessmentPhase = "regular" | "after_support";
+
+export function normalizeAssessmentSubject(area: string) {
+  if (area === "सामाजिक अध्ययन") return "सामाजिक अध्ययन तथा मानवमूल्य शिक्षा";
+  if (area === "स्वास्थ्य/शारीरिक/सिर्जनात्मक") return "स्वास्थ्य, शारीरिक तथा सिर्जनात्मक कला";
+  return area;
+}
 export type AssessmentRating = 1 | 2 | 3 | 4;
 export type ContinuousAssessmentRecord = {
   id: string;
@@ -41,13 +47,26 @@ export type ContinuousAssessmentRecord = {
   updatedAt: string;
 };
 export const ASSESSMENT_RATING_LABELS: Record<AssessmentRating, string> = {
-  1: "Below basic · सुधारात्मक सहयोग चाहिन्छ",
-  2: "Basic · आंशिक उपलब्धि",
-  3: "Proficient · अपेक्षित उपलब्धि",
-  4: "Advanced · उच्च उपलब्धि",
+  1: "कमजोर · Below basic",
+  2: "सामान्य · Basic",
+  3: "राम्रो · Proficient",
+  4: "उच्च · Advanced",
 };
+
+export function getAssessmentRatingLabel(framework: AssessmentFramework, rating: AssessmentRating) {
+  if (framework === "grades-4-5") {
+    const labels: Record<AssessmentRating, string> = {
+      1: "आधारभूतभन्दा कम · Below basic",
+      2: "आधारभूत · Basic",
+      3: "दक्ष · Proficient",
+      4: "उच्च · Advanced",
+    };
+    return labels[rating];
+  }
+  return ASSESSMENT_RATING_LABELS[rating];
+}
 export const ASSESSMENT_AREAS_1_3 = ["नेपाली भाषा", "गणित", "English", "हाम्रो सेरोफेरो", "मातृभाषा/स्थानीय विषय"] as const;
-export const ASSESSMENT_AREAS_4_5 = ["नेपाली", "English", "गणित", "विज्ञान तथा प्रविधि", "सामाजिक अध्ययन", "स्वास्थ्य/शारीरिक/सिर्जनात्मक"] as const;
+export const ASSESSMENT_AREAS_4_5 = ["नेपाली", "English", "गणित", "विज्ञान तथा प्रविधि", "सामाजिक अध्ययन तथा मानवमूल्य शिक्षा", "स्वास्थ्य, शारीरिक तथा सिर्जनात्मक कला", "मातृभाषा/स्थानीय विषय"] as const;
 export const ASSESSMENT_INDICATORS_1_3 = ["कक्षा सहभागिता र व्यवहार", "मौखिक/श्रवण कार्य", "लिखित कार्य", "पठन/अभिव्यक्ति", "परियोजना/सिर्जनात्मक कार्य"] as const;
 export const ASSESSMENT_INDICATORS_4_5 = ["कक्षाकार्य र सहभागिता", "मौखिक तथा लिखित कार्य", "कार्यसम्पादन/प्रस्तुति", "परियोजना/प्रयोगात्मक कार्य", "स्व/सहपाठी/अभिभावक प्रतिक्रिया"] as const;
 
@@ -389,7 +408,7 @@ export function canTeacherEditAssessment(
   term: ExamTerm,
   subject: string,
 ) {
-  return Boolean(teacherId && permissions.some((permission) => permission.teacherId === teacherId && permission.classNumber === classNumber && permission.term === term && permission.subject === subject));
+  return Boolean(teacherId && permissions.some((permission) => permission.teacherId === teacherId && permission.classNumber === classNumber && permission.term === term && normalizeAssessmentSubject(permission.subject) === normalizeAssessmentSubject(subject)));
 }
 
 export function getAttendanceRecord(

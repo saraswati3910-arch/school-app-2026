@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { calculateSubjectAchievementGrades, getFinalAssessedOutcomes, gradeAchievementPercentage } from "../lib/assessment-grade-data";
-import type { ContinuousAssessmentRecord } from "../lib/school-data";
+import { getAssessmentRatingLabel, type ContinuousAssessmentRecord } from "../lib/school-data";
 
 function assessment(input: Partial<ContinuousAssessmentRecord> & Pick<ContinuousAssessmentRecord, "id" | "rating" | "phase" | "assessedDate">): ContinuousAssessmentRecord {
   return {
@@ -74,5 +74,34 @@ describe("CDC continuous assessment grade calculation", () => {
     expect(gradeAchievementPercentage(34.99)).toMatchObject({ grade: "NG", gradePoint: null });
     expect(gradeAchievementPercentage(35)).toMatchObject({ grade: "D", gradePoint: 1.6 });
     expect(gradeAchievementPercentage(90)).toMatchObject({ grade: "A+", gradePoint: 4 });
+  });
+
+  it("merges legacy and official subject labels for the same learning outcome", () => {
+    const records = [
+      assessment({ id: "legacy", area: "सामाजिक अध्ययन", indicator: "LO 1", rating: 2, phase: "regular", assessedDate: "2083-04-01" }),
+      assessment({ id: "official", area: "सामाजिक अध्ययन तथा मानवमूल्य शिक्षा", indicator: "LO 1", rating: 4, phase: "regular", assessedDate: "2083-04-02" }),
+    ];
+    expect(getFinalAssessedOutcomes(records)).toHaveLength(1);
+    expect(calculateSubjectAchievementGrades(records, 3)).toMatchObject([
+      { area: "सामाजिक अध्ययन तथा मानवमूल्य शिक्षा", outcomesAssessed: 1, totalLevel: 4, percentage: 100, grade: "A+" },
+    ]);
+  });
+
+  it("applies every 2083 letter-grade boundary exactly", () => {
+    expect(gradeAchievementPercentage(89.99).grade).toBe("A");
+    expect(gradeAchievementPercentage(79.99).grade).toBe("B+");
+    expect(gradeAchievementPercentage(69.99).grade).toBe("B");
+    expect(gradeAchievementPercentage(59.99).grade).toBe("C+");
+    expect(gradeAchievementPercentage(49.99).grade).toBe("C");
+    expect(gradeAchievementPercentage(39.99).grade).toBe("D");
+    expect(gradeAchievementPercentage(34.99).grade).toBe("NG");
+  });
+
+
+  it("shows the correct CDC level descriptors for each grade group", () => {
+    expect(getAssessmentRatingLabel("grades-1-3", 1)).toContain("कमजोर");
+    expect(getAssessmentRatingLabel("grades-1-3", 3)).toContain("राम्रो");
+    expect(getAssessmentRatingLabel("grades-4-5", 1)).toContain("आधारभूतभन्दा कम");
+    expect(getAssessmentRatingLabel("grades-4-5", 3)).toContain("दक्ष");
   });
 });

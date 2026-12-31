@@ -19,6 +19,7 @@ import {
   type SchoolClass,
   canTeacherEditMarks,
   canTeacherEditAssessment,
+  normalizeAssessmentSubject,
   type SchoolIdentity,
   DEFAULT_SCHOOL_IDENTITY,
   type SchoolState,
@@ -1308,7 +1309,22 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
           throw new Error("You are not assigned to enter assessment for this class, subject, and examination term.");
         }
         const timestamp = now();
-        const existing = (stateRef.current.continuousAssessments ?? []).find((record) => record.studentId === input.studentId && record.classNumber === input.classNumber && record.framework === input.framework && record.area === input.area && (record.lesson ?? "") === (input.lesson ?? "") && record.indicator === input.indicator && record.phase === input.phase && record.assessedDate === input.assessedDate && (record.term ?? "Yearly") === (input.term ?? "Yearly"));
+        const matchingOutcome = (stateRef.current.continuousAssessments ?? []).filter((record) =>
+          record.studentId === input.studentId &&
+          record.classNumber === input.classNumber &&
+          record.framework === input.framework &&
+          normalizeAssessmentSubject(record.area) === normalizeAssessmentSubject(input.area) &&
+          (record.lesson ?? "") === (input.lesson ?? "") &&
+          record.indicator === input.indicator &&
+          (record.term ?? "Yearly") === (input.term ?? "Yearly")
+        );
+        const existing = matchingOutcome.find((record) => record.phase === input.phase && record.assessedDate === input.assessedDate);
+        if (!existing && input.phase === "regular" && matchingOutcome.some((record) => record.phase === "regular")) {
+          throw new Error("यो सिकाइ उपलब्धिको नियमित मूल्याङ्कन पहिले नै भइसकेको छ। दोहोर्‍याएर नभर्नुहोस्।");
+        }
+        if (input.phase === "after_support" && !matchingOutcome.some((record) => record.phase === "regular" || record.phase === "after_support")) {
+          throw new Error("पुनर्मूल्याङ्कन गर्नुअघि नियमित मूल्याङ्कन सुरक्षित हुनुपर्छ।");
+        }
         const nextRecord: ContinuousAssessmentRecord = { ...input, id: existing?.id ?? makeId("assessment"), createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp };
         commit((previous) => ({
           ...previous,

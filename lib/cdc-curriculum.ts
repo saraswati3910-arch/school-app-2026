@@ -141,7 +141,12 @@ export const CDC_CURRICULUM: Record<AssessmentFramework, CdcCurriculumSubject[]>
 };
 
 export function getCdcSubjectCatalog(framework: AssessmentFramework, subject: string) {
-  return CDC_CURRICULUM[framework].find((item) => item.subject === subject);
+  const legacySubject = subject === "सामाजिक अध्ययन तथा मानवमूल्य शिक्षा"
+    ? "सामाजिक अध्ययन"
+    : subject === "स्वास्थ्य, शारीरिक तथा सिर्जनात्मक कला"
+      ? "स्वास्थ्य/शारीरिक/सिर्जनात्मक"
+      : subject;
+  return CDC_CURRICULUM[framework].find((item) => item.subject === subject || item.subject === legacySubject);
 }
 
 export function getCdcLessons(framework: AssessmentFramework, subject: string) {

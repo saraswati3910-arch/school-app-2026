@@ -1,4 +1,4 @@
-import type { ContinuousAssessmentRecord, ExamTerm } from "@/lib/school-data";
+import { normalizeAssessmentSubject, type ContinuousAssessmentRecord, type ExamTerm } from "./school-data";
 
 export type SubjectAchievementGrade = {
   area: string;
@@ -40,19 +40,19 @@ function isLaterAssessment(candidate: ContinuousAssessmentRecord, previous: Cont
 /**
  * One final rating per learning outcome is counted. An after-support rating
  * is used for the same-date tie; the outcome is never counted twice.
- * When the same outcome is assessed again in a later term, each term remains
- * a separate assessment record.
+ * A term-specific report keeps terms separate; the cumulative year sheet uses
+ * the latest valid assessment of that outcome across the year.
  */
 export function getFinalAssessedOutcomes(records: ContinuousAssessmentRecord[], term?: ExamTerm) {
   const selected = new Map<string, ContinuousAssessmentRecord>();
   for (const record of records) {
     const recordTerm = record.term ?? "Yearly";
     if (term && recordTerm !== term) continue;
-    const key = [term ? recordTerm : "all-terms", record.framework, record.classNumber, record.area, record.lesson ?? "", record.indicator].join("::");
+    const key = [term ? recordTerm : "all-terms", record.framework, record.classNumber, normalizeAssessmentSubject(record.area), record.lesson ?? "", record.indicator].join("::");
     const previous = selected.get(key);
     if (!previous || isLaterAssessment(record, previous)) selected.set(key, record);
   }
-  return [...selected.values()].sort((a, b) => a.area.localeCompare(b.area) || (a.lesson ?? "").localeCompare(b.lesson ?? "") || a.indicator.localeCompare(b.indicator));
+  return [...selected.values()].sort((a, b) => normalizeAssessmentSubject(a.area).localeCompare(normalizeAssessmentSubject(b.area)) || (a.lesson ?? "").localeCompare(b.lesson ?? "") || a.indicator.localeCompare(b.indicator));
 }
 
 export function calculateSubjectAchievementGrades(
@@ -62,7 +62,10 @@ export function calculateSubjectAchievementGrades(
 ): SubjectAchievementGrade[] {
   const effective = getFinalAssessedOutcomes(records, term).filter((record) => record.classNumber === classNumber);
   const byArea = new Map<string, ContinuousAssessmentRecord[]>();
-  for (const record of effective) byArea.set(record.area, [...(byArea.get(record.area) ?? []), record]);
+  for (const record of effective) {
+    const area = normalizeAssessmentSubject(record.area);
+    byArea.set(area, [...(byArea.get(area) ?? []), record]);
+  }
   return [...byArea.entries()].map(([area, items]) => {
     const totalLevel = items.reduce((sum, item) => sum + item.rating, 0);
     const outcomesAssessed = items.length;
