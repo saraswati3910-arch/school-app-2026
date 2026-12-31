@@ -106,6 +106,7 @@ type SchoolDataContextValue = {
   saveExamMarks: (studentId: string, classNumber: SchoolClass, term: ExamTerm, marks: Record<string, number>, components?: Pick<ExamRecord, "internalMarks" | "externalMarks" | "finalMarks">) => ExamRecord;
   saveSubjectMarks: (classNumber: SchoolClass, term: ExamTerm, subjectId: string, marksByStudent: Record<string, number | null>, component?: "internal" | "participation" | "project" | "practical" | "projectPractical" | "internalExam" | "external" | "final") => Promise<void>;
   saveContinuousAssessment: (input: ContinuousAssessmentInput) => Promise<ContinuousAssessmentRecord>;
+  saveContinuousAssessmentsBulk: (inputs: ContinuousAssessmentInput[]) => Promise<ContinuousAssessmentRecord[]>;
   assignMarksPermission: (input: Omit<MarksPermission, "id" | "createdAt" | "updatedAt">) => void;
   assignMarksPermissionsBulk: (inputs: Array<Omit<MarksPermission, "id" | "createdAt" | "updatedAt">>) => number;
   removeMarksPermission: (id: string) => void;
@@ -364,6 +365,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
   const schoolStudentBulkUpdate = trpc.schoolStudents.bulkUpdateDetails.useMutation();
   const schoolMarksSave = trpc.schoolMarks.save.useMutation();
   const schoolAssessmentSave = trpc.schoolAssessment.save.useMutation();
+  const schoolAssessmentBatchSave = trpc.schoolAssessment.saveBatch.useMutation();
   const registerNoticeDevice = trpc.schoolNotices.registerDevice.useMutation();
   const schoolNoticesQuery = trpc.schoolNotices.list.useQuery(undefined, {
     enabled: isAuthenticated && !isLoading,
@@ -1344,6 +1346,39 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         }
         return nextRecord;
       },
+      saveContinuousAssessmentsBulk: async (inputs) => {
+        if (!inputs.length) return [];
+        if (inputs.length > 100) throw new Error("एकपटकमा बढीमा १०० जना विद्यार्थीको मूल्याङ्कन सुरक्षित गर्न सकिन्छ।");
+        if (!isAuthenticated || isSharedGuest || accessRole === "guardian") throw new Error("Only school staff can save continuous assessment.");
+        const permissions = stateRef.current.assessmentPermissions ?? [];
+        for (const input of inputs) {
+          if (!canManageSchool && !canTeacherEditAssessment(permissions, schoolAccessQuery.data?.teacherId ?? undefined, input.classNumber, input.term ?? "Yearly", input.area)) {
+            throw new Error("You are not assigned to enter assessment for this class, subject, and examination term.");
+          }
+          const matching = (stateRef.current.continuousAssessments ?? []).filter((record) =>
+            record.studentId === input.studentId &&
+            record.classNumber === input.classNumber &&
+            record.framework === input.framework &&
+            normalizeAssessmentSubject(record.area) === normalizeAssessmentSubject(input.area) &&
+            (record.lesson ?? "") === (input.lesson ?? "") &&
+            record.indicator === input.indicator &&
+            (record.term ?? "Yearly") === (input.term ?? "Yearly")
+          );
+          const existing = matching.find((record) => record.phase === input.phase && record.assessedDate === input.assessedDate);
+          if (!existing && input.phase === "regular" && matching.some((record) => record.phase === "regular")) {
+            throw new Error("यो सिकाइ उपलब्धिको नियमित मूल्याङ्कन पहिले नै भइसकेको छ। दोहोर्‍याएर नभर्नुहोस्।");
+          }
+          if (input.phase === "after_support" && !matching.some((record) => record.phase === "regular" || record.phase === "after_support")) {
+            throw new Error("पुनर्मूल्याङ्कन गर्नुअघि नियमित मूल्याङ्कन सुरक्षित हुनुपर्छ।");
+          }
+        }
+        const result = await schoolAssessmentBatchSave.mutateAsync(inputs);
+        const synced = parseSchoolState(result.state);
+        stateRef.current = synced;
+        setState(synced);
+        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(synced));
+        return result.records as ContinuousAssessmentRecord[];
+      },
       assignMarksPermission: (input) => {
         if (!isAdministrator) throw new Error("Only the administrator can assign marks-entry access.");
         const timestamp = now();
@@ -1509,7 +1544,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         syncNow,
       },
     }),
-    [accessRole, assignSchoolAccess, authLoading, canEditStudentDetails, canManageSchool, canRecordAttendance, commit, displayState, isAdministrator, isAuthenticated, isLoading, isSharedGuest, isSyncing, notices, pushStatus, registerPushNotifications, removeSchoolAccess, retrySchoolAccess, schoolAccessQuery.data?.email, schoolAccessQuery.data?.teacherId ?? undefined, schoolAccessQuery.data?.workspaceKey, schoolAccessQuery.error, schoolAccessQuery.isLoading, schoolAttendanceSave, schoolMarksSave, schoolProxySaveBatch, schoolProxyRemove, schoolStudentArchive, schoolStudentBulkUpdate, schoolStudentCreate, schoolStudentUpdate, state, syncError, syncNow, unreadNoticeIds, user?.email, user?.name, workspaceIdentity, workspaceIdentityUpdate],
+    [accessRole, assignSchoolAccess, authLoading, canEditStudentDetails, canManageSchool, canRecordAttendance, commit, displayState, isAdministrator, isAuthenticated, isLoading, isSharedGuest, isSyncing, notices, pushStatus, registerPushNotifications, removeSchoolAccess, retrySchoolAccess, schoolAccessQuery.data?.email, schoolAccessQuery.data?.teacherId ?? undefined, schoolAccessQuery.data?.workspaceKey, schoolAccessQuery.error, schoolAccessQuery.isLoading, schoolAttendanceSave, schoolAssessmentBatchSave, schoolAssessmentSave, schoolMarksSave, schoolProxySaveBatch, schoolProxyRemove, schoolStudentArchive, schoolStudentBulkUpdate, schoolStudentCreate, schoolStudentUpdate, state, syncError, syncNow, unreadNoticeIds, user?.email, user?.name, workspaceIdentity, workspaceIdentityUpdate],
   );
 
   return <SchoolDataContext.Provider value={value}>{children}</SchoolDataContext.Provider>;

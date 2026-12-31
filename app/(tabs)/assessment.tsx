@@ -15,7 +15,7 @@ const assessmentMethodOptions = ["कक्षा कार्य", "मौख�
 const termOptions = EXAM_TERMS.map((value) => ({ label: value === "First Term" ? "पहिलो त्रैमासिक" : value === "Second Term" ? "दोस्रो त्रैमासिक" : "वार्षिक", value }));
 
 export default function ContinuousAssessmentScreen() {
-  const { state, schoolIdentity, access, saveContinuousAssessment } = useSchoolData();
+  const { state, schoolIdentity, access, saveContinuousAssessment, saveContinuousAssessmentsBulk } = useSchoolData();
   const [framework, setFramework] = useState<AssessmentFramework>("grades-1-3");
   const [classNumber, setClassNumber] = useState<SchoolClass>(1);
   const [selected, setSelected] = useState<Student | null>(null);
@@ -196,7 +196,39 @@ export default function ContinuousAssessmentScreen() {
   const pendingCount = eligibleStudents.filter((student) => !alreadyAssessed(student.id) && gridRatingFor(student.id) === 0).length;
   const newEntryCount = eligibleStudents.filter((student) => !alreadyAssessed(student.id) && gridRatingFor(student.id) !== 0).length;
   const applyQuickFill = () => setGridRatings((current) => ({ ...current, ...Object.fromEntries(eligibleStudents.filter((student) => !alreadyAssessed(student.id)).map((student) => [student.id, quickFillRating])) }));
-  const saveGrid = async () => { const savedLesson = lesson === CDC_CUSTOM_LESSON ? customLesson.trim() : lesson.trim(); const savedOutcome = indicator === CDC_CUSTOM_OUTCOME ? customOutcome.trim() : indicator.trim(); if (!area || !savedLesson || !savedOutcome || !students.length) return Alert.alert("मूल्याङ्कन अपूरो", "विषय, पाठ र सिकाइ उपलब्धि छान्नुहोस्।"); if (pendingCount) return Alert.alert("केही विद्यार्थी बाँकी छन्", `${pendingCount} जना विद्यार्थीको स्तर छान्न बाँकी छ।`); if (!newEntryCount) return Alert.alert("नयाँ मूल्याङ्कन छैन", "यो उपलब्धिमा सबै विद्यार्थीको मूल्याङ्कन पहिले नै सुरक्षित छ।"); if (!access.canEditAssessment(classNumber, term, area)) return Alert.alert("अनुमति छैन", "Admin ले यो कक्षा, विषय र अवधिको मूल्याङ्कन अनुमति दिनुपर्छ।"); setSavingGrid(true); let savedCount = 0; try { for (const student of eligibleStudents.filter((item) => !alreadyAssessed(item.id))) { await saveContinuousAssessment({ studentId: student.id, classNumber, framework, term, lesson: savedLesson, area, indicator: savedOutcome, assessmentMethod, rating: gridRatingFor(student.id) as AssessmentRating, phase, assessedDate: date }); savedCount += 1; } Alert.alert("सुरक्षित भयो", `${savedCount} जना विद्यार्थीको नयाँ मूल्याङ्कन सुरक्षित भयो। पहिले भरिएका अभिलेख दोहोर्‍याइएनन्।`); setGridRatings({}); } catch (error) { Alert.alert("सुरक्षित हुन सकेन", `${savedCount} जना सुरक्षित भए। बाँकी विद्यार्थी जाँचेर पुनः प्रयास गर्नुहोस्। ${error instanceof Error ? error.message : ""}`); } finally { setSavingGrid(false); } };
+  const saveGrid = async () => {
+    const savedLesson = lesson === CDC_CUSTOM_LESSON ? customLesson.trim() : lesson.trim();
+    const savedOutcome = indicator === CDC_CUSTOM_OUTCOME ? customOutcome.trim() : indicator.trim();
+    if (!area || !savedLesson || !savedOutcome || !students.length) return Alert.alert("मूल्याङ्कन अपूरो", "विषय, पाठ र सिकाइ उपलब्धि छान्नुहोस्।");
+    if (pendingCount) return Alert.alert("केही विद्यार्थी बाँकी छन्", `${pendingCount} जना विद्यार्थीको स्तर छान्न बाँकी छ।`);
+    if (!newEntryCount) return Alert.alert("नयाँ मूल्याङ्कन छैन", "यो उपलब्धिमा सबै विद्यार्थीको मूल्याङ्कन पहिले नै सुरक्षित छ।");
+    if (!access.canEditAssessment(classNumber, term, area)) return Alert.alert("अनुमति छैन", "Admin ले यो कक्षा, विषय र अवधिको मूल्याङ्कन अनुमति दिनुपर्छ।");
+    const batch = eligibleStudents
+      .filter((student) => !alreadyAssessed(student.id))
+      .map((student) => ({
+        studentId: student.id,
+        classNumber,
+        framework,
+        term,
+        lesson: savedLesson,
+        area,
+        indicator: savedOutcome,
+        assessmentMethod,
+        rating: gridRatingFor(student.id) as AssessmentRating,
+        phase,
+        assessedDate: date,
+      }));
+    setSavingGrid(true);
+    try {
+      const saved = await saveContinuousAssessmentsBulk(batch);
+      Alert.alert("सुरक्षित भयो", `${saved.length} जना विद्यार्थीको मूल्याङ्कन एउटै अनुरोधबाट सुरक्षित भयो।`);
+      setGridRatings({});
+    } catch (error) {
+      Alert.alert("सुरक्षित हुन सकेन", `कुनै पनि नयाँ अभिलेख सुरक्षित भएको पुष्टि भएन। पुनः प्रयास गर्नुअघि सूची जाँच्नुहोस्। ${error instanceof Error ? error.message : ""}`);
+    } finally {
+      setSavingGrid(false);
+    }
+  };
 
   if (access.role === "guardian") {
     const child = state.students[0];
