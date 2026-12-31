@@ -172,6 +172,9 @@ export async function printStudentSubjectGradeSheet(input: {
   term?: ExamTerm;
   records: ContinuousAssessmentRecord[];
   subjectAreas: string[];
+  academicYear?: string;
+  classTeacherName?: string;
+  principalName?: string;
 }) {
   const html = buildStudentSubjectGradeSheetHtml(input);
   const fileName = `subject-grade-sheet-class-${input.student.classNumber}-${input.student.fullName.replace(/[^a-zA-Z0-9-]/g, "-")}.html`;
