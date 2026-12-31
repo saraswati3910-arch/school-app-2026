@@ -235,3 +235,66 @@ export async function printClassAssessmentAverageSummary(input: { schoolName: st
   if (!(await Sharing.isAvailableAsync())) throw new Error("Report sharing is not available on this device.");
   await Sharing.shareAsync(uri, { dialogTitle: "Print or save average achievement summary as PDF", mimeType: "text/html" });
 }
+
+
+export async function printClassAssessmentArchive(input: {
+  schoolName: string;
+  schoolAddress: string;
+  classLabel: string;
+  academicYear?: string;
+  students: Student[];
+  records: ContinuousAssessmentRecord[];
+}) {
+  const studentsById = new Map(input.students.map((student) => [student.id, student]));
+  const latest = (items: ContinuousAssessmentRecord[]) => [...items].sort((a, b) =>
+    (b.assessedDate || "").localeCompare(a.assessedDate || "") ||
+    (b.updatedAt || "").localeCompare(a.updatedAt || "")
+  )[0];
+  const subjects = [...new Set(input.records.map((record) => record.area))].sort((a, b) => a.localeCompare(b, "ne"));
+  const subjectSections = subjects.map((subject, subjectIndex) => {
+    const subjectRecords = input.records.filter((record) => record.area === subject);
+    const groupKeys = [...new Set(subjectRecords.map((record) => JSON.stringify([record.term ?? "Yearly", record.lesson || "पाठ उल्लेख छैन", record.indicator])))].sort((a, b) => a.localeCompare(b, "ne"));
+    const groups = groupKeys.map((key, groupIndex) => {
+      const [term, lesson, indicator] = JSON.parse(key) as [string, string, string];
+      const matching = subjectRecords.filter((record) => (record.term ?? "Yearly") === term && (record.lesson || "पाठ उल्लेख छैन") === lesson && record.indicator === indicator);
+      const rows = input.students.map((student, studentIndex) => {
+        const own = matching.filter((record) => record.studentId === student.id);
+        if (!own.length) return "";
+        const regular = latest(own.filter((record) => record.phase === "regular"));
+        const reassessment = latest(own.filter((record) => record.phase === "after_support"));
+        const finalRecord = reassessment ?? regular;
+        return `<tr><td class="center">${studentIndex + 1}</td><td>${esc(student.fullName)}</td><td class="center">${esc(regular ? String(regular.rating) : "—")}</td><td class="center">${esc(regular?.assessedDate ?? "—")}</td><td class="center">${esc(reassessment ? String(reassessment.rating) : "—")}</td><td class="center">${esc(reassessment?.assessedDate ?? "—")}</td><td class="center strong">${esc(finalRecord ? String(finalRecord.rating) : "—")}</td><td>${esc(finalRecord?.nextStep || regular?.nextStep || "—")}</td></tr>`;
+      }).join("");
+      return `<div class="outcome-block"><div class="outcome-heading"><span>उपलब्धि ${groupIndex + 1}</span><b>${esc(indicator)}</b></div><p class="submeta">अवधि: ${esc(term)} &nbsp; | &nbsp; पाठ / अध्याय: ${esc(lesson)}</p><table><thead><tr><th>क्र.सं.</th><th>विद्यार्थीको नाम</th><th>नियमित स्तर</th><th>नियमित मिति</th><th>सहयोगपछिको स्तर</th><th>पुनर्मूल्याङ्कन मिति</th><th>अन्तिम स्तर</th><th>सुधार / कैफियत</th></tr></thead><tbody>${rows || '<tr><td colspan="8">अभिलेख छैन।</td></tr>'}</tbody></table></div>`;
+    }).join("");
+    return `<section class="subject-section"><div class="subject-title"><span>विषय ${subjectIndex + 1}</span><h2>${esc(subject)}</h2></div>${groups}</section>`;
+  }).join("");
+  const assessedCount = input.records.length;
+  const html = `<!doctype html><html lang="ne"><head><meta charset="utf-8"><title>${esc(input.classLabel)} - निरन्तर मूल्याङ्कन स्थायी अभिलेख</title><style>
+    @page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{font-family:Arial,"Noto Sans Devanagari",sans-serif;color:#172b45;margin:0;font-size:10px;line-height:1.45}
+    .cover{text-align:center;border:2px solid #1d4268;padding:18px;margin-bottom:16px}.school{font-size:20px;font-weight:800;color:#153c68}.address{font-size:11px;margin:3px 0 12px}.main-title{font-size:17px;font-weight:800;margin:6px 0}.cover-meta{display:flex;justify-content:center;gap:28px;margin-top:10px;font-size:12px;font-weight:700}
+    .guide{border:1px solid #b9c8da;background:#f5f8fc;padding:9px;margin:10px 0 16px;font-size:10px}.subject-section{break-before:page;page-break-before:always}.subject-title{display:flex;align-items:center;gap:12px;border-bottom:2px solid #244d78;padding:8px 0;margin-bottom:10px}.subject-title span{font-weight:700;color:#fff;background:#244d78;padding:5px 10px}.subject-title h2{font-size:17px;margin:0;color:#153c68}
+    .outcome-block{margin:10px 0 16px;break-inside:avoid;page-break-inside:avoid}.outcome-heading{background:#eaf2fb;border:1px solid #b9c8da;padding:7px;display:flex;gap:10px}.outcome-heading span{font-weight:800;color:#244d78}.outcome-heading b{font-size:11px}.submeta{margin:4px 0 6px;color:#52657d;font-weight:700}
+    table{width:100%;border-collapse:collapse;table-layout:auto;font-size:9px}th,td{border:1px solid #aebed0;padding:5px 6px;text-align:left;vertical-align:middle}th{background:#dce8f5;color:#173c62;font-weight:800}.center{text-align:center}.strong{font-weight:800;font-size:12px}
+    .legend{margin-top:14px;border:1px solid #b9c8da;padding:8px;background:#fafcff}.signatures{display:flex;justify-content:space-between;margin:30px 8px 10px}.signatures span{border-top:1px solid #52657d;width:22%;text-align:center;padding-top:5px;font-size:10px}
+    .empty{padding:20px;text-align:center;border:1px solid #b9c8da}@media print{.subject-section{break-before:page}.outcome-block{break-inside:avoid}thead{display:table-header-group}tr{break-inside:avoid}}
+  </style></head><body>
+    <header class="cover"><div class="school">${esc(input.schoolName)}</div><div class="address">${esc(input.schoolAddress)}</div><div class="main-title">निरन्तर मूल्याङ्कन — विषयगत तथा पाठगत स्थायी अभिलेख</div><div>CDC उपलब्धि अभिलेख · कक्षा शिक्षक तथा विद्यालय अभिलेख प्रयोजनका लागि</div><div class="cover-meta"><span>कक्षा: ${esc(input.classLabel)}</span><span>शैक्षिक सत्र: ${esc(input.academicYear || "........................")}</span><span>जम्मा अभिलेख: ${assessedCount}</span></div></header>
+    <div class="guide"><b>अभिलेख हेर्ने तरिका:</b> विषयअनुसार छुट्याइएको छ। प्रत्येक विषयभित्र अवधि, पाठ/अध्याय र सिकाइ उपलब्धि क्रमसँग छन्। प्रत्येक विद्यार्थीको नियमित स्तर र सहयोगपछिको पुनर्मूल्याङ्कन छुट्टाछुट्टै देखिन्छ। “अन्तिम स्तर” मा पछिल्लो पुनर्मूल्याङ्कन भए त्यसलाई, नभए नियमित स्तरलाई देखाइएको छ।<br/><b>स्तर:</b> १ = अझै सहयोग चाहिन्छ · २ = आंशिक उपलब्धि · ३ = अपेक्षित उपलब्धि · ४ = उच्च उपलब्धि। “—” को अर्थ सो चरणको अभिलेख छैन।</div>
+    ${subjectSections || '<div class="empty">यस कक्षाको निरन्तर मूल्याङ्कन अभिलेख उपलब्ध छैन।</div>'}
+    <div class="legend"><b>विद्यालय अभिलेख प्रमाणीकरण:</b> यो विवरण उपलब्ध सुरक्षित डिजिटल अभिलेखका आधारमा तयार गरिएको हो। कुनै मूल्याङ्कन नभएको स्थानलाई शून्य मानिएको छैन। आवश्यक परे मूल डिजिटल अभिलेखसँग रुजु गर्नुहोस्.</div>
+    <div class="signatures"><span>विषय शिक्षक</span><span>कक्षा शिक्षक</span><span>प्रधानाध्यापक</span><span>प्रिन्ट मिति: ....................</span></div>
+  </body></html>`;
+  const fileName = `continuous-assessment-archive-class-${input.classLabel.replace(/[^a-zA-Z0-9-]/g, "-")}.html`;
+  if (Platform.OS === "web") {
+    const popup = window.open("", "_blank");
+    if (!popup) throw new Error("अभिलेख प्रिन्ट गर्न नयाँ ट्याब खोल्ने अनुमति दिनुहोस्।");
+    popup.document.write(html); popup.document.close(); popup.focus();
+    setTimeout(() => popup.print(), 350);
+    return;
+  }
+  const uri = `${FileSystem.cacheDirectory}${fileName}`;
+  await FileSystem.writeAsStringAsync(uri, html, { encoding: FileSystem.EncodingType.UTF8 });
+  if (!(await Sharing.isAvailableAsync())) throw new Error("यस उपकरणमा प्रिन्ट वा शेयर सुविधा उपलब्ध छैन।");
+  await Sharing.shareAsync(uri, { dialogTitle: "कक्षाको निरन्तर मूल्याङ्कन स्थायी अभिलेख", mimeType: "text/html" });
+}
