@@ -6,7 +6,7 @@ import { useRouter } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, AppModal, EmptyState, Field, PillSelector, SectionTitle, schoolStyles } from "@/components/school-ui";
 import { exportClassLedgerExcel, exportClassMarksheetsPdf } from "@/lib/exam-export";
-import { CLASS_NUMBERS, EXAM_TERMS, calculateExamResult, calculateWeightedExamResult, getClassLabel, getExamRecord, type ExamSubject, type ExamTerm, type SchoolClass } from "@/lib/school-data";
+import { CLASS_NUMBERS, calculateExamResult, calculateWeightedExamResult, getClassLabel, getExamRecord, type ExamSubject, type ExamTerm, type SchoolClass } from "@/lib/school-data";
 import { useSchoolData } from "@/lib/school-store";
 
 const CLASS_OPTIONS = CLASS_NUMBERS.map((classNumber) => ({ label: getClassLabel(classNumber), value: classNumber }));
