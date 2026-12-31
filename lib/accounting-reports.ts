@@ -26,7 +26,7 @@ function dateParts(value: string) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return null;
   const bs = new NepaliDate(date);
-  return { date, day: bs.format("YYYY-MM-DD"), monthIndex: bs.getMonth(), year: bs.format("YYYY") };
+  return { date, day: bs.format("YYYY-MM-DD"), monthIndex: (Number(bs.format("MM")) - 1), year: bs.format("YYYY") };
 }
 export function buildFinancialReport(state: SchoolState, academicYear: string, period: FinancialPeriod, selectedDate = new Date()) : FinancialReport {
   const payments = state.feePayments ?? [];
@@ -36,7 +36,7 @@ export function buildFinancialReport(state: SchoolState, academicYear: string, p
   const safeSelectedDate = Number.isFinite(selectedDate.getTime()) ? selectedDate : new Date();
   const selectedBs = new NepaliDate(safeSelectedDate);
   const selectedDay = selectedBs.format("YYYY-MM-DD");
-  const selectedMonthIndex = selectedBs.getMonth();
+  const selectedMonthIndex = (Number(selectedBs.format("MM")) - 1);
   const selectedYear = selectedBs.format("YYYY");
   const inPeriod = payments.filter((p) => {
     if (p.academicYear !== academicYear || p.reversedAt) return false;
