@@ -9,7 +9,7 @@ import { SCHOOL_LOGO_JPEG_BASE64 } from "./school-logo-base64";
 export { getFinalAssessedOutcomes };
 const schoolLogoDataUri = `data:image/jpeg;base64,${SCHOOL_LOGO_JPEG_BASE64}`;
 function gradeSheetSchoolHeader(schoolName: string, schoolAddress: string) {
-  const address = schoolAddress.trim() || "कनकाई–२, जामुनबारी, झापा";
+  const address = "कनकाई–२, जामुनबारी, झापा";
   return `<header class="school"><img class="school-logo" src="${schoolLogoDataUri}" alt="विद्यालयको लोगो"><div class="school-text"><h1>${esc(schoolName)}</h1><p>${esc(address)}</p><p>विद्यालयको निरन्तर विद्यार्थी मूल्याङ्कन अभिलेख</p></div></header>`;
 }
 
