@@ -4,19 +4,16 @@ import { Platform } from "react-native";
 import * as XLSX from "xlsx";
 import type { AssessmentFramework, ContinuousAssessmentRecord, ExamTerm, Student } from "@/lib/school-data";
 import { calculateSubjectAchievementGrades, getFinalAssessedOutcomes, gradeAchievementPercentage } from "./assessment-grade-data";
-import { normalizeAssessmentSubject } from "./school-data";
+import { getAssessmentRatingLabel, normalizeAssessmentSubject } from "./school-data";
 export { getFinalAssessedOutcomes };
 
 function esc(value: unknown) { return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c)); }
-export function assessmentGrade(rating: number) {
-  if (rating >= 4) return "उच्च उपलब्धि / Advanced";
-  if (rating >= 3) return "अपेक्षित उपलब्धि / Proficient";
-  if (rating >= 2) return "आंशिक उपलब्धि / Basic";
-  return "सुधारात्मक सहयोग चाहिने / Below basic";
+export function assessmentGrade(rating: number, framework: AssessmentFramework = "grades-1-3") {
+  return getAssessmentRatingLabel(framework, rating as 1 | 2 | 3 | 4);
 }
 
 export function buildAssessmentReportHtml(schoolName: string, schoolAddress: string, student: Student, records: ContinuousAssessmentRecord[]) {
-  const rows = records.slice().sort((a, b) => a.area.localeCompare(b.area) || a.indicator.localeCompare(b.indicator)).map((r) => `<tr><td>${esc(r.lesson || r.area)}</td><td>${esc(r.area)}</td><td>${esc(r.indicator)}</td><td>${esc(r.assessmentMethod || "—")}</td><td><b>स्तर ${r.rating}</b></td><td>${esc(assessmentGrade(r.rating))}</td><td>${r.phase === "after_support" ? "सहयोगपछि पुनर्मूल्याङ्कन" : "नियमित"}</td><td>${esc(r.assessedDate)}</td><td>${esc(r.evidence)}</td><td>${esc(r.nextStep)}</td></tr>`).join("");
+  const rows = records.slice().sort((a, b) => a.area.localeCompare(b.area) || a.indicator.localeCompare(b.indicator)).map((r) => `<tr><td>${esc(r.lesson || r.area)}</td><td>${esc(r.area)}</td><td>${esc(r.indicator)}</td><td>${esc(r.assessmentMethod || "—")}</td><td><b>स्तर ${r.rating}</b></td><td>${esc(assessmentGrade(r.rating, framework))}</td><td>${r.phase === "after_support" ? "सहयोगपछि पुनर्मूल्याङ्कन" : "नियमित"}</td><td>${esc(r.assessedDate)}</td><td>${esc(r.evidence)}</td><td>${esc(r.nextStep)}</td></tr>`).join("");
   return `<!doctype html><html lang="ne"><head><meta charset="utf-8"><title>${esc(student.fullName)} - प्रगति विवरण</title><style>body{font-family:Arial,sans-serif;color:#16263d;padding:28px}h1{margin:0 0 4px;color:#123c6b}h2{margin:22px 0 8px;color:#1d4ed8}p{margin:4px 0;color:#52657d}.meta{border:1px solid #d8e1ec;border-radius:8px;padding:12px;margin:18px 0;background:#f7faff}table{border-collapse:collapse;width:100%;font-size:11px}th,td{border:1px solid #cbd5e1;padding:6px;text-align:left;vertical-align:top}th{background:#eaf2ff}.print-note{margin-top:24px;font-size:11px;color:#64748b}@media print{.print-note{display:none}}</style></head><body><h1>${esc(schoolName)}</h1><p>${esc(schoolAddress)}</p><h2>विद्यार्थीको निरन्तर मूल्याङ्कन प्रगति विवरण</h2><div class="meta"><b>विद्यार्थी:</b> ${esc(student.fullName)} &nbsp; <b>कक्षा:</b> ${student.classNumber} &nbsp; <b>अभिभावक:</b> ${esc(student.guardianName)}</div><table><thead><tr><th>Lesson/Theme</th><th>विषय/क्षेत्र</th><th>Learning outcome / सूचक</th><th>मूल्याङ्कन विधि</th><th>उपलब्धि स्तर</th><th>Grade</th><th>चरण</th><th>मिति (वि.सं.)</th><th>प्रमाण/टिप्पणी</th><th>अर्को कदम</th></tr></thead><tbody>${rows || '<tr><td colspan="10">अहिलेसम्म मूल्याङ्कन अभिलेख छैन।</td></tr>'}</tbody></table><p class="print-note">यो CDC achievement-level report हो: स्तर १ = सुधारात्मक सहयोग चाहिने, २ = आधारभूत, ३ = अपेक्षित उपलब्धि, ४ = उच्च उपलब्धि। यस report मा GPA समावेश गरिएको छैन।</p></body></html>`;
 }
 
@@ -64,7 +61,7 @@ export async function printBulkAssessmentReports(
   schoolAddress: string,
   students: Array<{ student: Student; records: ContinuousAssessmentRecord[] }>,
 ) {
-  const sections = students.map(({ student, records }) => `<section><h2>${esc(student.fullName)} · कक्षा ${student.classNumber}</h2><table><thead><tr><th>Lesson/Theme</th><th>विषय</th><th>Learning outcome / सूचक</th><th>मूल्याङ्कन विधि</th><th>स्तर</th><th>Grade</th><th>चरण</th><th>मिति</th></tr></thead><tbody>${records.map((r) => `<tr><td>${esc(r.lesson || r.area)}</td><td>${esc(r.area)}</td><td>${esc(r.indicator)}</td><td>${esc(r.assessmentMethod || "—")}</td><td>${r.rating}</td><td>${esc(assessmentGrade(r.rating))}</td><td>${r.phase === "after_support" ? "सहयोगपछि पुनर्मूल्याङ्कन" : "नियमित"}</td><td>${esc(r.assessedDate)}</td></tr>`).join("") || '<tr><td colspan="8">अभिलेख छैन।</td></tr>'}</tbody></table></section>`).join("");
+  const sections = students.map(({ student, records }) => `<section><h2>${esc(student.fullName)} · कक्षा ${student.classNumber}</h2><table><thead><tr><th>Lesson/Theme</th><th>विषय</th><th>Learning outcome / सूचक</th><th>मूल्याङ्कन विधि</th><th>स्तर</th><th>Grade</th><th>चरण</th><th>मिति</th></tr></thead><tbody>${records.map((r) => `<tr><td>${esc(r.lesson || r.area)}</td><td>${esc(r.area)}</td><td>${esc(r.indicator)}</td><td>${esc(r.assessmentMethod || "—")}</td><td>${r.rating}</td><td>${esc(assessmentGrade(r.rating, student.classNumber <= 3 ? "grades-1-3" : "grades-4-5"))}</td><td>${r.phase === "after_support" ? "सहयोगपछि पुनर्मूल्याङ्कन" : "नियमित"}</td><td>${esc(r.assessedDate)}</td></tr>`).join("") || '<tr><td colspan="8">अभिलेख छैन।</td></tr>'}</tbody></table></section>`).join("");
   const html = `<!doctype html><html lang="ne"><head><meta charset="utf-8"><title>Bulk CDC assessment reports</title><style>body{font-family:Arial,sans-serif;color:#16263d;padding:24px}h1{color:#123c6b}h2{color:#1d4ed8;margin-top:28px}table{border-collapse:collapse;width:100%;font-size:10px}th,td{border:1px solid #cbd5e1;padding:5px;text-align:left;vertical-align:top}th{background:#eaf2ff}section{break-after:page}.note{font-size:11px;color:#64748b}</style></head><body><h1>${esc(schoolName)}</h1><p>${esc(schoolAddress)}</p><p class="note">CDC achievement-level report; GPA समावेश गरिएको छैन।</p>${sections}</body></html>`;
   const fileName = `bulk-cdc-assessment-reports.html`;
   if (Platform.OS === "web") {
@@ -156,7 +153,7 @@ export function buildStudentSubjectGradeSheetHtml(input: {
     <div class="note"><b>गणना विधि:</b> विषयगत उपलब्धि प्रतिशत = (अन्तिम उपलब्धि स्तरको अङ्कको जोड ÷ (४ × मूल्याङ्कन गरिएका सिकाइ उपलब्धिको सङ्ख्या)) × १००। एउटै सिकाइ उपलब्धि दोहोर्‍याएर गणना हुँदैन; थप सहयोगपछि पुनर्मूल्याङ्कन भएको भए पछिल्लो स्तर अन्तिम मानिन्छ। मूल्याङ्कन नभएका उपलब्धि गणनामा समावेश हुँदैनन्।<br>
     <b>ग्रेड सीमा:</b> लेटर ग्रेडिङ निर्देशिका, २०८३ अनुसूची–१ अनुसार: A+ ९०% वा बढी, A ८०–९०% भन्दा कम, B+ ७०–८०% भन्दा कम, B ६०–७०% भन्दा कम, C+ ५०–६०% भन्दा कम, C ४०–५०% भन्दा कम, D ३५–४०% भन्दा कम, NG ३५% भन्दा कम।<br>
     <b>महत्त्वपूर्ण:</b> यो विषयगत Grade Sheet हो। विषयको पाठ्यघण्टा/क्रेडिट आधार उपलब्ध नभएकाले समग्र GPA निकालिएको छैन। कुनै विषयमा मूल्याङ्कन नभएमा ग्रेड खाली राखिएको छ।</div>
-    <div class="legend"><b>उपलब्धि स्तर:</b> १ = आधारभूतभन्दा कम / थप सुधारात्मक सहयोग चाहिने · २ = आधारभूत / आंशिक उपलब्धि · ३ = दक्ष / धेरैजसो उपलब्धि हासिल · ४ = उच्च / पूर्ण उपलब्धि।</div>
+    <div class="legend"><b>उपलब्धि स्तर:</b> ${input.framework === "grades-1-3" ? "१ = कमजोर · २ = सामान्य · ३ = राम्रो · ४ = उच्च" : "१ = आधारभूतभन्दा कम · २ = आधारभूत · ३ = दक्ष · ४ = उच्च"}।</div>
     <div class="sign"><span>${esc(input.classTeacherName || "कक्षा शिक्षक")}<br>हस्ताक्षर</span><span>${esc(input.principalName || "प्रधानाध्यापक")}<br>हस्ताक्षर</span><span>मिति</span></div>
     <section class="details"><div class="detail-title">२. विषय–पाठगत व्यक्तिगत अभिलेख (विस्तृत विवरण)</div>
     <p>नियमित मूल्याङ्कन र थप सहयोगपछिको पुनर्मूल्याङ्कन छुट्टाछुट्टै देखाइएको छ। अन्तिम स्तर पछिल्लो मान्य मूल्याङ्कन हो।</p>
