@@ -4,7 +4,7 @@ import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "r
 
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, EmptyState, Field, PillSelector, schoolStyles } from "@/components/school-ui";
-import { ASSESSMENT_AREAS_1_3, ASSESSMENT_AREAS_4_5, CLASS_NUMBERS, EXAM_TERMS, getClassLabel, type ExamTerm, type SchoolClass } from "@/lib/school-data";
+import { ASSESSMENT_AREAS_1_3, ASSESSMENT_AREAS_4_5, CLASS_NUMBERS, getClassLabel, type SchoolClass } from "@/lib/school-data";
 import { useSchoolData } from "@/lib/school-store";
 import { trpc } from "@/lib/trpc";
 
@@ -47,12 +47,7 @@ export default function StaffManagementScreen() {
   const [teacherId, setTeacherId] = useState("");
   const [marksTeacherId, setMarksTeacherId] = useState("");
   const [selectedClassNumbers, setSelectedClassNumbers] = useState<SchoolClass[]>([CLASS_NUMBERS[0]]);
-  const [marksTerm, setMarksTerm] = useState<ExamTerm>(EXAM_TERMS[0]);
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
-  const [assessmentTeacherId, setAssessmentTeacherId] = useState("");
-  const [assessmentClasses, setAssessmentClasses] = useState<SchoolClass[]>([1]);
-  const [assessmentTerm, setAssessmentTerm] = useState<ExamTerm>(EXAM_TERMS[0]);
-  const [selectedAssessmentSubjects, setSelectedAssessmentSubjects] = useState<string[]>([]);
 
   const teacherOptions = state.teachers
     .filter((teacher) => Boolean(teacher.loginEmail))
@@ -81,10 +76,6 @@ export default function StaffManagementScreen() {
   const marksSubjects = useMemo(() => state.examSubjects.filter((subject) => selectedClassNumbers.includes(subject.classNumber)).sort((a, b) => a.classNumber - b.classNumber || a.name.localeCompare(b.name)), [selectedClassNumbers, state.examSubjects]);
   const selectedMarksTeacherId = marksTeachers.some((teacher) => teacher.id === marksTeacherId) ? marksTeacherId : marksTeachers[0]?.id ?? "";
   const selectedMarksSubjectIds = selectedSubjectIds.filter((subjectId) => marksSubjects.some((subject) => subject.id === subjectId));
-  const assessmentTeachers = marksTeachers;
-  const selectedAssessmentTeacherId = assessmentTeachers.some((teacher) => teacher.id === assessmentTeacherId) ? assessmentTeacherId : assessmentTeachers[0]?.id ?? "";
-  const assessmentSubjects: string[] = useMemo(() => Array.from(new Set(assessmentClasses.flatMap((value) => value <= 3 ? ASSESSMENT_AREAS_1_3 : ASSESSMENT_AREAS_4_5))), [assessmentClasses]);
-  const selectedAssessmentSubjectValues = selectedAssessmentSubjects.filter((subject) => assessmentSubjects.includes(subject));
 
   if (!access.isAdministrator) {
     return <ScreenContainer><EmptyState icon="lock" title="Administrator access required" message="Only the active school administrator can manage staff access." /></ScreenContainer>;
@@ -200,23 +191,27 @@ export default function StaffManagementScreen() {
       Alert.alert("Choose assignments", "Select a teacher, at least one class, and at least one subject.");
       return;
     }
-    const assignments = selectedClassNumbers.flatMap((classNumber) => state.examSubjects.filter((subject) => subject.classNumber === classNumber && selectedMarksSubjectIds.includes(subject.id)).map((subject) => ({ teacherId: selectedMarksTeacherId, classNumber, subjectId: subject.id, term: marksTerm })));
+    const assignments = selectedClassNumbers.flatMap((classNumber) => state.examSubjects.filter((subject) => subject.classNumber === classNumber && selectedMarksSubjectIds.includes(subject.id)).map((subject) => ({ teacherId: selectedMarksTeacherId, classNumber, subjectId: subject.id, term: "Yearly" as const })));
     const count = assignMarksPermissionsBulk(assignments);
     Alert.alert("Bulk marks access assigned", `${count} class-subject-term permission${count === 1 ? "" : "s"} saved for the selected teacher.`);
   };
 
-  const toggleAssessmentClass = (classNumber: SchoolClass) => {
-    setAssessmentClasses((current) => current.includes(classNumber) ? current.filter((value) => value !== classNumber) : [...current, classNumber]);
-    setSelectedAssessmentSubjects([]);
-  };
-
-  const assignAssessment = () => {
-    if (!selectedAssessmentTeacherId || !assessmentClasses.length || !selectedAssessmentSubjectValues.length) {
-      Alert.alert("Choose assessment access", "Select a teacher, class, and at least one assessment subject.");
+  const assignAllTeacherPermissions = () => {
+    if (!selectedMarksTeacherId || !selectedClassNumbers.length) {
+      Alert.alert("शिक्षक र कक्षा छान्नुहोस्", "पहिले शिक्षक र कम्तीमा एउटा कक्षा छान्नुहोस्।");
       return;
     }
-    const count = assignAssessmentPermissionsBulk(assessmentClasses.flatMap((classNumber) => selectedAssessmentSubjectValues.filter((subject) => (classNumber <= 3 ? ASSESSMENT_AREAS_1_3 : ASSESSMENT_AREAS_4_5).includes(subject as never)).map((subject) => ({ teacherId: selectedAssessmentTeacherId, classNumber, subject, term: assessmentTerm }))));
-    Alert.alert("Assessment access assigned", `${count} continuous-assessment permission${count === 1 ? "" : "s"} saved.`);
+    const marksAssignments = selectedClassNumbers.flatMap((classNumber) =>
+      state.examSubjects.filter((subject) => subject.classNumber === classNumber)
+        .map((subject) => ({ teacherId: selectedMarksTeacherId, classNumber, subjectId: subject.id, term: "Yearly" as const }))
+    );
+    const assessmentAssignments = selectedClassNumbers.filter((classNumber) => classNumber <= 5).flatMap((classNumber) => {
+      const areas = classNumber <= 3 ? ASSESSMENT_AREAS_1_3 : ASSESSMENT_AREAS_4_5;
+      return areas.map((subject) => ({ teacherId: selectedMarksTeacherId, classNumber, subject, term: "Yearly" as const }));
+    });
+    const marksCount = assignMarksPermissionsBulk(marksAssignments);
+    const assessmentCount = assignAssessmentPermissionsBulk(assessmentAssignments);
+    Alert.alert("अनुमति दिइयो", `${marksCount} वटा Exam Marks र ${assessmentCount} वटा Internal Assessment अनुमति ${state.teachers.find((item) => item.id === selectedMarksTeacherId)?.fullName ?? "शिक्षक"} लाई दिइयो।`);
   };
 
   const removeMember = (memberEmail: string) => {
@@ -295,36 +290,29 @@ export default function StaffManagementScreen() {
               {!loginAccountsQuery.isLoading && loginAccounts.length === 0 ? <Text style={styles.helper}>अहिलेसम्म individual account बनाइएको छैन। माथिबाट पहिलो account बनाउन सक्नुहुन्छ।</Text> : null}
             </View>
             <View style={[schoolStyles.card, styles.formCard]}>
-              <Text style={styles.formTitle}>Subject-wise marks access</Text>
-              <Text style={styles.helper}>Choose a teacher login, class, subject, and examination term. The teacher can edit only this exact combination.</Text>
-              <PillSelector items={marksTeachers.map((teacher) => ({ label: `${teacher.fullName}${teacher.loginEmail ? ` · ${teacher.loginEmail}` : " · Individual Teacher ID"}`, value: teacher.id }))} label="Teacher" onChange={setMarksTeacherId} value={selectedMarksTeacherId} />
-              <Text style={styles.selectorLabel}>Classes (select one or more)</Text>
-              <View style={styles.chipWrap}>{CLASS_NUMBERS.map((value) => <Pressable key={value} onPress={() => toggleClass(value)} style={[styles.chip, selectedClassNumbers.includes(value) && styles.chipActive]}><Text style={[styles.chipText, selectedClassNumbers.includes(value) && styles.chipTextActive]}>{getClassLabel(value)}</Text></Pressable>)}</View>
-              <PillSelector items={EXAM_TERMS.map((value) => ({ label: value, value }))} label="Examination term" onChange={setMarksTerm} value={marksTerm} />
-              <Text style={styles.selectorLabel}>Subjects (select one or more)</Text>
-              <View style={styles.chipWrap}>{marksSubjects.map((subject) => <Pressable key={subject.id} onPress={() => toggleSubject(subject.id)} style={[styles.chip, selectedMarksSubjectIds.includes(subject.id) && styles.chipActive]}><Text style={[styles.chipText, selectedMarksSubjectIds.includes(subject.id) && styles.chipTextActive]}>{getClassLabel(subject.classNumber)} · {subject.name}</Text></Pressable>)}</View>
-              <AppButton disabled={!selectedMarksTeacherId || !selectedClassNumbers.length || !selectedMarksSubjectIds.length} icon="rule" label="Assign selected permissions" onPress={assignMarks} />
-              {!marksTeachers.length ? <Text style={styles.helper}>Create or link a Teacher ID login or Gmail account before assigning marks access.</Text> : null}
-              {!marksSubjects.length ? <Text style={styles.helper}>Configure subjects for the selected class in Exams first.</Text> : null}
-              <Text style={styles.assignmentTitle}>Current marks assignments</Text>
+              <Text style={styles.formTitle}>Teacher Permission Manager</Text>
+              <Text style={styles.helper}>शिक्षक छान्नुहोस् → कक्षा छान्नुहोस् → ठूलो बटन थिच्नुहोस्। छानिएका सबै कक्षाका उपलब्ध विषयमा अनुमति एकैपटक जान्छ।</Text>
+              <PillSelector items={marksTeachers.map((teacher) => ({ label: teacher.fullName, value: teacher.id }))} label="१. शिक्षक छान्नुहोस्" onChange={setMarksTeacherId} value={selectedMarksTeacherId} />
+              <Text style={styles.selectorLabel}>२. कक्षा छान्नुहोस्</Text>
+              <View style={styles.chipWrap}>
+                <Pressable onPress={() => setSelectedClassNumbers([...CLASS_NUMBERS])} style={[styles.chip, selectedClassNumbers.length === CLASS_NUMBERS.length && styles.chipActive]}><Text style={[styles.chipText, selectedClassNumbers.length === CLASS_NUMBERS.length && styles.chipTextActive]}>सबै कक्षा</Text></Pressable>
+                <Pressable onPress={() => setSelectedClassNumbers([])} style={styles.chip}><Text style={styles.chipText}>हटाउनुहोस्</Text></Pressable>
+                {CLASS_NUMBERS.map((value) => <Pressable key={value} onPress={() => setSelectedClassNumbers((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value])} style={[styles.chip, selectedClassNumbers.includes(value) && styles.chipActive]}><Text style={[styles.chipText, selectedClassNumbers.includes(value) && styles.chipTextActive]}>{getClassLabel(value)}</Text></Pressable>)}
+              </View>
+              <Text style={styles.helper}>Exam Marks: छानिएका कक्षाका सबै विषय। Internal Assessment: उपलब्ध कक्षा १–५ का सबै मूल्याङ्कन क्षेत्र। Term स्वतः २०८३ Final/Yearly हुनेछ।</Text>
+              <Pressable disabled={!selectedMarksTeacherId || !selectedClassNumbers.length} onPress={assignAllTeacherPermissions} style={({ pressed }) => [styles.grantAllButton, (!selectedMarksTeacherId || !selectedClassNumbers.length) && styles.grantAllButtonDisabled, pressed && styles.grantAllButtonPressed]}>
+                <Text style={styles.grantAllButtonTitle}>✓  दुवै अनुमति एकैपटक दिनुहोस्</Text>
+                <Text style={styles.grantAllButtonSubtitle}>Exam Marks + Internal Assessment</Text>
+              </Pressable>
+              <Text style={styles.assignmentTitle}>हाल दिइएका Exam Marks अनुमति</Text>
               {(state.marksPermissions ?? []).map((permission) => {
                 const teacher = state.teachers.find((item) => item.id === permission.teacherId);
                 const subject = state.examSubjects.find((item) => item.id === permission.subjectId);
-                return <View key={permission.id} style={styles.permissionRow}><View style={styles.copy}><Text style={styles.permissionText}>{teacher?.fullName ?? "Removed teacher"}</Text><Text style={styles.linked}>{getClassLabel(permission.classNumber)} · {subject?.name ?? "Removed subject"} · {permission.term}</Text></View><AppButton compact icon="delete-outline" label="Remove" onPress={() => removeMarksPermission(permission.id)} variant="danger" /></View>;
+                return <View key={permission.id} style={styles.permissionRow}><View style={styles.copy}><Text style={styles.permissionText}>{teacher?.fullName ?? "Removed teacher"}</Text><Text style={styles.linked}>{getClassLabel(permission.classNumber)} · {subject?.name ?? "Removed subject"} · Final</Text></View><AppButton compact icon="delete-outline" label="हटाउनुहोस्" onPress={() => removeMarksPermission(permission.id)} variant="danger" /></View>;
               })}
-            </View>
-            <View style={[schoolStyles.card, styles.formCard]}>
-              <Text style={styles.formTitle}>Continuous assessment access</Text>
-              <Text style={styles.helper}>Admin ले teacher लाई class, subject र term अनुसार assessment entry permission दिनुहोस्। यो exam marks permission भन्दा अलग छ।</Text>
-              <PillSelector items={assessmentTeachers.map((teacher) => ({ label: `${teacher.fullName}${teacher.loginEmail ? ` · ${teacher.loginEmail}` : " · Individual Teacher ID"}`, value: teacher.id }))} label="Teacher" onChange={setAssessmentTeacherId} value={selectedAssessmentTeacherId} />
-              <Text style={styles.selectorLabel}>Assessment classes</Text>
-              <View style={styles.chipWrap}>{([1, 2, 3, 4, 5] as SchoolClass[]).map((value) => <Pressable key={value} onPress={() => toggleAssessmentClass(value)} style={[styles.chip, assessmentClasses.includes(value) && styles.chipActive]}><Text style={[styles.chipText, assessmentClasses.includes(value) && styles.chipTextActive]}>{getClassLabel(value)}</Text></Pressable>)}</View>
-              <PillSelector items={EXAM_TERMS.map((value) => ({ label: value, value }))} label="Assessment term" onChange={setAssessmentTerm} value={assessmentTerm} />
-              <Text style={styles.selectorLabel}>Subjects / विषयक्षेत्र</Text>
-              <View style={styles.chipWrap}>{assessmentSubjects.map((subject) => <Pressable key={subject} onPress={() => setSelectedAssessmentSubjects((current) => current.includes(subject) ? current.filter((value) => value !== subject) : [...current, subject])} style={[styles.chip, selectedAssessmentSubjectValues.includes(subject) && styles.chipActive]}><Text style={[styles.chipText, selectedAssessmentSubjectValues.includes(subject) && styles.chipTextActive]}>{subject}</Text></Pressable>)}</View>
-              <AppButton disabled={!selectedAssessmentTeacherId || !assessmentClasses.length || !selectedAssessmentSubjectValues.length} icon="assignment-turned-in" label="Assign assessment permissions" onPress={assignAssessment} />
-              {(state.assessmentPermissions ?? []).map((permission) => { const teacher = state.teachers.find((item) => item.id === permission.teacherId); return <View key={permission.id} style={styles.permissionRow}><View style={styles.copy}><Text style={styles.permissionText}>{teacher?.fullName ?? "Removed teacher"}</Text><Text style={styles.linked}>{getClassLabel(permission.classNumber)} · {permission.subject} · {permission.term}</Text></View><AppButton compact icon="delete-outline" label="Remove" onPress={() => removeAssessmentPermission(permission.id)} variant="danger" /></View>; })}
-              {!assessmentTeachers.length ? <Text style={styles.helper}>पहिले teacher record मा Gmail link गर्नुहोस्।</Text> : null}
+              <Text style={styles.assignmentTitle}>हाल दिइएका Internal Assessment अनुमति</Text>
+              {(state.assessmentPermissions ?? []).map((permission) => { const teacher = state.teachers.find((item) => item.id === permission.teacherId); return <View key={permission.id} style={styles.permissionRow}><View style={styles.copy}><Text style={styles.permissionText}>{teacher?.fullName ?? "Removed teacher"}</Text><Text style={styles.linked}>{getClassLabel(permission.classNumber)} · {permission.subject} · Final</Text></View><AppButton compact icon="delete-outline" label="हटाउनुहोस्" onPress={() => removeAssessmentPermission(permission.id)} variant="danger" /></View>; })}
+              {!marksTeachers.length ? <Text style={styles.helper}>पहिले शिक्षकको account बनाउनुहोस् वा teacher profile सँग link गर्नुहोस्।</Text> : null}
             </View>
             <Text style={styles.sectionTitle}>Members in this school</Text>
           </View>
@@ -353,6 +341,11 @@ const styles = StyleSheet.create({
   helper: { color: "#62738C", fontSize: 12, lineHeight: 17 },
   sectionTitle: { color: "#102A43", fontSize: 17, fontWeight: "800", marginTop: 5 },
   assignmentTitle: { color: "#102A43", fontSize: 14, fontWeight: "800", marginTop: 3 },
+  grantAllButton: { alignItems: "center", backgroundColor: "#1769D2", borderColor: "#0F55B5", borderRadius: 16, borderWidth: 1, elevation: 3, gap: 5, justifyContent: "center", minHeight: 76, paddingHorizontal: 14, paddingVertical: 13, shadowColor: "#174A8B", shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.2, shadowRadius: 5 },
+  grantAllButtonDisabled: { backgroundColor: "#9AA9BC", borderColor: "#9AA9BC", elevation: 0, shadowOpacity: 0 },
+  grantAllButtonPressed: { opacity: 0.86, transform: [{ scale: 0.99 }] },
+  grantAllButtonTitle: { color: "#FFFFFF", fontSize: 16, fontWeight: "900", textAlign: "center" },
+  grantAllButtonSubtitle: { color: "#E8F1FF", fontSize: 12, fontWeight: "700", textAlign: "center" },
   selectorLabel: { color: "#425466", fontSize: 12, fontWeight: "800", marginTop: 2 },
   chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   chip: { backgroundColor: "#F2F6FB", borderColor: "#D8E2EF", borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8 },
