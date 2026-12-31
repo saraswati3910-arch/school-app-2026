@@ -3,7 +3,8 @@ import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import * as XLSX from "xlsx";
 import type { AssessmentFramework, ContinuousAssessmentRecord, ExamTerm, Student } from "@/lib/school-data";
-import { calculateSubjectAchievementGrades, getFinalAssessedOutcomes, gradeAchievementPercentage, normalizeAssessmentSubject } from "./assessment-grade-data";
+import { calculateSubjectAchievementGrades, getFinalAssessedOutcomes, gradeAchievementPercentage } from "./assessment-grade-data";
+import { normalizeAssessmentSubject } from "@/lib/school-data";
 export { getFinalAssessedOutcomes };
 
 function esc(value: unknown) { return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c)); }
@@ -112,7 +113,7 @@ export function buildStudentSubjectGradeSheetHtml(input: {
   for (const record of studentRecords) {
     const area = normalizeAssessmentSubject(record.area);
     const key = JSON.stringify([area, record.lesson ?? "", record.indicator]);
-    const group = grouped.get(key) ?? { area, lesson: record.lesson ?? "", indicator: record.indicator, records: [] };
+    const group: { area: string; lesson: string; indicator: string; records: ContinuousAssessmentRecord[] } = grouped.get(key) ?? { area, lesson: record.lesson ?? "", indicator: record.indicator, records: [] };
     group.records.push(record);
     grouped.set(key, group);
   }
