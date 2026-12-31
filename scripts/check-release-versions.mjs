@@ -24,8 +24,9 @@ for (const [label, version] of [
 if (androidVersionCode !== release.androidVersionCode) {
   errors.push(`Android versionCode is ${androidVersionCode}; expected ${release.androidVersionCode}`);
 }
-if (appConfig.includes('runtimeVersion: { policy: "appVersion" }') === false) {
-  errors.push("Expo runtimeVersion must remain tied to appVersion so incompatible OTA updates are not installed.");
+const runtimeVersion = appConfig.match(/^\\s*runtimeVersion:\\s*["']([^"']+)["']/m)?.[1];
+if (runtimeVersion !== release.androidOtaRuntimeVersion) {
+  errors.push(`Android OTA runtimeVersion is ${runtimeVersion ?? "missing"}; expected ${release.androidOtaRuntimeVersion} for already-distributed APKs.`);
 }
 if (!appConfig.includes('checkAutomatically: "ON_LOAD"')) {
   errors.push("Expo OTA updates must be checked when the app loads.");
