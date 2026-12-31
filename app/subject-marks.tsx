@@ -5,7 +5,7 @@ import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "r
 
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, EmptyState, PillSelector, SectionTitle, schoolStyles } from "@/components/school-ui";
-import { CLASS_NUMBERS, EXAM_TERMS, getDirectExamSubject, getExamComponentMax, getExamRecord, isSchoolClass, usesSplitInternalEvaluation, type ExamMarksComponent, type ExamTerm, type SchoolClass } from "@/lib/school-data";
+import { CLASS_NUMBERS, getDirectExamSubject, getExamComponentMax, getExamRecord, isSchoolClass, usesSplitInternalEvaluation, type ExamMarksComponent, type ExamTerm, type SchoolClass } from "@/lib/school-data";
 import { useSchoolData } from "@/lib/school-store";
 
 const CLASS_OPTIONS = CLASS_NUMBERS.map((classNumber) => ({ label: `Class ${classNumber}`, value: classNumber }));
