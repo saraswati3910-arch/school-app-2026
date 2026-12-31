@@ -287,9 +287,9 @@ export async function printClassAssessmentArchive(input: {
     (b.assessedDate || "").localeCompare(a.assessedDate || "") ||
     (b.updatedAt || "").localeCompare(a.updatedAt || "")
   )[0];
-  const subjects = [...new Set(input.records.map((record) => record.area))].sort((a, b) => a.localeCompare(b, "ne"));
+  const subjects = [...new Set(input.records.map((record) => normalizeAssessmentSubject(record.area)))].sort((a, b) => a.localeCompare(b, "ne"));
   const subjectSections = subjects.map((subject, subjectIndex) => {
-    const subjectRecords = input.records.filter((record) => record.area === subject);
+    const subjectRecords = input.records.filter((record) => normalizeAssessmentSubject(record.area) === subject);
     const groupKeys = [...new Set(subjectRecords.map((record) => JSON.stringify([record.term ?? "Yearly", record.lesson || "पाठ उल्लेख छैन", record.indicator])))].sort((a, b) => a.localeCompare(b, "ne"));
     const groups = groupKeys.map((key, groupIndex) => {
       const [term, lesson, indicator] = JSON.parse(key) as [string, string, string];
