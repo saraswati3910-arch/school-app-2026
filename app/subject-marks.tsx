@@ -118,16 +118,18 @@ export default function SubjectMarksScreen() {
     const marksByStudent: Record<string, number | null> = {};
     for (const student of students) {
       const value = drafts[student.id]?.trim() ?? "";
-      if (!value) {
-        marksByStudent[student.id] = null;
-        continue;
-      }
+      // Blank cells are untouched during partial saves; existing marks remain safe.
+      if (!value) continue;
       const mark = Number(value);
       if (!Number.isFinite(mark) || mark < 0 || mark > componentMax) {
         Alert.alert("Check marks", `${student.fullName}: enter a mark between 0 and ${componentMax} for ${component}.`);
         return;
       }
       marksByStudent[student.id] = mark;
+    }
+    if (!Object.keys(marksByStudent).length) {
+      Alert.alert("No marks entered", "Enter at least one student's mark before saving.");
+      return;
     }
     try {
       await saveSubjectMarks(classNumber, term, subject.id, marksByStudent, component);
@@ -164,7 +166,34 @@ export default function SubjectMarksScreen() {
                       ? "Final GPA combines internal evaluation (50) + final exam (50). Complete every internal component."
                       : "Final GPA combines internal evaluation (25) + final exam (75). Complete every internal component."}</Text>
               </View>
-              <PillSelector items={componentOptions} label={term === "Yearly" ? "Final examination component" : "Marks type"} onChange={(value) => setComponent(value as ExamMarksComponent)} value={component} />
+              {term === "Yearly" && classNumber >= 6 ? <View style={styles.componentPanel}>
+                <View style={styles.componentPanelHeading}>
+                  <View style={styles.componentPanelCopy}>
+                    <Text style={styles.componentPanelTitle}>आन्तरिक मूल्याङ्कन · सजिलो प्रविष्टि</Text>
+                    <Text style={styles.componentPanelHint}>एउटा भाग छान्नुहोस्, विद्यार्थीको अंक भर्नुहोस् र छुट्टै सुरक्षित गर्नुहोस्।</Text>
+                  </View>
+                  <View style={styles.totalBadge}><Text style={styles.totalBadgeNumber}>{classNumber <= 8 ? "50" : "25"}</Text><Text style={styles.totalBadgeLabel}>कुल अंक</Text></View>
+                </View>
+                <View style={styles.componentGrid}>
+                  {componentOptions.map((option, index) => {
+                    const selected = component === option.value;
+                    const field = option.value === "participation" ? "participationMarks" : option.value === "project" ? "projectMarks" : option.value === "practical" ? "practicalMarks" : option.value === "projectPractical" ? "projectPracticalMarks" : option.value === "internalExam" ? "internalExamMarks" : option.value === "final" ? "finalMarks" : "externalMarks";
+                    const savedCount = students.filter((student) => {
+                      const record = getExamRecord(state.examRecords, student.id, term);
+                      return Number.isFinite(record?.[field]?.[subject?.id ?? ""]);
+                    }).length;
+                    return <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setComponent(option.value)} style={({ pressed }) => [styles.componentTile, selected && styles.componentTileSelected, pressed && styles.pressed]}>
+                      <View style={styles.componentTileTop}>
+                        <Text style={[styles.componentStep, selected && styles.componentSelectedText]}>{String(index + 1).padStart(2, "0")}</Text>
+                        <Text style={[styles.componentSaved, selected && styles.componentSelectedText]}>{savedCount ? savedCount + "/" + students.length + " ✓" : "सुरु भएको छैन"}</Text>
+                      </View>
+                      <Text style={[styles.componentTileTitle, selected && styles.componentSelectedText]}>{option.label.replace(/\s*\(\d+\)$/, "")}</Text>
+                      <Text style={[styles.componentTileMarks, selected && styles.componentSelectedText]}>पूर्णाङ्क {getExamComponentMax(classNumber, option.value, subject?.name ?? "")}</Text>
+                      <Text style={[styles.componentTileAction, selected && styles.componentSelectedText]}>{selected ? "अहिले यही भाग खुला छ" : "अंक भर्न छान्नुहोस्"}</Text>
+                    </Pressable>;
+                  })}
+                </View>
+              </View> : <PillSelector items={componentOptions} label={term === "Yearly" ? "Final examination component" : "Marks type"} onChange={(value) => setComponent(value as ExamMarksComponent)} value={component} />}
               {subjects.length ? <PillSelector items={subjects.map((item) => ({ label: item.name.split("(")[0].trim(), value: item.id }))} label="Subject" onChange={setSubjectId} value={subject?.id ?? ""} /> : null}
               {subject && directSubject ? <View style={[schoolStyles.card, styles.subjectBanner]}><View><Text style={styles.subjectBannerTitle}>{subject.name}</Text><Text style={styles.subjectBannerText}>{isInternalEntry ? "Internal component" : term === "Yearly" ? "Final exam" : "Direct exam"} · Maximum {componentMax} marks · Subject total {term === "Yearly" ? 100 : directSubject.fullMarks}</Text></View><View style={styles.entryBadge}><Text style={styles.entryBadgeText}>{enteredCount}/{students.length}</Text><Text style={styles.entryBadgeCaption}>entered</Text></View></View> : <EmptyState icon="menu-book" title="Set up subjects first" message="Go back to Exams and use Add or edit subjects for this class." />}
               {subject ? <View style={styles.columnLabels}><Text style={styles.studentColumn}>Student name</Text><Text style={styles.markColumn}>Marks</Text></View> : null}
@@ -191,6 +220,24 @@ const styles = StyleSheet.create({
   backButton: { alignItems: "center", backgroundColor: "#E7EFFD", borderRadius: 18, height: 36, justifyContent: "center", marginTop: 2, width: 36 },
   pressed: { opacity: 0.72 },
   internalNotice: { alignItems: "flex-start", backgroundColor: "#EEF5FF", borderColor: "#C9D9F7", borderRadius: 10, borderWidth: 1, flexDirection: "row", gap: 8, padding: 10 },
+  componentPanel: { backgroundColor: "#F6F9FE", borderColor: "#DCE7F5", borderRadius: 15, borderWidth: 1, gap: 12, padding: 12 },
+  componentPanelHeading: { alignItems: "center", flexDirection: "row", gap: 10 },
+  componentPanelCopy: { flex: 1, gap: 4 },
+  componentPanelTitle: { color: "#173B63", fontSize: 15, fontWeight: "900" },
+  componentPanelHint: { color: "#60748D", fontSize: 12, lineHeight: 17 },
+  totalBadge: { alignItems: "center", backgroundColor: "#E1EDFF", borderRadius: 11, minWidth: 55, paddingHorizontal: 8, paddingVertical: 6 },
+  totalBadgeNumber: { color: "#174A85", fontSize: 20, fontWeight: "900" },
+  totalBadgeLabel: { color: "#42658C", fontSize: 10, fontWeight: "800" },
+  componentGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  componentTile: { backgroundColor: "#FFFFFF", borderColor: "#D7E1EF", borderRadius: 12, borderWidth: 1, flexBasis: "47%", flexGrow: 1, gap: 5, minHeight: 112, padding: 10 },
+  componentTileSelected: { backgroundColor: "#164E8A", borderColor: "#164E8A" },
+  componentTileTop: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  componentStep: { color: "#66809E", fontSize: 11, fontWeight: "900" },
+  componentSaved: { color: "#18804A", fontSize: 10, fontWeight: "800" },
+  componentTileTitle: { color: "#173B63", fontSize: 14, fontWeight: "900", lineHeight: 18 },
+  componentTileMarks: { color: "#275D91", fontSize: 12, fontWeight: "800" },
+  componentTileAction: { color: "#71839A", fontSize: 10, fontWeight: "700" },
+  componentSelectedText: { color: "#FFFFFF" },
   internalNoticeText: { color: "#24415F", flex: 1, fontSize: 12, fontWeight: "700", lineHeight: 17 },
   subjectBanner: { alignItems: "center", backgroundColor: "#F3F7FF", borderColor: "#C9D9F7", flexDirection: "row", justifyContent: "space-between", padding: 14 },
   subjectBannerTitle: { color: "#102A43", fontSize: 15, fontWeight: "800", lineHeight: 20, maxWidth: 232 },
