@@ -12,7 +12,7 @@ const classOptions = () => CLASS_NUMBERS.filter((n) => n >= 1 && n <= 5).map((va
 const ratingOptions = ([1, 2, 3, 4] as AssessmentRating[]).map((value) => ({ label: String(value), value }));
 const gridRatingOptions = [{ label: "—", value: 0 }, { label: "१", value: 1 }, { label: "२", value: 2 }, { label: "३", value: 3 }, { label: "४", value: 4 }];
 const assessmentMethodOptions = ["कक्षा कार्य", "मौखिक प्रश्नोत्तर", "लिखित कार्य / उपलब्धि परीक्षण", "परियोजना कार्य", "प्रयोगात्मक कार्य", "कार्यसम्पादन / प्रस्तुति", "व्यवहार तथा सहभागिता अवलोकन", "कार्यसञ्चयिका / पोर्टफोलियो", "स्व / सहपाठी मूल्याङ्कन", "अन्य"].map((value) => ({ label: value, value }));
-const termOptions = EXAM_TERMS.map((value) => ({ label: value === "First Term" ? "पहिलो त्रैमासिक" : value === "Second Term" ? "दोस्रो त्रैमासिक" : "वार्षिक", value }));
+const termOptions = [{ label: "वार्षिक · Final Exam 2083", value: "Yearly" as ExamTerm }];
 
 export default function ContinuousAssessmentScreen() {
   const { state, schoolIdentity, access, saveContinuousAssessment, saveContinuousAssessmentsBulk } = useSchoolData();
@@ -29,7 +29,7 @@ export default function ContinuousAssessmentScreen() {
   const [customOutcome, setCustomOutcome] = useState("");
   const [assessmentMethod, setAssessmentMethod] = useState("कक्षा कार्य");
   const [rating, setRating] = useState<AssessmentRating>(3);
-  const [term, setTerm] = useState<ExamTerm>("First Term");
+  const [term, setTerm] = useState<ExamTerm>("Yearly");
   const [phase, setPhase] = useState<AssessmentPhase>("regular");
   const [date, setDate] = useState(getTodayKey());
   const [evidence, setEvidence] = useState("");

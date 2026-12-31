@@ -6,17 +6,17 @@ import { useRouter } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, AppModal, EmptyState, Field, PillSelector, SectionTitle, schoolStyles } from "@/components/school-ui";
 import { exportClassLedgerExcel, exportClassMarksheetsPdf } from "@/lib/exam-export";
-import { CLASS_NUMBERS, EXAM_TERMS, calculateExamResult, calculateWeightedExamResult, getClassLabel, getExamRecord, type ExamSubject, type ExamTerm, type SchoolClass } from "@/lib/school-data";
+import { CLASS_NUMBERS, calculateExamResult, calculateWeightedExamResult, getClassLabel, getExamRecord, type ExamSubject, type ExamTerm, type SchoolClass } from "@/lib/school-data";
 import { useSchoolData } from "@/lib/school-store";
 
 const CLASS_OPTIONS = CLASS_NUMBERS.map((classNumber) => ({ label: getClassLabel(classNumber), value: classNumber }));
-const TERM_OPTIONS = EXAM_TERMS.map((term) => ({ label: term, value: term }));
+const TERM_OPTIONS = [{ label: "Yearly · Final Exam 2083", value: "Yearly" as ExamTerm }];
 
 export default function ExamsScreen() {
   const router = useRouter();
   const { access, state, schoolIdentity, addExamSubject, updateExamSubject, deleteExamSubject } = useSchoolData();
   const [classNumber, setClassNumber] = useState<SchoolClass>(1);
-  const [term, setTerm] = useState<ExamTerm>("First Term");
+  const [term, setTerm] = useState<ExamTerm>("Yearly");
   const [showSubjects, setShowSubjects] = useState(false);
 
   const subjects = useMemo(
@@ -78,7 +78,7 @@ export default function ExamsScreen() {
           ListEmptyComponent={<EmptyState icon="groups" title="No students in this class" message="Add students to the class register before entering exam marks." />}
           ListHeaderComponent={
             <View style={styles.header}>
-              <SectionTitle title="Exam marks" subtitle="Enter First Term, Second Term, and Yearly marks by class." />
+              <SectionTitle title="Exam marks" subtitle="2083: Final Exam marks and internal evaluation by class." />
               <PillSelector items={CLASS_OPTIONS} label="Class" onChange={setClassNumber} value={classNumber} />
               <PillSelector items={TERM_OPTIONS} label="Examination" onChange={setTerm} value={term} />
               <View style={styles.ruleCard}>

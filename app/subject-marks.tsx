@@ -5,11 +5,11 @@ import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "r
 
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, EmptyState, PillSelector, SectionTitle, schoolStyles } from "@/components/school-ui";
-import { CLASS_NUMBERS, EXAM_TERMS, getDirectExamSubject, getExamComponentMax, getExamRecord, isSchoolClass, usesSplitInternalEvaluation, type ExamMarksComponent, type ExamTerm, type SchoolClass } from "@/lib/school-data";
+import { CLASS_NUMBERS, getDirectExamSubject, getExamComponentMax, getExamRecord, isSchoolClass, usesSplitInternalEvaluation, type ExamMarksComponent, type ExamTerm, type SchoolClass } from "@/lib/school-data";
 import { useSchoolData } from "@/lib/school-store";
 
 const CLASS_OPTIONS = CLASS_NUMBERS.map((classNumber) => ({ label: `Class ${classNumber}`, value: classNumber }));
-const TERM_OPTIONS = EXAM_TERMS.map((term) => ({ label: term, value: term }));
+const TERM_OPTIONS = [{ label: "Yearly · Final Exam 2083", value: "Yearly" as ExamTerm }];
 function splitActivityOptions(subjectName: string) {
   const name = subjectName.toLowerCase();
   const activity20 = /nepali|english/.test(name) ? "Listening & speaking (20)" : /mathematics/.test(name) ? "Problem-solving & application (20)" : "Practical investigation (20)";
@@ -40,7 +40,7 @@ export default function SubjectMarksScreen() {
   const { access, state, saveSubjectMarks } = useSchoolData();
   const routeClass = Number(params.classNumber);
   const [classNumber, setClassNumber] = useState<SchoolClass>(isSchoolClass(routeClass) ? routeClass : 1);
-  const [term, setTerm] = useState<ExamTerm>(EXAM_TERMS.includes(params.term as ExamTerm) ? params.term as ExamTerm : "First Term");
+  const [term, setTerm] = useState<ExamTerm>("Yearly");
   const [subjectId, setSubjectId] = useState(params.subjectId ?? "");
   const requestedComponent = params.component as ExamMarksComponent;
   const requestedInternal = ["internal", "participation", "project", "practical", "projectPractical", "internalExam"].includes(requestedComponent);
