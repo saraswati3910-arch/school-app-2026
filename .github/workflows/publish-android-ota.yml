@@ -1,6 +1,9 @@
 name: Publish Android OTA update (existing APKs)
 
 on:
+  push:
+    paths:
+      - '.github/ota-trigger.txt'
   workflow_dispatch:
     inputs:
       message:
@@ -22,7 +25,7 @@ concurrency:
 jobs:
   publish-ota:
     name: Validate and publish OTA to existing Android installs
-    if: ${{ inputs.confirm_runtime == true }}
+    if: ${{ github.event_name == 'push' || inputs.confirm_runtime == true }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out release source
@@ -64,4 +67,5 @@ jobs:
       - name: Publish production OTA update
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx --yes eas-cli@latest update --channel production --message "${{ inputs.message }}" --non-interactive
+          UPDATE_MESSAGE: ${{ inputs.message || format('Android OTA for commit {0}', github.sha) }}
+        run: npx --yes eas-cli@latest update --channel production --message "$UPDATE_MESSAGE" --non-interactive
