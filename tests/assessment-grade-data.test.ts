@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { calculateSubjectAchievementGrades, getFinalAssessedOutcomes, gradeAchievementPercentage } from "../lib/assessment-grade-data";
-import type { ContinuousAssessmentRecord } from "../lib/school-data";
+import { getAssessmentRatingLabel, type ContinuousAssessmentRecord } from "../lib/school-data";
 
 function assessment(input: Partial<ContinuousAssessmentRecord> & Pick<ContinuousAssessmentRecord, "id" | "rating" | "phase" | "assessedDate">): ContinuousAssessmentRecord {
   return {
@@ -97,4 +97,11 @@ describe("CDC continuous assessment grade calculation", () => {
     expect(gradeAchievementPercentage(34.99).grade).toBe("NG");
   });
 
+
+  it("shows the correct CDC level descriptors for each grade group", () => {
+    expect(getAssessmentRatingLabel("grades-1-3", 1)).toContain("कमजोर");
+    expect(getAssessmentRatingLabel("grades-1-3", 3)).toContain("राम्रो");
+    expect(getAssessmentRatingLabel("grades-4-5", 1)).toContain("आधारभूतभन्दा कम");
+    expect(getAssessmentRatingLabel("grades-4-5", 3)).toContain("दक्ष");
+  });
 });
