@@ -19,6 +19,7 @@ import {
   type SchoolClass,
   canTeacherEditMarks,
   canTeacherEditAssessment,
+  normalizeAssessmentSubject,
   type SchoolIdentity,
   DEFAULT_SCHOOL_IDENTITY,
   type SchoolState,
@@ -1312,7 +1313,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
           record.studentId === input.studentId &&
           record.classNumber === input.classNumber &&
           record.framework === input.framework &&
-          record.area === input.area &&
+          normalizeAssessmentSubject(record.area) === normalizeAssessmentSubject(input.area) &&
           (record.lesson ?? "") === (input.lesson ?? "") &&
           record.indicator === input.indicator &&
           (record.term ?? "Yearly") === (input.term ?? "Yearly")
