@@ -115,6 +115,7 @@ export function buildStudentSubjectGradeSheetHtml(input: {
   }
   const latest = (items: ContinuousAssessmentRecord[]) => [...items].sort((a, b) =>
     (b.assessedDate || "").localeCompare(a.assessedDate || "") ||
+    (a.phase === b.phase ? 0 : b.phase === "after_support" ? 1 : -1) ||
     (b.updatedAt || "").localeCompare(a.updatedAt || "")
   )[0];
   const subjectOrder = new Map(areas.map((area, index) => [area, index]));
@@ -123,7 +124,7 @@ export function buildStudentSubjectGradeSheetHtml(input: {
     .map((group, index) => {
       const regular = latest(group.records.filter((record) => record.phase === "regular"));
       const support = latest(group.records.filter((record) => record.phase === "after_support"));
-      const finalRecord = support ?? regular;
+      const finalRecord = latest(group.records);
       return `<tr><td class="center">${index + 1}</td><td>${esc(group.area)}</td><td>${esc(group.lesson || "—")}</td><td>${esc(group.indicator)}</td><td class="center">${regular ? `स्तर ${regular.rating}<br><small>${esc(regular.assessedDate)}</small>` : "—"}</td><td class="center">${support ? `स्तर ${support.rating}<br><small>${esc(support.assessedDate)}</small>` : "—"}</td><td class="center final-level">${finalRecord ? `स्तर ${finalRecord.rating}` : "—"}</td><td>${esc(finalRecord?.assessmentMethod || "—")}<br>${esc(finalRecord?.evidence || finalRecord?.nextStep || "—")}</td></tr>`;
     }).join("");
   const totalOutcomes = finalOutcomes.length;
