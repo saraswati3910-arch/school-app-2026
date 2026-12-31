@@ -1544,7 +1544,7 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         syncNow,
       },
     }),
-    [accessRole, assignSchoolAccess, authLoading, canEditStudentDetails, canManageSchool, canRecordAttendance, commit, displayState, isAdministrator, isAuthenticated, isLoading, isSharedGuest, isSyncing, notices, pushStatus, registerPushNotifications, removeSchoolAccess, retrySchoolAccess, schoolAccessQuery.data?.email, schoolAccessQuery.data?.teacherId ?? undefined, schoolAccessQuery.data?.workspaceKey, schoolAccessQuery.error, schoolAccessQuery.isLoading, schoolAttendanceSave, schoolMarksSave, schoolProxySaveBatch, schoolProxyRemove, schoolStudentArchive, schoolStudentBulkUpdate, schoolStudentCreate, schoolStudentUpdate, state, syncError, syncNow, unreadNoticeIds, user?.email, user?.name, workspaceIdentity, workspaceIdentityUpdate],
+    [accessRole, assignSchoolAccess, authLoading, canEditStudentDetails, canManageSchool, canRecordAttendance, commit, displayState, isAdministrator, isAuthenticated, isLoading, isSharedGuest, isSyncing, notices, pushStatus, registerPushNotifications, removeSchoolAccess, retrySchoolAccess, schoolAccessQuery.data?.email, schoolAccessQuery.data?.teacherId ?? undefined, schoolAccessQuery.data?.workspaceKey, schoolAccessQuery.error, schoolAccessQuery.isLoading, schoolAttendanceSave, schoolAssessmentBatchSave, schoolAssessmentSave, schoolMarksSave, schoolProxySaveBatch, schoolProxyRemove, schoolStudentArchive, schoolStudentBulkUpdate, schoolStudentCreate, schoolStudentUpdate, state, syncError, syncNow, unreadNoticeIds, user?.email, user?.name, workspaceIdentity, workspaceIdentityUpdate],
   );
 
   return <SchoolDataContext.Provider value={value}>{children}</SchoolDataContext.Provider>;
