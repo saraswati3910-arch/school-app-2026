@@ -191,7 +191,7 @@ export default function StaffManagementScreen() {
       Alert.alert("Choose assignments", "Select a teacher, at least one class, and at least one subject.");
       return;
     }
-    const assignments = selectedClassNumbers.flatMap((classNumber) => state.examSubjects.filter((subject) => subject.classNumber === classNumber && selectedMarksSubjectIds.includes(subject.id)).map((subject) => ({ teacherId: selectedMarksTeacherId, classNumber, subjectId: subject.id, term: "Yearly" })));
+    const assignments = selectedClassNumbers.flatMap((classNumber) => state.examSubjects.filter((subject) => subject.classNumber === classNumber && selectedMarksSubjectIds.includes(subject.id)).map((subject) => ({ teacherId: selectedMarksTeacherId, classNumber, subjectId: subject.id, term: "Yearly" as const })));
     const count = assignMarksPermissionsBulk(assignments);
     Alert.alert("Bulk marks access assigned", `${count} class-subject-term permission${count === 1 ? "" : "s"} saved for the selected teacher.`);
   };
