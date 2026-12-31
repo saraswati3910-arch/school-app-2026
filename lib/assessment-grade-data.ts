@@ -1,4 +1,4 @@
-import { normalizeAssessmentSubject, type ContinuousAssessmentRecord, type ExamTerm } from "@/lib/school-data";
+import { normalizeAssessmentSubject, type ContinuousAssessmentRecord, type ExamTerm } from "./school-data";
 
 export type SubjectAchievementGrade = {
   area: string;
