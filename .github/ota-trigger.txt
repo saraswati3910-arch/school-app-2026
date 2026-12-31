@@ -1,1 +1,1 @@
-Publish Android OTA for assessment comparison and teacher permission UI: b12e8c65139570657e4651ff45d7b76583f9c358
+Publish Android OTA for inline previous-rating comparison: 82c69918d69c8cafb3e6b08a6b76e8f285763186
