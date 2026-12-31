@@ -6,6 +6,9 @@ on:
       - main
     paths:
       - "desktop/**"
+      - "package.json"
+      - "app.config.ts"
+      - "scripts/check-release-versions.mjs"
       - ".github/workflows/build-windows.yml"
   pull_request:
     paths:
