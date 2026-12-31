@@ -289,7 +289,7 @@ export async function printClassAssessmentArchive(input: {
   students: Student[];
   records: ContinuousAssessmentRecord[];
 }) {
-  const classNumber = input.records[0]?.classNumber ?? input.students[0]?.classNumber ?? Number(input.classLabel.match(/\\d+/)?.[0] ?? 4);
+  const classNumber = input.records[0]?.classNumber ?? input.students[0]?.classNumber ?? (Number(input.classLabel.replace("Class ", "")) || 4);
   const framework: AssessmentFramework = classNumber <= 3 ? "grades-1-3" : "grades-4-5";
   const latest = (items: ContinuousAssessmentRecord[]) => [...items].sort((a, b) =>
     (b.assessedDate || "").localeCompare(a.assessedDate || "") ||
