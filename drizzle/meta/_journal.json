@@ -148,6 +148,13 @@
       "when": 1797811200000,
       "tag": "0020_accountant_role",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "5",
+      "when": 1798720000000,
+      "tag": "0021_lms_foundation",
+      "breakpoints": true
     }
   ]
 }
