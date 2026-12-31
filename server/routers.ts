@@ -201,7 +201,7 @@ const continuousAssessment = z.object({
   area: z.string().min(1).max(255),
   indicator: z.string().min(1).max(1000),
   assessmentMethod: z.string().max(120).optional(),
-  rating: z.number().int().min(1).max(4),
+  rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
   phase: z.enum(["regular", "after_support"]),
   assessedDate: z.string().min(1).max(32),
   evidence: z.string().max(2000).optional(),
