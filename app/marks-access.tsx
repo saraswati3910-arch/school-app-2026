@@ -6,7 +6,7 @@ import { trpc } from "@/lib/trpc";
 
 import { ScreenContainer } from "@/components/screen-container";
 import { AppButton, EmptyState, PillSelector, SectionTitle, schoolStyles } from "@/components/school-ui";
-import { CLASS_NUMBERS, EXAM_TERMS, type ExamTerm, type SchoolClass } from "@/lib/school-data";
+import { CLASS_NUMBERS, type ExamTerm, type SchoolClass } from "@/lib/school-data";
 import { useSchoolData } from "@/lib/school-store";
 
 const CLASS_OPTIONS = CLASS_NUMBERS.map((value) => ({ label: `Class ${value}`, value }));
