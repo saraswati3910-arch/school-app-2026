@@ -181,7 +181,7 @@ export default function ContinuousAssessmentScreen() {
   const exportAverageExcel = async () => { try { await exportClassAssessmentAverageExcel({ schoolName: schoolIdentity.name, schoolAddress: schoolIdentity.address, classLabel: getClassLabel(classNumber), frameworkLabel: CDC_FRAMEWORK_LABELS[framework], rows: classAverageSummary }); } catch (error) { Alert.alert("Excel export unavailable", error instanceof Error ? error.message : "The average achievement summary could not be exported."); } };
   const outcomeRecordsFor = (studentId: string) => (state.continuousAssessments ?? []).filter((record) => record.studentId === studentId && record.classNumber === classNumber && record.framework === framework && record.area === area && (record.lesson ?? "") === currentLesson && record.indicator === currentOutcome && (record.term ?? "Yearly") === term);
   const latestRatingFor = (studentId: string, targetPhase: AssessmentPhase): AssessmentRating | 0 => {
-    const records = outcomeRecordsFor(studentId).filter((record) => record.phase === targetPhase);
+    const records = outcomeRecordsFor(studentId).filter((record) => (record.phase ?? "regular") === targetPhase);
     const latest = [...records].sort((a, b) => b.assessedDate.localeCompare(a.assessedDate) || b.updatedAt.localeCompare(a.updatedAt))[0];
     return latest?.rating ?? 0;
   };
