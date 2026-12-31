@@ -1,10 +1,4 @@
-import type { ContinuousAssessmentRecord, ExamTerm } from "@/lib/school-data";
-
-export function normalizeAssessmentSubject(area: string) {
-  if (area === "सामाजिक अध्ययन") return "सामाजिक अध्ययन तथा मानवमूल्य शिक्षा";
-  if (area === "स्वास्थ्य/शारीरिक/सिर्जनात्मक") return "स्वास्थ्य, शारीरिक तथा सिर्जनात्मक कला";
-  return area;
-}
+import { normalizeAssessmentSubject, type ContinuousAssessmentRecord, type ExamTerm } from "@/lib/school-data";
 
 export type SubjectAchievementGrade = {
   area: string;
