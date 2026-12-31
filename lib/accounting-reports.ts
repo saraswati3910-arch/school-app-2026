@@ -33,7 +33,8 @@ export function buildFinancialReport(state: SchoolState, academicYear: string, p
   const adjustments = state.studentFeeAdjustments ?? [];
   const structures = state.classFeeStructures ?? [];
   const heads = state.feeHeads ?? [];
-  const selectedBs = new NepaliDate(selectedDate);
+  const safeSelectedDate = Number.isFinite(selectedDate.getTime()) ? selectedDate : new Date();
+  const selectedBs = new NepaliDate(safeSelectedDate);
   const selectedDay = selectedBs.format("YYYY-MM-DD");
   const selectedMonthIndex = selectedBs.getMonth();
   const selectedYear = selectedBs.format("YYYY");
