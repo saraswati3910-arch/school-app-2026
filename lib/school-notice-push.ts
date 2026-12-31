@@ -1,7 +1,6 @@
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
-import { getClassLabel, type SchoolClass } from "@/lib/school-data";
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -47,42 +46,17 @@ export async function registerForSchoolNoticePush(): Promise<SchoolNoticePushReg
   return { expoPushToken: token.data, platform: Platform.OS };
 }
 
-export async function scheduleAttendanceReminder(homeClass?: SchoolClass) {
+/**
+ * Remove reminders created by older app versions. The conditional 11:00 AM
+ * reminder is now sent by the school server only to teachers whose home-class
+ * attendance is still missing for the current B.S. date.
+ */
+export async function scheduleAttendanceReminder(_homeClass?: number) {
   if (Platform.OS === "web") return;
-  const permission = await Notifications.getPermissionsAsync();
-  if (permission.status !== "granted") return;
-
-  if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync(ATTENDANCE_REMINDER_CHANNEL, {
-      name: "Attendance reminders",
-      description: "Daily reminder to update the assigned Home Class attendance.",
-      importance: Notifications.AndroidImportance.MAX,
-      vibrationPattern: [0, 350, 150, 350],
-      lightColor: "#1D4ED8",
-      sound: "default",
-      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
-    });
-  }
-
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
   for (const item of scheduled) {
     if (item.content.data?.kind === "attendance-reminder") {
       await Notifications.cancelScheduledNotificationAsync(item.identifier);
     }
   }
-
-  // Do not leave a previous teacher's reminder active for a guardian or
-  // account without an assigned Home Class.
-  if (homeClass === undefined) return;
-
-  await Notifications.scheduleNotificationAsync({
-    content: {
-      title: "बिहान ११ बजे: हाजिरी अपडेट",
-      body: `${getClassLabel(homeClass)} को आजको हाजिरी अपडेट गर्नुहोस्।`,
-      sound: "default",
-      data: { kind: "attendance-reminder", screen: "/attendance", classNumber: homeClass },
-      ...(Platform.OS === "android" ? { channelId: ATTENDANCE_REMINDER_CHANNEL } : {}),
-    },
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: 11, minute: 0 },
-  });
 }
