@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import * as db from "./db";
 import * as lmsDb from "./lms-db";
+import { canManageLmsContent, isAllowedLmsExternalUrl, isLmsClassLevel } from "../lib/lms-access";
 import { summarizeFeeAccount, validateFeePayment } from "../lib/accounting";
 import { CLASS_NUMBERS, EMPTY_SCHOOL_STATE, getExamComponentMax, mergeSchoolStates, parseSchoolState, type SchoolClass } from "../lib/school-data";
 import { getRoutineEntry, getRoutineForTermDay } from "../lib/class-routine";
@@ -476,14 +477,6 @@ function requireAdministrator(access: WorkspaceAccess) {
   }
 }
 
-function canManageLmsContent(access: WorkspaceAccess, ownerEmail: string) {
-  if (access.member.role === "admin") return true;
-  const roleCanEdit = access.member.role === "attendance_teacher" ||
-    access.member.role === "class_teacher" ||
-    access.member.role === "attendance_class_teacher" ||
-    access.member.role === "principal";
-  return roleCanEdit && ownerEmail.trim().toLowerCase() === access.member.email.trim().toLowerCase();
-}
 
 function readableWorkspaceState(record: { stateJson: string } | undefined) {
   return record ? parseSchoolState(schoolState.parse(parseJson(record.stateJson, {}))) : EMPTY_SCHOOL_STATE;
@@ -1791,7 +1784,7 @@ export const appRouter = router({
       create: protectedProcedure
         .input(z.object({
           academicYear: z.string().trim().min(1).max(32),
-          classLevel: z.string().regex(/^(nursery|kg|[1-9]|10)$/),
+          classLevel: z.string().refine(isLmsClassLevel, "Select Nursery, KG or a grade from 1 to 10."),
           subject: z.string().trim().min(1).max(160),
           title: z.string().trim().min(1).max(200),
           description: z.string().max(5000).optional(),
@@ -1799,7 +1792,7 @@ export const appRouter = router({
         }))
         .mutation(async ({ ctx, input }) => {
           const access = await requireWorkspaceAccess(ctx);
-          if (!canManageLmsContent(access, access.member.email)) {
+          if (!canManageLmsContent(access.member.role, access.member.email, access.member.email)) {
             throw new TRPCError({ code: "FORBIDDEN", message: "Only an assigned teacher or administrator can create LMS courses." });
           }
           const teacherEmail = access.member.role === "admin" ? input.teacherEmail : access.member.email;
@@ -1841,7 +1834,7 @@ export const appRouter = router({
           const access = await requireWorkspaceAccess(ctx);
           const course = await lmsDb.getCourse(access.workspace.id, input.courseId);
           if (!course) throw new TRPCError({ code: "NOT_FOUND", message: "LMS course not found." });
-          if (!canManageLmsContent(access, course.teacherEmail)) throw new TRPCError({ code: "FORBIDDEN", message: "Only the assigned teacher can edit this course." });
+          if (!canManageLmsContent(access.member.role, access.member.email, course.teacherEmail)) throw new TRPCError({ code: "FORBIDDEN", message: "Only the assigned teacher can edit this course." });
           return lmsDb.createUnit({ workspaceId: access.workspace.id, ...input });
         }),
     }),
@@ -1927,12 +1920,8 @@ export const appRouter = router({
           }
           const lessons = await lmsDb.listLessons(access.workspace.id, input.courseId);
           if (!lessons.some((lesson) => lesson.id === input.lessonId)) throw new TRPCError({ code: "BAD_REQUEST", message: "Select a lesson belonging to this course." });
-          const parsed = new URL(input.externalUrl);
-          if (parsed.protocol !== "https:") throw new TRPCError({ code: "BAD_REQUEST", message: "Only secure HTTPS resource links are allowed." });
-          const host = parsed.hostname.toLowerCase();
-          const youtubeHost = host === "youtube.com" || host.endsWith(".youtube.com") || host === "youtu.be";
-          if (input.resourceType === "video" && input.sourceProvider === "youtube" && !youtubeHost) {
-            throw new TRPCError({ code: "BAD_REQUEST", message: "The selected YouTube source must use a YouTube link." });
+          if (!isAllowedLmsExternalUrl(input.externalUrl, input.resourceType, input.sourceProvider)) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "Use a valid HTTPS link, and use a YouTube URL when the source is marked as YouTube." });
           }
           return lmsDb.createResource({ workspaceId: access.workspace.id, ...input, createdByEmail: access.member.email });
         }),
