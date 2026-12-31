@@ -1,6 +1,6 @@
 {
   "name": "app-template",
-  "version": "1.0.0",
+  "version": "1.2.10",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
@@ -20,7 +20,8 @@
     "android:preview": "npx eas-cli build --platform android --profile preview",
     "ios": "expo start --ios",
     "qr": "node scripts/generate_qr.mjs",
-    "ota:publish": "npx --yes eas-cli@latest update --branch production"
+    "ota:publish": "npx --yes eas-cli@latest update --branch production",
+    "check:release": "node scripts/check-release-versions.mjs"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
