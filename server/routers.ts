@@ -476,6 +476,15 @@ function requireAdministrator(access: WorkspaceAccess) {
   }
 }
 
+function canManageLmsContent(access: WorkspaceAccess, ownerEmail: string) {
+  if (access.member.role === "admin") return true;
+  const roleCanEdit = access.member.role === "attendance_teacher" ||
+    access.member.role === "class_teacher" ||
+    access.member.role === "attendance_class_teacher" ||
+    access.member.role === "principal";
+  return roleCanEdit && ownerEmail.trim().toLowerCase() === access.member.email.trim().toLowerCase();
+}
+
 function readableWorkspaceState(record: { stateJson: string } | undefined) {
   return record ? parseSchoolState(schoolState.parse(parseJson(record.stateJson, {}))) : EMPTY_SCHOOL_STATE;
 }
@@ -1775,6 +1784,7 @@ export const appRouter = router({
             return lmsDb.listCourses({ workspaceId: access.workspace.id, studentId: access.member.studentId, publishedOnly: true });
           }
           if (access.member.role === "admin") return lmsDb.listCourses({ workspaceId: access.workspace.id });
+          if (access.member.role === "viewer" || access.member.role === "principal") return lmsDb.listCourses({ workspaceId: access.workspace.id, publishedOnly: true });
           if (access.member.role === "accountant") return [];
           return lmsDb.listCourses({ workspaceId: access.workspace.id, teacherEmail: access.member.email, publishedOnly: true });
         }),
@@ -1789,8 +1799,8 @@ export const appRouter = router({
         }))
         .mutation(async ({ ctx, input }) => {
           const access = await requireWorkspaceAccess(ctx);
-          if (access.member.role === "guardian" || access.member.role === "accountant") {
-            throw new TRPCError({ code: "FORBIDDEN", message: "You do not have permission to create LMS courses." });
+          if (!canManageLmsContent(access, access.member.email)) {
+            throw new TRPCError({ code: "FORBIDDEN", message: "Only an assigned teacher or administrator can create LMS courses." });
           }
           const teacherEmail = access.member.role === "admin" ? input.teacherEmail : access.member.email;
           return lmsDb.createCourse({
@@ -1820,7 +1830,7 @@ export const appRouter = router({
               ? await lmsDb.listCourses({ workspaceId: access.workspace.id, studentId: access.member.studentId, publishedOnly: true })
               : [];
             if (!assigned.some((item) => item.id === course.id)) throw new TRPCError({ code: "FORBIDDEN", message: "This course is not assigned to the linked student." });
-          } else if (access.member.role !== "admin" && course.teacherEmail !== access.member.email) {
+          } else if (access.member.role !== "admin" && access.member.role !== "viewer" && access.member.role !== "principal" && course.teacherEmail !== access.member.email) {
             throw new TRPCError({ code: "FORBIDDEN", message: "This course is not assigned to your account." });
           }
           return lmsDb.listUnits(access.workspace.id, input.courseId);
@@ -1831,7 +1841,7 @@ export const appRouter = router({
           const access = await requireWorkspaceAccess(ctx);
           const course = await lmsDb.getCourse(access.workspace.id, input.courseId);
           if (!course) throw new TRPCError({ code: "NOT_FOUND", message: "LMS course not found." });
-          if (access.member.role !== "admin" && course.teacherEmail !== access.member.email) throw new TRPCError({ code: "FORBIDDEN", message: "Only the assigned teacher can edit this course." });
+          if (!canManageLmsContent(access, course.teacherEmail)) throw new TRPCError({ code: "FORBIDDEN", message: "Only the assigned teacher can edit this course." });
           return lmsDb.createUnit({ workspaceId: access.workspace.id, ...input });
         }),
     }),
@@ -1848,7 +1858,7 @@ export const appRouter = router({
               ? await lmsDb.listCourses({ workspaceId: access.workspace.id, studentId: access.member.studentId, publishedOnly: true })
               : [];
             if (!assigned.some((item) => item.id === course.id)) throw new TRPCError({ code: "FORBIDDEN", message: "This course is not assigned to the linked student." });
-          } else if (access.member.role !== "admin" && course.teacherEmail !== access.member.email) {
+          } else if (access.member.role !== "admin" && access.member.role !== "viewer" && access.member.role !== "principal" && course.teacherEmail !== access.member.email) {
             throw new TRPCError({ code: "FORBIDDEN", message: "This course is not assigned to your account." });
           }
           return lmsDb.listLessons(access.workspace.id, input.courseId, input.unitId, isGuardian || access.member.role !== "admin");
@@ -1864,7 +1874,7 @@ export const appRouter = router({
           const access = await requireWorkspaceAccess(ctx);
           const course = await lmsDb.getCourse(access.workspace.id, input.courseId);
           if (!course) throw new TRPCError({ code: "NOT_FOUND", message: "LMS course not found." });
-          if (access.member.role === "guardian" || access.member.role === "accountant" || (access.member.role !== "admin" && course.teacherEmail !== access.member.email)) {
+          if (!canManageLmsContent(access, course.teacherEmail)) {
             throw new TRPCError({ code: "FORBIDDEN", message: "Only the course teacher or administrator can add lessons." });
           }
           const units = await lmsDb.listUnits(access.workspace.id, input.courseId);
@@ -1877,7 +1887,7 @@ export const appRouter = router({
           const access = await requireWorkspaceAccess(ctx);
           const course = await lmsDb.getCourse(access.workspace.id, input.courseId);
           if (!course) throw new TRPCError({ code: "NOT_FOUND", message: "LMS course not found." });
-          if (access.member.role !== "admin" && course.teacherEmail !== access.member.email) throw new TRPCError({ code: "FORBIDDEN", message: "Only the course teacher or administrator can publish lessons." });
+          if (!canManageLmsContent(access, course.teacherEmail)) throw new TRPCError({ code: "FORBIDDEN", message: "Only the course teacher or administrator can publish lessons." });
           return lmsDb.setLessonPublished(access.workspace.id, input.courseId, input.lessonId, input.published);
         }),
     }),
@@ -1894,9 +1904,11 @@ export const appRouter = router({
               ? await lmsDb.listCourses({ workspaceId: access.workspace.id, studentId: access.member.studentId, publishedOnly: true })
               : [];
             if (!assigned.some((item) => item.id === course.id)) throw new TRPCError({ code: "FORBIDDEN", message: "This course is not assigned to the linked student." });
-          } else if (access.member.role !== "admin" && course.teacherEmail !== access.member.email) {
+          } else if (access.member.role !== "admin" && access.member.role !== "viewer" && access.member.role !== "principal" && course.teacherEmail !== access.member.email) {
             throw new TRPCError({ code: "FORBIDDEN", message: "This course is not assigned to your account." });
           }
+          const lessons = await lmsDb.listLessons(access.workspace.id, input.courseId);
+          if (!lessons.some((lesson) => lesson.id === input.lessonId)) throw new TRPCError({ code: "BAD_REQUEST", message: "Select a lesson belonging to this course." });
           return lmsDb.listResources(access.workspace.id, input.lessonId, isGuardian || access.member.role !== "admin");
         }),
       addExternal: protectedProcedure
@@ -1910,7 +1922,7 @@ export const appRouter = router({
           const access = await requireWorkspaceAccess(ctx);
           const course = await lmsDb.getCourse(access.workspace.id, input.courseId);
           if (!course) throw new TRPCError({ code: "NOT_FOUND", message: "LMS course not found." });
-          if (access.member.role === "guardian" || access.member.role === "accountant" || (access.member.role !== "admin" && course.teacherEmail !== access.member.email)) {
+          if (!canManageLmsContent(access, course.teacherEmail)) {
             throw new TRPCError({ code: "FORBIDDEN", message: "Only the course teacher or administrator can add resources." });
           }
           const lessons = await lmsDb.listLessons(access.workspace.id, input.courseId);
