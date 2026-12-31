@@ -35,6 +35,14 @@ type DesktopPdfBridge = {
   openPdf?: (pdfBase64: string, fileName: string) => Promise<{ success: boolean }>;
 };
 
+function validatePdfBytes(bytes: Uint8Array, label: string) {
+  const header = new TextDecoder().decode(bytes.subarray(0, 5));
+  const tail = new TextDecoder().decode(bytes.subarray(Math.max(0, bytes.length - 2048)));
+  if (bytes.length < 500 || header !== "%PDF-" || !tail.includes("%%EOF")) {
+    throw new Error(`${label} PDF is incomplete or unreadable. No print file was opened.`);
+  }
+}
+
 function openBrowserPdfTab(): Window | null {
   const tab = window.open("", "_blank");
   if (tab && !tab.closed) {
@@ -83,8 +91,17 @@ function deliverBrowserBlob(blob: Blob, fileName: string, pdfWindow?: Window | n
 }
 
 export async function exportFeeReceipt(input: ReceiptInput) {
+  // Use the same native Windows PDF bridge as custom bills. Without this,
+  // fee receipts fall through to a browser Blob URL inside the desktop shell.
+  const desktopBridge = Platform.OS === "web"
+    ? (window as Window & { schoolDesktop?: DesktopPdfBridge }).schoolDesktop
+    : undefined;
   const pdfWindow = Platform.OS === "web"
-    ? input.pdfWindow !== undefined ? input.pdfWindow : openBrowserPdfTab()
+    ? input.pdfWindow !== undefined
+      ? input.pdfWindow
+      : desktopBridge?.openPdf
+        ? null
+        : openBrowserPdfTab()
     : null;
   try {
   const pdf = await PDFDocument.create();
@@ -164,7 +181,13 @@ export async function exportFeeReceipt(input: ReceiptInput) {
 
   const bytes = await pdf.save();
   const fileName = `fee-${input.payment.receiptNumber}-${input.format}.pdf`;
+  validatePdfBytes(bytes, "Fee receipt");
   if (Platform.OS === "web") {
+    if (desktopBridge?.openPdf) {
+      const result = await desktopBridge.openPdf(bytesToBase64(bytes), fileName);
+      if (!result?.success) throw new Error("Windows could not open the generated fee receipt PDF.");
+      return;
+    }
     deliverBrowserBlob(createPdfBlob(bytes), fileName, pdfWindow);
     return;
   }
@@ -258,6 +281,7 @@ export async function exportCustomBill(input: CustomBillInput) {
   drawCopy(405, "Guardian Copy");
 
   const bytes = await pdf.save();
+  validatePdfBytes(bytes, "Custom bill");
   const safeTitle = (input.title || "custom-bill").replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 40);
   const fileName = `${safeTitle}-${Date.now()}.pdf`;
   if (Platform.OS === "web") {
