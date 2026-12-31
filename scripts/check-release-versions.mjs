@@ -24,7 +24,7 @@ for (const [label, version] of [
 if (androidVersionCode !== release.androidVersionCode) {
   errors.push(`Android versionCode is ${androidVersionCode}; expected ${release.androidVersionCode}`);
 }
-const runtimeVersion = appConfig.match(/^\\s*runtimeVersion:\\s*["']([^"']+)["']/m)?.[1];
+const runtimeVersion = appConfig.match(/^\s*runtimeVersion:\s*["']([^"']+)["']/m)?.[1];
 if (runtimeVersion !== release.androidOtaRuntimeVersion) {
   errors.push(`Android OTA runtimeVersion is ${runtimeVersion ?? "missing"}; expected ${release.androidOtaRuntimeVersion} for already-distributed APKs.`);
 }
