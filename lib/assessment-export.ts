@@ -4,7 +4,7 @@ import { Platform } from "react-native";
 import * as XLSX from "xlsx";
 import type { AssessmentFramework, ContinuousAssessmentRecord, ExamTerm, Student } from "@/lib/school-data";
 import { calculateSubjectAchievementGrades, getFinalAssessedOutcomes, gradeAchievementPercentage } from "./assessment-grade-data";
-import { normalizeAssessmentSubject } from "@/lib/school-data";
+import { normalizeAssessmentSubject } from "./school-data";
 export { getFinalAssessedOutcomes };
 
 function esc(value: unknown) { return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c)); }
