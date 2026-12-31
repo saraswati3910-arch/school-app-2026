@@ -43,7 +43,14 @@ jobs:
       - name: Validate coordinated versions and installed Android runtime
         run: |
           pnpm check:release
-          node --input-type=module -e "import fs from 'node:fs'; const c=fs.readFileSync('app.config.ts','utf8'); if (!/runtimeVersion:\\s*['\\"]1\\.2\\.2['\\"]/.test(c)) { console.error('Refusing OTA: app runtime is not 1.2.2'); process.exit(1); }"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const config = fs.readFileSync('app.config.ts', 'utf8');
+          if (!/runtimeVersion:\s*['"]1\.2\.2['"]/.test(config)) {
+            console.error('Refusing OTA: app runtime is not 1.2.2');
+            process.exit(1);
+          }
+          NODE
 
       - name: Require EAS authentication
         env:
