@@ -43,7 +43,7 @@ describe("financial accounting reports", () => {
 
   it("groups monthly collections using Nepali calendar month index", () => {
     const report = buildFinancialReport(state, "2083", "year", new Date(paidAt));
-    const monthIndex = new NepaliDate(new Date(paidAt)).getMonth();
+    const monthIndex = (Number(new NepaliDate(new Date(paidAt)).format("MM")) - 1);
     const expectedMonth = report.months[monthIndex];
     expect(expectedMonth.collected).toBe(700);
     expect(expectedMonth.count).toBe(2);
