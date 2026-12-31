@@ -7,6 +7,7 @@ import { CLASS_NUMBERS, getClassLabel, type SchoolClass } from "@/lib/school-dat
 import { NEPALI_MONTHS, nextReceiptNumber, reverseFeePayment, summarizeFeeAccount, validateFeePayment, type ClassFeeStructure, type FeePayment, type FeePaymentMethod, type NepaliMonth, type StudentFeeAdjustment } from "@/lib/accounting";
 import type { CustomBillLine } from "@/lib/accounting-export";
 import { useSchoolData } from "@/lib/school-store";
+import { buildFinancialReport, type FinancialPeriod } from "@/lib/accounting-reports";
 
 type Frequency = "one_time" | "monthly" | "termly" | "yearly";
 type FeeDraft = { amount: string; frequency: Frequency; periods: string };
@@ -25,6 +26,7 @@ const PAYMENT_METHODS = [
 const CLASS_OPTIONS = CLASS_NUMBERS.map((value) => ({ label: getClassLabel(value), value: String(value) }));
 const DEFAULT_FEE_HEADS = ["Admission Fee", "Monthly Tuition", "Exam Fee", "Computer Fee", "Library Fee", "Transportation Fee"];
 const timestamp = () => new Date().toISOString();
+const localDateInput = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`; };
 const makeId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const periodDefault = (frequency: Frequency) => frequency === "monthly" ? "12" : frequency === "termly" ? "3" : "1";
 
@@ -58,6 +60,8 @@ export default function AccountingScreen() {
   const [reversalReason, setReversalReason] = useState("");
   const [receiptFormat, setReceiptFormat] = useState<"a4-two-copy" | "thermal">("a4-two-copy");
   const [saving, setSaving] = useState(false);
+  const [financialPeriod, setFinancialPeriod] = useState<FinancialPeriod>("day");
+  const [financialDate, setFinancialDate] = useState(localDateInput());
 
   const feeHeads = state.feeHeads ?? [];
   const activeFeeHeads = feeHeads.filter((head) => head.isActive);
@@ -75,6 +79,7 @@ export default function AccountingScreen() {
   const summary = selectedStudent ? summarizeFeeAccount(classItems, adjustments, payments, selectedStudent.id, academicYear) : null;
   const studentAdjustments = selectedStudent ? adjustments.filter((item) => item.studentId === selectedStudent.id && item.academicYear === academicYear) : [];
   const studentPayments = selectedStudent ? payments.filter((item) => item.studentId === selectedStudent.id && item.academicYear === academicYear).sort((a, b) => b.paidAt.localeCompare(a.paidAt)) : [];
+  const financialReport = useMemo(() => buildFinancialReport(state, academicYear, financialPeriod, new Date(`${financialDate}T12:00:00`)), [state, academicYear, financialPeriod, financialDate]);
   const canUseAccounting = access.canManageAccounting && !access.sharedGuest;
 
   useEffect(() => {
@@ -373,7 +378,39 @@ export default function AccountingScreen() {
         </View>
 
         <View style={schoolStyles.card}>
-          <Text style={styles.sectionTitle}>8. Blank / Custom bill</Text>
+          <Text style={styles.sectionTitle}>8. आम्दानी तथा बाँकी शुल्क रिपोर्ट</Text>
+          <Text style={styles.hint}>दैनिक, मासिक वा वार्षिक रूपमा उठेको शुल्क र कक्षागत बाँकी रकम हेर्नुहोस्।</Text>
+          <PillSelector items={[{label:"दैनिक",value:"day" as const},{label:"मासिक",value:"month" as const},{label:"वार्षिक",value:"year" as const}]} label="रिपोर्ट अवधि" onChange={setFinancialPeriod} value={financialPeriod} />
+          <Field label="मिति (ई.सं. YYYY-MM-DD)" onChangeText={setFinancialDate} value={financialDate} placeholder="2026-12-31" />
+          <View style={styles.balancePanel}>
+            <Text style={styles.studentName}>{financialPeriod === "day" ? "छानिएको दिनको आम्दानी" : financialPeriod === "month" ? "छानिएको महिनाको आम्दानी" : "छानिएको वर्षको आम्दानी"}</Text>
+            <View style={styles.summaryRow}><Text style={styles.summaryLabel}>जम्मा उठेको</Text><Text style={styles.summaryValue}>Rs. {financialReport.collected.toLocaleString("en-IN")}</Text></View>
+            <View style={styles.summaryRow}><Text style={styles.summaryLabel}>रसिद संख्या</Text><Text style={styles.summaryValue}>{financialReport.paymentCount}</Text></View>
+            <View style={styles.summaryRow}><Text style={styles.summaryLabel}>नगद</Text><Text style={styles.summaryValue}>Rs. {financialReport.cash.toLocaleString("en-IN")}</Text></View>
+            <View style={styles.summaryRow}><Text style={styles.summaryLabel}>बैंक</Text><Text style={styles.summaryValue}>Rs. {financialReport.bank.toLocaleString("en-IN")}</Text></View>
+            <View style={styles.summaryRow}><Text style={styles.summaryLabel}>अनलाइन</Text><Text style={styles.summaryValue}>Rs. {financialReport.online.toLocaleString("en-IN")}</Text></View>
+            <View style={styles.summaryRow}><Text style={styles.summaryLabel}>चेक</Text><Text style={styles.summaryValue}>Rs. {financialReport.cheque.toLocaleString("en-IN")}</Text></View>
+          </View>
+          <Text style={styles.sectionTitle}>शैक्षिक वर्ष {academicYear} को कक्षागत शुल्क अवस्था</Text>
+          <View style={styles.summaryRow}><Text style={styles.summaryLabel}>कुल शुल्क</Text><Text style={styles.summaryValue}>Rs. {financialReport.totalDue.toLocaleString("en-IN")}</Text></View>
+          <View style={styles.summaryRow}><Text style={styles.summaryLabel}>हालसम्म उठेको</Text><Text style={styles.summaryValue}>Rs. {financialReport.paidAllTime.toLocaleString("en-IN")}</Text></View>
+          <View style={styles.summaryRow}><Text style={styles.summaryLabel}>कुल बाँकी</Text><Text style={[styles.summaryValue,styles.balanceValue]}>Rs. {financialReport.balance.toLocaleString("en-IN")}</Text></View>
+          {financialReport.classes.map((item) => <View key={item.classNumber} style={styles.dueRow}>
+            <View style={styles.grow}><Text style={styles.bodyText}>{item.classLabel} · {item.students} विद्यार्थी</Text><Text style={styles.hint}>तिरेको Rs. {item.paid.toLocaleString("en-IN")} · बाँकी Rs. {item.balance.toLocaleString("en-IN")}</Text></View>
+            <Text style={styles.balanceValue}>Rs. {item.collectedInPeriod.toLocaleString("en-IN")}</Text>
+          </View>)}
+          {financialPeriod !== "day" ? <>
+            <Text style={styles.sectionTitle}>महिनागत आम्दानी</Text>
+            {financialReport.months.map((item) => <View key={item.month} style={styles.dueRow}><Text style={styles.bodyText}>{item.month}</Text><Text style={styles.summaryValue}>Rs. {item.collected.toLocaleString("en-IN")} · {item.count} रसिद</Text></View>)}
+          </> : null}
+          <Text style={styles.sectionTitle}>यस अवधिमा भएका भुक्तानी</Text>
+          {financialReport.payments.length ? financialReport.payments.map((item) => <View key={item.receiptNumber} style={styles.dueRow}>
+            <View style={styles.grow}><Text style={styles.bodyText}>{item.studentName} · {item.classLabel}</Text><Text style={styles.hint}>{item.date} · {item.receiptNumber} · {item.method.toUpperCase()}</Text></View>
+            <Text style={styles.summaryValue}>Rs. {item.amount.toLocaleString("en-IN")}</Text>
+          </View>) : <Text style={styles.hint}>यो अवधिमा कुनै भुक्तानी भेटिएन।</Text>}
+        </View>
+
+        <View style={schoolStyles.card}>
           <Text style={styles.hint}>विद्यार्थीको खातासँग नजोडिएको आफ्नै शीर्षक, नाम र रकम राखेर छुट्टै बिल बनाउनुहोस्। जस्तै: Certificate Fee, Character Certificate, ID Card, Recommendation आदि।</Text>
           <Field label="Bill title / बिलको शीर्षक" onChangeText={setCustomBillTitle} value={customBillTitle} placeholder="Certificate / Other charges" />
           <Field label="Name on bill / कसको नाममा" onChangeText={setCustomRecipientName} value={customRecipientName} placeholder="पूरा नाम लेख्नुहोस्" />

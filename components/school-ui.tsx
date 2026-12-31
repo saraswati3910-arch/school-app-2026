@@ -204,8 +204,8 @@ export const schoolStyles = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
-  buttonBase: { minHeight: 46, borderRadius: 13, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  compactButton: { minHeight: 38, paddingHorizontal: 13, borderRadius: 11 },
+  buttonBase: { minHeight: 50, borderRadius: 13, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  compactButton: { minHeight: 44, paddingHorizontal: 13, borderRadius: 11 },
   primaryButton: { backgroundColor: "#1D4ED8" },
   primaryButtonText: { color: "#FFFFFF" },
   secondaryButton: { backgroundColor: "#E7EFFD" },
@@ -220,13 +220,13 @@ const styles = StyleSheet.create({
   buttonPressed: { opacity: 0.84, transform: [{ scale: 0.98 }] },
   buttonDisabled: { opacity: 0.46 },
   fieldGroup: { gap: 7 },
-  fieldLabel: { color: "#334E68", fontSize: 13, lineHeight: 17, fontWeight: "700" },
-  input: { backgroundColor: "#F8FAFD", borderWidth: 1, borderColor: "#D9E2EF", borderRadius: 12, minHeight: 48, paddingHorizontal: 13, color: "#102A43", fontSize: 16 },
+  fieldLabel: { color: "#334E68", fontSize: 14, lineHeight: 19, fontWeight: "700" },
+  input: { backgroundColor: "#F8FAFD", borderWidth: 1, borderColor: "#D9E2EF", borderRadius: 12, minHeight: 52, paddingHorizontal: 13, color: "#102A43", fontSize: 16 },
   inputDisabled: { backgroundColor: "#EEF2F7", color: "#62738C" },
   multilineInput: { minHeight: 96, paddingTop: 12, textAlignVertical: "top" },
   selectorBlock: { gap: 7 },
   pillWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  pill: { minHeight: 36, maxWidth: "100%", paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: "#D9E2EF", backgroundColor: "#FFFFFF", justifyContent: "center" },
+  pill: { minHeight: 42, maxWidth: "100%", paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: "#D9E2EF", backgroundColor: "#FFFFFF", justifyContent: "center" },
   pillSelected: { backgroundColor: "#1D4ED8", borderColor: "#1D4ED8" },
   pillPressed: { opacity: 0.72 },
   pillText: { color: "#486581", fontSize: 13, fontWeight: "700" },
