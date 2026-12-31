@@ -94,14 +94,14 @@ export default function ContinuousAssessmentScreen() {
     });
   };
   const onFramework = (value: AssessmentFramework) => { setFramework(value); setClassNumber(value === "grades-1-3" ? 1 : 4); setArea(""); setLesson(""); setIndicator(""); setCustomLesson(""); setCustomOutcome(""); setGridRatings({}); setSelectedStudentIds([]); setHasUnsavedEntry(false); };
-  const onClassNumber = (value: SchoolClass) => { const nextFramework: AssessmentFramework = value <= 3 ? "grades-1-3" : "grades-4-5"; setClassNumber(value); setFramework(nextFramework); setArea(""); setLesson(""); setIndicator(""); setCustomLesson(""); setCustomOutcome(""); setGridRatings({}); setSelectedStudentIds([]); setAssessmentStudentIds([]); setSelected(null); setHasUnsavedEntry(false); setShowMoreOptions(false); };
+  const onClassNumber = (value: SchoolClass) => { const nextFramework: AssessmentFramework = value <= 3 ? "grades-1-3" : "grades-4-5"; setClassNumber(value); setFramework(nextFramework); setArea(""); setLesson(""); setIndicator(""); setCustomLesson(""); setCustomOutcome(""); setGridRatings({}); setSelectedStudentIds([]);  setSelected(null); setHasUnsavedEntry(false); setShowMoreOptions(false); };
   const onArea = (value: string) => {
     if (!canChangeAssessmentTarget()) return;
     const firstLesson = getCdcLessons(framework, value)[0]?.lesson ?? "";
     const nextLesson = firstLesson || CDC_CUSTOM_LESSON;
     const firstOutcome = getCdcOutcomes(framework, value, firstLesson)[0] ?? indicators[0];
     const nextIndicator = firstOutcome || CDC_CUSTOM_OUTCOME;
-    setArea(value); setLesson(nextLesson); setCustomLesson(""); setIndicator(nextIndicator); setCustomOutcome(""); setGridRatings({}); setAssessmentStudentIds([]);
+    setArea(value); setLesson(nextLesson); setCustomLesson(""); setIndicator(nextIndicator); setCustomOutcome(""); setGridRatings({}); 
     if (selected) loadDraftFor(selected.id, { area: value, lesson: nextLesson, indicator: nextIndicator, term, phase, date });
   };
   const onLesson = (value: string) => {
