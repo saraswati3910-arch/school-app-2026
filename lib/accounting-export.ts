@@ -35,6 +35,14 @@ type DesktopPdfBridge = {
   openPdf?: (pdfBase64: string, fileName: string) => Promise<{ success: boolean }>;
 };
 
+function validatePdfBytes(bytes: Uint8Array, label: string) {
+  const header = new TextDecoder().decode(bytes.subarray(0, 5));
+  const tail = new TextDecoder().decode(bytes.subarray(Math.max(0, bytes.length - 2048)));
+  if (bytes.length < 500 || header !== "%PDF-" || !tail.includes("%%EOF")) {
+    throw new Error(`${label} PDF is incomplete or unreadable. No print file was opened.`);
+  }
+}
+
 function openBrowserPdfTab(): Window | null {
   const tab = window.open("", "_blank");
   if (tab && !tab.closed) {
@@ -173,10 +181,7 @@ export async function exportFeeReceipt(input: ReceiptInput) {
 
   const bytes = await pdf.save();
   const fileName = `fee-${input.payment.receiptNumber}-${input.format}.pdf`;
-  if (bytes.length < 500 || new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-" ||
-      !new TextDecoder().decode(bytes.subarray(Math.max(0, bytes.length - 1024))).includes("%%EOF")) {
-    throw new Error("PDF output is incomplete. No bill was sent to the printer.");
-  }
+  validatePdfBytes(bytes, "Fee receipt");
   if (Platform.OS === "web") {
     if (desktopBridge?.openPdf) {
       const result = await desktopBridge.openPdf(bytesToBase64(bytes), fileName);
@@ -276,6 +281,7 @@ export async function exportCustomBill(input: CustomBillInput) {
   drawCopy(405, "Guardian Copy");
 
   const bytes = await pdf.save();
+  validatePdfBytes(bytes, "Custom bill");
   const safeTitle = (input.title || "custom-bill").replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 40);
   const fileName = `${safeTitle}-${Date.now()}.pdf`;
   if (Platform.OS === "web") {
