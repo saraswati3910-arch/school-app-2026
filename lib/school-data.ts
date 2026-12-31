@@ -21,6 +21,12 @@ export type ExamTerm = (typeof EXAM_TERMS)[number];
 
 export type AssessmentFramework = "grades-1-3" | "grades-4-5";
 export type AssessmentPhase = "regular" | "after_support";
+
+export function normalizeAssessmentSubject(area: string) {
+  if (area === "सामाजिक अध्ययन") return "सामाजिक अध्ययन तथा मानवमूल्य शिक्षा";
+  if (area === "स्वास्थ्य/शारीरिक/सिर्जनात्मक") return "स्वास्थ्य, शारीरिक तथा सिर्जनात्मक कला";
+  return area;
+}
 export type AssessmentRating = 1 | 2 | 3 | 4;
 export type ContinuousAssessmentRecord = {
   id: string;
@@ -389,7 +395,7 @@ export function canTeacherEditAssessment(
   term: ExamTerm,
   subject: string,
 ) {
-  return Boolean(teacherId && permissions.some((permission) => permission.teacherId === teacherId && permission.classNumber === classNumber && permission.term === term && permission.subject === subject));
+  return Boolean(teacherId && permissions.some((permission) => permission.teacherId === teacherId && permission.classNumber === classNumber && permission.term === term && normalizeAssessmentSubject(permission.subject) === normalizeAssessmentSubject(subject)));
 }
 
 export function getAttendanceRecord(
