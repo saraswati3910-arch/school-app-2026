@@ -10,7 +10,10 @@ This work is additive. Do not merge or deploy the LMS until the existing school 
 - The current school state model has no course, unit, lesson, enrollment, quiz, attempt, submission, or learning-progress entities.
 - Existing file handling includes a school-file database blob path and signed proxy URLs. No Cloudflare R2 client/configuration was found in the inspected server entry points. Do not claim R2 is configured.
 - Current homework/notice upload validation is limited to small files (2.5 MB). It is not suitable for video delivery.
-- Therefore LMS feature coding, storage provisioning, offline queue, and learner progress are still outstanding.
+- LMS schema and an additive SQL migration now define courses, units, lessons, resource metadata, course memberships and lesson progress.
+- Initial workspace-scoped database helpers and tRPC endpoints now cover course listing/creation, unit and lesson management, lesson publishing, external resource submission/review, student membership and guardian child-progress reads.
+- These APIs are still an early backend foundation. Learner-facing/admin/teacher screens, assignments, quizzes, submissions, resource-file uploads, reliable progress updates, offline queue and end-to-end tests remain outstanding.
+- The migration has been added to the Drizzle journal but has NOT been executed against TiDB; no production data has been changed.
 
 ## Product scope
 
