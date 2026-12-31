@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import * as db from "./db";
 import { summarizeFeeAccount, validateFeePayment } from "../lib/accounting";
-import { CLASS_NUMBERS, EMPTY_SCHOOL_STATE, getExamComponentMax, mergeSchoolStates, parseSchoolState, type SchoolClass } from "../lib/school-data";
+import { CLASS_NUMBERS, EMPTY_SCHOOL_STATE, getExamComponentMax, mergeSchoolStates, parseSchoolState, type SchoolClass, type AssessmentRating } from "../lib/school-data";
 import { getRoutineEntry, getRoutineForTermDay } from "../lib/class-routine";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
@@ -1594,7 +1594,7 @@ export const appRouter = router({
         if (item.phase === "after_support" && !matching.some((record) => record.phase === "regular" || record.phase === "after_support")) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "पुनर्मूल्याङ्कन गर्नुअघि नियमित मूल्याङ्कन सुरक्षित हुनुपर्छ।" });
         }
-        const record = { ...item, classNumber: item.classNumber as SchoolClass, id: existing?.id ?? `assessment-${crypto.randomUUID()}`, createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp };
+        const record = { ...item, classNumber: item.classNumber as SchoolClass, rating: item.rating as AssessmentRating, id: existing?.id ?? `assessment-${crypto.randomUUID()}`, createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp };
         if (existing) {
           const index = records.findIndex((candidate) => candidate.id === existing.id);
           records[index] = record;
