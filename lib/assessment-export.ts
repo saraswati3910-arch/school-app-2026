@@ -3,7 +3,7 @@ import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import * as XLSX from "xlsx";
 import type { AssessmentFramework, ContinuousAssessmentRecord, ExamTerm, Student } from "@/lib/school-data";
-import { calculateSubjectAchievementGrades, gradeAchievementPercentage } from "./assessment-grade-data";
+import { calculateSubjectAchievementGrades, getFinalAssessedOutcomes, gradeAchievementPercentage, normalizeAssessmentSubject } from "./assessment-grade-data";
 export { getFinalAssessedOutcomes } from "./assessment-grade-data";
 
 function esc(value: unknown) { return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c)); }
@@ -89,36 +89,74 @@ export function buildStudentSubjectGradeSheetHtml(input: {
   records: ContinuousAssessmentRecord[];
   subjectAreas: string[];
 }) {
-  const summaries = calculateSubjectAchievementGrades(input.records, input.student.classNumber, input.term);
-  const byArea = new Map(summaries.map((row) => [row.area, row]));
-  const areas = [...input.subjectAreas, ...summaries.map((row) => row.area).filter((area) => !input.subjectAreas.includes(area))];
+  const studentRecords = input.records.filter((record) =>
+    record.studentId === input.student.id &&
+    record.classNumber === input.student.classNumber &&
+    (!input.term || (record.term ?? "Yearly") === input.term)
+  );
+  const summaries = calculateSubjectAchievementGrades(studentRecords, input.student.classNumber, input.term);
+  const byArea = new Map(summaries.map((row) => [normalizeAssessmentSubject(row.area), row]));
+  const areas = [...new Set([
+    ...input.subjectAreas.map(normalizeAssessmentSubject),
+    ...summaries.map((row) => normalizeAssessmentSubject(row.area)),
+  ])];
   const rows = areas.map((area, index) => {
     const item = byArea.get(area);
-    return `<tr><td>${index + 1}</td><td>${esc(area)}</td><td class="center">${item?.outcomesAssessed ?? 0}</td><td class="center">${item?.percentage === null || item?.percentage === undefined ? "—" : item.percentage.toFixed(2) + "%"}</td><td class="center grade">${esc(item?.grade ?? "—")}</td><td class="center">${item?.gradePoint === null || item?.gradePoint === undefined ? "—" : item.gradePoint.toFixed(1)}</td><td>${esc(item?.descriptor ?? "मूल्याङ्कन बाँकी")}</td></tr>`;
+    return `<tr><td class="center">${index + 1}</td><td>${esc(area)}</td><td class="center">${item?.outcomesAssessed ?? 0}</td><td class="center">${item?.percentage === null || item?.percentage === undefined ? "—" : item.percentage.toFixed(2) + "%"}</td><td class="center grade">${esc(item?.grade ?? "—")}</td><td class="center">${item?.gradePoint === null || item?.gradePoint === undefined ? "—" : item.gradePoint.toFixed(1)}</td><td>${esc(item?.descriptor ?? "मूल्याङ्कन बाँकी")}</td></tr>`;
   }).join("");
-  const totalOutcomes = summaries.reduce((sum, item) => sum + item.outcomesAssessed, 0);
+  const finalOutcomes = getFinalAssessedOutcomes(studentRecords, input.term);
+  const grouped = new Map<string, { area: string; lesson: string; indicator: string; records: ContinuousAssessmentRecord[] }>();
+  for (const record of studentRecords) {
+    const area = normalizeAssessmentSubject(record.area);
+    const key = JSON.stringify([area, record.lesson ?? "", record.indicator]);
+    const group = grouped.get(key) ?? { area, lesson: record.lesson ?? "", indicator: record.indicator, records: [] };
+    group.records.push(record);
+    grouped.set(key, group);
+  }
+  const latest = (items: ContinuousAssessmentRecord[]) => [...items].sort((a, b) =>
+    (b.assessedDate || "").localeCompare(a.assessedDate || "") ||
+    (b.updatedAt || "").localeCompare(a.updatedAt || "")
+  )[0];
+  const subjectOrder = new Map(areas.map((area, index) => [area, index]));
+  const detailSections = [...grouped.values()]
+    .sort((a, b) => (subjectOrder.get(a.area) ?? 999) - (subjectOrder.get(b.area) ?? 999) || a.lesson.localeCompare(b.lesson, "ne") || a.indicator.localeCompare(b.indicator, "ne"))
+    .map((group, index) => {
+      const regular = latest(group.records.filter((record) => record.phase === "regular"));
+      const support = latest(group.records.filter((record) => record.phase === "after_support"));
+      const finalRecord = support ?? regular;
+      return `<tr><td class="center">${index + 1}</td><td>${esc(group.area)}</td><td>${esc(group.lesson || "—")}</td><td>${esc(group.indicator)}</td><td class="center">${regular ? `स्तर ${regular.rating}<br><small>${esc(regular.assessedDate)}</small>` : "—"}</td><td class="center">${support ? `स्तर ${support.rating}<br><small>${esc(support.assessedDate)}</small>` : "—"}</td><td class="center final-level">${finalRecord ? `स्तर ${finalRecord.rating}` : "—"}</td><td>${esc(finalRecord?.assessmentMethod || "—")}<br>${esc(finalRecord?.evidence || finalRecord?.nextStep || "—")}</td></tr>`;
+    }).join("");
+  const totalOutcomes = finalOutcomes.length;
   const frameworkLabel = input.framework === "grades-1-3" ? "कक्षा १–३" : "कक्षा ४–५";
+  const termLabel = input.term === "First Term" ? "पहिलो त्रैमासिक" : input.term === "Second Term" ? "दोस्रो त्रैमासिक" : input.term === "Yearly" ? "वार्षिक" : "समग्र (सबै अवधि)";
   return `<!doctype html><html lang="ne"><head><meta charset="utf-8"><title>${esc(input.student.fullName)} - विषयगत उपलब्धि ग्रेडसिट</title><style>
-    @page{size:A4 portrait;margin:16mm}body{font-family:Arial,sans-serif;color:#172b45;margin:0;padding:22px}
-    h1{font-size:20px;color:#153c68;margin:0 0 4px}h2{font-size:16px;margin:20px 0 8px;color:#1c4e80}
-    p{margin:4px 0;color:#53677f;font-size:12px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;border:1px solid #d6e0ec;background:#f7faff;padding:12px;margin:16px 0}
-    table{width:100%;border-collapse:collapse;font-size:11px;margin-top:14px}th,td{border:1px solid #b9c8da;padding:8px;text-align:left;vertical-align:middle}
-    th{background:#eaf2ff;color:#163e68}.center{text-align:center}.grade{font-size:14px;font-weight:700}
-    .foot{margin-top:15px;background:#f7faff;border:1px solid #d6e0ec;padding:10px;font-size:11px;line-height:1.6}
-    .sign{display:flex;justify-content:space-between;margin-top:48px;font-size:11px}.sign span{border-top:1px solid #52657d;padding-top:6px;width:30%;text-align:center}
-    @media print{body{padding:0}.no-print{display:none}}
+    @page{size:A4 portrait;margin:13mm}*{box-sizing:border-box}body{font-family:Arial,"Noto Sans Devanagari",sans-serif;color:#172b45;margin:0;padding:18px;font-size:11px}
+    .school{text-align:center;border-bottom:3px double #244d78;padding-bottom:10px}.school h1{font-size:21px;color:#153c68;margin:0 0 4px}.school p{margin:2px 0;color:#53677f}
+    h2{font-size:16px;text-align:center;color:#173f69;margin:13px 0 8px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:7px;border:1px solid #b9c8da;background:#f7faff;padding:10px;margin:12px 0}
+    .meta div{padding:2px 4px}.summary-title,.detail-title{font-size:13px;font-weight:800;color:#173f69;margin:12px 0 5px}
+    table{width:100%;border-collapse:collapse;font-size:10px;margin-top:7px}th,td{border:1px solid #aebed0;padding:6px 5px;text-align:left;vertical-align:middle}th{background:#e5eef8;color:#173c62;font-weight:800}.center{text-align:center}.grade{font-size:14px;font-weight:800}.final-level{font-size:12px;font-weight:800;color:#153c68}
+    .note{margin-top:10px;border:1px solid #b9c8da;background:#f7faff;padding:9px;font-size:10px;line-height:1.55}.legend{margin-top:7px;padding:8px;border:1px solid #d6e0ec;font-size:10px;line-height:1.5}
+    .sign{display:flex;justify-content:space-between;gap:18px;margin-top:40px}.sign span{border-top:1px solid #52657d;padding-top:5px;width:30%;text-align:center;font-size:10px}
+    .details{break-before:page;page-break-before:always}.details table{font-size:9px}.details th,.details td{padding:5px}.details small{color:#52657d;font-size:8px}
+    @media print{body{padding:0}.details{break-before:page}thead{display:table-header-group}tr{break-inside:avoid}}
   </style></head><body>
-    <h1>${esc(input.schoolName)}</h1><p>${esc(input.schoolAddress)}</p>
+    <header class="school"><h1>${esc(input.schoolName)}</h1><p>${esc(input.schoolAddress)}</p><p>विद्यालयको निरन्तर विद्यार्थी मूल्याङ्कन अभिलेख</p></header>
     <h2>विद्यार्थीको विषयगत समग्र उपलब्धि ग्रेडसिट</h2>
-    <div class="meta"><div><b>विद्यार्थी:</b> ${esc(input.student.fullName)}</div><div><b>कक्षा:</b> ${input.student.classNumber}</div>
-      <div><b>अभिभावक:</b> ${esc(input.student.guardianName)}</div><div><b>मूल्याङ्कन समूह:</b> ${frameworkLabel}</div>
-      <div><b>अवधि:</b> ${esc(input.term ?? "समग्र (सबै term)")}</div><div><b>मूल्याङ्कन भएका सिकाइ उपलब्धि:</b> ${totalOutcomes}</div>
+    <div class="meta"><div><b>विद्यार्थीको नाम:</b> ${esc(input.student.fullName)}</div><div><b>कक्षा:</b> ${input.student.classNumber}</div>
+      <div><b>अभिभावकको नाम:</b> ${esc(input.student.guardianName || "—")}</div><div><b>मूल्याङ्कन आधार:</b> ${frameworkLabel} · CDC</div>
+      <div><b>मूल्याङ्कन अवधि:</b> ${esc(termLabel)}</div><div><b>मूल्याङ्कन भएका सिकाइ उपलब्धि:</b> ${totalOutcomes}</div>
     </div>
-    <table><thead><tr><th>क्र.सं.</th><th>विषय / विषयक्षेत्र</th><th>मूल्याङ्कन गरिएका उपलब्धि</th><th>उपलब्धि प्रतिशत</th><th>ग्रेड</th><th>GP</th><th>उपलब्धि स्तर</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="foot"><b>गणना विधि:</b> (मूल्याङ्कन गरिएका सिकाइ उपलब्धिका स्तरको जम्मा ÷ (४ × मूल्याङ्कन गरिएका सिकाइ उपलब्धिको सङ्ख्या)) × १००। मूल्याङ्कन नभएका उपलब्धि शून्य मानिएको छैन। सहयोगपछि पुनर्मूल्याङ्कन गरिएको भए सोही उपलब्धिको पछिल्लो सहयोगपछिको स्तर मात्र गणना गरिएको छ।<br/>
-    <b>ग्रेड आधार:</b> लेटर ग्रेडिङ निर्देशिका २०८३ को अनुसूची–१ (A+ ९०+, A ८०+, B+ ७०+, B ६०+, C+ ५०+, C ४०+, D ३५+, NG ३५% भन्दा कम) अनुसार। यो निरन्तर मूल्याङ्कनको विषयगत उपलब्धि प्रतिवेदन हो; यसबाट GPA निकालिएको छैन।</div>
-    <div class="sign"><span>कक्षा शिक्षक</span><span>प्रधानाध्यापक</span><span>मिति</span></div>
-    <p class="no-print">Print वा Save as PDF गर्न ब्राउजरको print प्रयोग गर्नुहोस्।</p>
+    <div class="summary-title">१. विषयगत समग्र नतिजा</div>
+    <table><thead><tr><th>क्र.सं.</th><th>विषय</th><th>मूल्याङ्कन भएका उपलब्धि</th><th>उपलब्धि प्रतिशत</th><th>ग्रेड</th><th>GP</th><th>ग्रेडको व्याख्या</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="note"><b>गणना विधि:</b> विषयगत उपलब्धि प्रतिशत = (अन्तिम उपलब्धि स्तरको अङ्कको जोड ÷ (४ × मूल्याङ्कन गरिएका सिकाइ उपलब्धिको सङ्ख्या)) × १००। एउटै सिकाइ उपलब्धि दोहोर्‍याएर गणना हुँदैन; थप सहयोगपछि पुनर्मूल्याङ्कन भएको भए पछिल्लो स्तर अन्तिम मानिन्छ। मूल्याङ्कन नभएका उपलब्धि गणनामा समावेश हुँदैनन्।<br>
+    <b>ग्रेड सीमा:</b> लेटर ग्रेडिङ निर्देशिका, २०८३ अनुसूची–१ अनुसार: A+ ९०% वा बढी, A ८०–९०% भन्दा कम, B+ ७०–८०% भन्दा कम, B ६०–७०% भन्दा कम, C+ ५०–६०% भन्दा कम, C ४०–५०% भन्दा कम, D ३५–४०% भन्दा कम, NG ३५% भन्दा कम।<br>
+    <b>महत्त्वपूर्ण:</b> यो विषयगत Grade Sheet हो। विषयको पाठ्यघण्टा/क्रेडिट आधार उपलब्ध नभएकाले समग्र GPA निकालिएको छैन। कुनै विषयमा मूल्याङ्कन नभएमा ग्रेड खाली राखिएको छ।</div>
+    <div class="legend"><b>उपलब्धि स्तर:</b> १ = आधारभूतभन्दा कम / थप सुधारात्मक सहयोग चाहिने · २ = आधारभूत / आंशिक उपलब्धि · ३ = दक्ष / धेरैजसो उपलब्धि हासिल · ४ = उच्च / पूर्ण उपलब्धि।</div>
+    <div class="sign"><span>कक्षा शिक्षकको हस्ताक्षर</span><span>प्रधानाध्यापकको हस्ताक्षर</span><span>मिति</span></div>
+    <section class="details"><div class="detail-title">२. विषय–पाठगत व्यक्तिगत अभिलेख (विस्तृत विवरण)</div>
+    <p>नियमित मूल्याङ्कन र थप सहयोगपछिको पुनर्मूल्याङ्कन छुट्टाछुट्टै देखाइएको छ। अन्तिम स्तर पछिल्लो मान्य मूल्याङ्कन हो।</p>
+    <table><thead><tr><th>क्र.सं.</th><th>विषय</th><th>पाठ / Theme</th><th>सिकाइ उपलब्धि</th><th>नियमित स्तर / मिति</th><th>थप सहयोगपछिको स्तर / मिति</th><th>अन्तिम स्तर</th><th>विधि / प्रमाण / कैफियत</th></tr></thead><tbody>${detailSections || '<tr><td colspan="8" class="center">अहिलेसम्म मूल्याङ्कन अभिलेख छैन।</td></tr>'}</tbody></table>
+    </section>
   </body></html>`;
 }
 
