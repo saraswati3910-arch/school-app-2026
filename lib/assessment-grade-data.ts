@@ -1,5 +1,11 @@
 import type { ContinuousAssessmentRecord, ExamTerm } from "@/lib/school-data";
 
+export function normalizeAssessmentSubject(area: string) {
+  if (area === "सामाजिक अध्ययन") return "सामाजिक अध्ययन तथा मानवमूल्य शिक्षा";
+  if (area === "स्वास्थ्य/शारीरिक/सिर्जनात्मक") return "स्वास्थ्य, शारीरिक तथा सिर्जनात्मक कला";
+  return area;
+}
+
 export type SubjectAchievementGrade = {
   area: string;
   outcomesAssessed: number;
@@ -62,7 +68,10 @@ export function calculateSubjectAchievementGrades(
 ): SubjectAchievementGrade[] {
   const effective = getFinalAssessedOutcomes(records, term).filter((record) => record.classNumber === classNumber);
   const byArea = new Map<string, ContinuousAssessmentRecord[]>();
-  for (const record of effective) byArea.set(record.area, [...(byArea.get(record.area) ?? []), record]);
+  for (const record of effective) {
+    const area = normalizeAssessmentSubject(record.area);
+    byArea.set(area, [...(byArea.get(area) ?? []), record]);
+  }
   return [...byArea.entries()].map(([area, items]) => {
     const totalLevel = items.reduce((sum, item) => sum + item.rating, 0);
     const outcomesAssessed = items.length;
