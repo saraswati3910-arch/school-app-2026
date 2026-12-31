@@ -11,7 +11,7 @@ Expo app config, and Electron desktop package must all match it.
    `desktop/package.json`.
 3. Run `pnpm check:release`, then the full type-check, tests and production
    builds.
-4. Build a new Android APK/AAB with EAS. Because Expo uses
+4. Build a new installable Android APK with `pnpm android:release-apk` (EAS `preview` profile, already mapped to the `production` OTA channel). Because Expo uses
    `runtimeVersion: { policy: "appVersion" }`, changing the app version creates
    a new runtime. Existing APKs on the previous runtime cannot receive this
    release's OTA bundle until the new native APK is installed.
