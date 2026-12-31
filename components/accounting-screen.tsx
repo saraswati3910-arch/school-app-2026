@@ -76,7 +76,16 @@ export default function AccountingScreen() {
   const summary = selectedStudent ? summarizeFeeAccount(classItems, adjustments, payments, selectedStudent.id, academicYear) : null;
   const studentAdjustments = selectedStudent ? adjustments.filter((item) => item.studentId === selectedStudent.id && item.academicYear === academicYear) : [];
   const studentPayments = selectedStudent ? payments.filter((item) => item.studentId === selectedStudent.id && item.academicYear === academicYear).sort((a, b) => b.paidAt.localeCompare(a.paidAt)) : [];
-  const dueStudents = useMemo(() => showDueReport ? studentsInClass.flatMap((student) => {\n    const rowSummary = summarizeFeeAccount(classItems, adjustments, payments, student.id, academicYear);\n    return rowSummary.balance > 0 ? [{ student, balance: rowSummary.balance }] : [];\n  }) : [], [showDueReport, studentsInClass, classItems, adjustments, payments, academicYear]);\n  const canUseAccounting = access.canManageAccounting && !access.sharedGuest;
+  const dueStudents = useMemo(
+    () => showDueReport
+      ? studentsInClass.flatMap((student) => {
+          const rowSummary = summarizeFeeAccount(classItems, adjustments, payments, student.id, academicYear);
+          return rowSummary.balance > 0 ? [{ student, balance: rowSummary.balance }] : [];
+        })
+      : [],
+    [showDueReport, studentsInClass, classItems, adjustments, payments, academicYear],
+  );
+  const canUseAccounting = access.canManageAccounting && !access.sharedGuest;
 
   useEffect(() => {
     setFeeDrafts(Object.fromEntries(activeFeeHeads.map((head) => {
