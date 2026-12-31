@@ -1,0 +1,60 @@
+name: Publish Android OTA update (existing APKs)
+
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: "Short description of the Android app update"
+        required: true
+        type: string
+      confirm_runtime:
+        description: "Confirm this update contains JavaScript/assets only and keeps runtimeVersion 1.2.2"
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-production-ota
+  cancel-in-progress: false
+
+jobs:
+  publish-ota:
+    name: Validate and publish OTA to existing Android installs
+    if: ${{ inputs.confirm_runtime == true }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Validate coordinated versions and installed Android runtime
+        run: |
+          pnpm check:release
+          node --input-type=module -e "import fs from 'node:fs'; const c=fs.readFileSync('app.config.ts','utf8'); if (!/runtimeVersion:\\s*['\\"]1\\.2\\.2['\\"]/.test(c)) { console.error('Refusing OTA: app runtime is not 1.2.2'); process.exit(1); }"
+
+      - name: Require EAS authentication
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add EXPO_TOKEN to repository Actions secrets before publishing."
+            exit 1
+          fi
+
+      - name: Publish production OTA update
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: npx --yes eas-cli@latest update --channel production --message "${{ inputs.message }}" --non-interactive
