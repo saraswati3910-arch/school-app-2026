@@ -233,6 +233,7 @@ const schoolAssessmentSave = z.object({
   evidence: z.string().max(2000).optional(),
   nextStep: z.string().max(2000).optional(),
 });
+const schoolAssessmentBatchSave = z.array(schoolAssessmentSave).min(1).max(100);
 const promotionRecord = z.object({
   id: z.string().min(1).max(96),
   fromYear: z.string().min(1).max(64),
@@ -1556,6 +1557,57 @@ export const appRouter = router({
     }),
   }),
   schoolAssessment: router({
+    saveBatch: protectedProcedure.input(schoolAssessmentBatchSave).mutation(async ({ ctx, input }) => {
+      const access = await requireWorkspaceAccess(ctx);
+      if (access.member.role === "guardian" || ctx.user.openId === SHARED_GUEST_OPEN_ID) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Guardian accounts cannot save continuous assessment." });
+      }
+      const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
+      if (access.member.role !== "admin") {
+        const allowed = Boolean(access.member.teacherId && input.every((item) =>
+          existingState.assessmentPermissions?.some((permission) =>
+            permission.teacherId === access.member.teacherId &&
+            permission.classNumber === item.classNumber &&
+            permission.subject === item.area &&
+            permission.term === (item.term ?? "Yearly")
+          )
+        ));
+        if (!allowed) throw new TRPCError({ code: "FORBIDDEN", message: "You are not assigned to enter assessment for every selected student." });
+      }
+      const timestamp = new Date().toISOString();
+      const records = [...(existingState.continuousAssessments ?? [])];
+      const saved: typeof records = [];
+      for (const item of input) {
+        const matching = records.filter((record) =>
+          record.studentId === item.studentId &&
+          record.classNumber === item.classNumber &&
+          record.framework === item.framework &&
+          record.area === item.area &&
+          (record.lesson ?? "") === (item.lesson ?? "") &&
+          record.indicator === item.indicator &&
+          (record.term ?? "Yearly") === (item.term ?? "Yearly")
+        );
+        const existing = matching.find((record) => record.phase === item.phase && record.assessedDate === item.assessedDate);
+        if (!existing && item.phase === "regular" && matching.some((record) => record.phase === "regular")) {
+          throw new TRPCError({ code: "CONFLICT", message: "यो सिकाइ उपलब्धिको नियमित मूल्याङ्कन पहिले नै भइसकेको छ।" });
+        }
+        if (item.phase === "after_support" && !matching.some((record) => record.phase === "regular" || record.phase === "after_support")) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "पुनर्मूल्याङ्कन गर्नुअघि नियमित मूल्याङ्कन सुरक्षित हुनुपर्छ।" });
+        }
+        const record = { ...item, id: existing?.id ?? `assessment-${crypto.randomUUID()}`, createdAt: existing?.createdAt ?? timestamp, updatedAt: timestamp };
+        if (existing) {
+          const index = records.findIndex((candidate) => candidate.id === existing.id);
+          records[index] = record;
+        } else {
+          records.push(record);
+        }
+        saved.push(record);
+      }
+      const nextState = { ...existingState, continuousAssessments: records };
+      const stored = await db.upsertSchoolWorkspaceState(access.workspace.id, { stateJson: JSON.stringify(nextState), stateUpdatedAt: new Date() });
+      await recordSchoolAudit(access, ctx.user.name ?? access.member.email, "save", "assessment", `Batch saved ${saved.length} continuous assessments for Class ${input[0].classNumber}, ${input[0].area}, ${input[0].term ?? "Yearly"}.`);
+      return { records: saved, state: schoolState.parse(projectWorkspaceStateForMember(parseSchoolState(parseJson(stored.stateJson, {})), access)), stateUpdatedAt: new Date(stored.stateUpdatedAt).toISOString() };
+    }),
     save: protectedProcedure.input(schoolAssessmentSave).mutation(async ({ ctx, input }) => {
       const access = await requireWorkspaceAccess(ctx);
       const existingState = readableWorkspaceState(await db.getSchoolWorkspaceState(access.workspace.id));
