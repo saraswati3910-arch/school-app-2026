@@ -405,3 +405,133 @@ export const schoolWorkspaceBackups = mysqlTable(
   ],
 );
 export type SchoolWorkspaceBackup = typeof schoolWorkspaceBackups.$inferSelect;
+
+
+/**
+ * LMS foundation. Class levels are stored as stable codes so early-years
+ * classes (nursery/kindergarten) coexist with numeric grades without
+ * overloading the legacy school-state classNumber field.
+ */
+export const lmsCourses = mysqlTable(
+  "lms_courses",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    academicYear: varchar("academic_year", { length: 32 }).notNull(),
+    classLevel: varchar("class_level", { length: 16 }).notNull(),
+    subject: varchar("subject", { length: 160 }).notNull(),
+    title: varchar("title", { length: 200 }).notNull(),
+    description: text("description"),
+    teacherEmail: varchar("teacher_email", { length: 320 }).notNull(),
+    status: mysqlEnum("status", ["draft", "published", "archived"]).default("draft").notNull(),
+    createdByEmail: varchar("created_by_email", { length: 320 }).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index("lms_course_workspace_level_status_idx").on(table.workspaceId, table.classLevel, table.status),
+    index("lms_course_workspace_teacher_idx").on(table.workspaceId, table.teacherEmail),
+  ],
+);
+export type LmsCourse = typeof lmsCourses.$inferSelect;
+export type InsertLmsCourse = typeof lmsCourses.$inferInsert;
+
+export const lmsUnits = mysqlTable(
+  "lms_units",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    courseId: int("course_id").notNull(),
+    title: varchar("title", { length: 200 }).notNull(),
+    description: text("description"),
+    sortOrder: int("sort_order").default(0).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index("lms_unit_workspace_course_idx").on(table.workspaceId, table.courseId, table.sortOrder),
+  ],
+);
+export type LmsUnit = typeof lmsUnits.$inferSelect;
+
+export const lmsLessons = mysqlTable(
+  "lms_lessons",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    courseId: int("course_id").notNull(),
+    unitId: int("unit_id").notNull(),
+    title: varchar("title", { length: 200 }).notNull(),
+    lessonType: mysqlEnum("lesson_type", ["text", "activity", "video", "link"]).default("text").notNull(),
+    body: mediumtext("body"),
+    sortOrder: int("sort_order").default(0).notNull(),
+    estimatedMinutes: int("estimated_minutes").default(10).notNull(),
+    isPublished: int("is_published").default(0).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index("lms_lesson_workspace_course_idx").on(table.workspaceId, table.courseId, table.sortOrder),
+    index("lms_lesson_workspace_unit_idx").on(table.workspaceId, table.unitId),
+  ],
+);
+export type LmsLesson = typeof lmsLessons.$inferSelect;
+
+export const lmsResources = mysqlTable(
+  "lms_resources",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    courseId: int("course_id").notNull(),
+    lessonId: int("lesson_id").notNull(),
+    resourceType: mysqlEnum("resource_type", ["pdf", "image", "note", "link"]).notNull(),
+    title: varchar("title", { length: 200 }).notNull(),
+    storageKey: varchar("storage_key", { length: 512 }),
+    externalUrl: varchar("external_url", { length: 2000 }),
+    mimeType: varchar("mime_type", { length: 128 }),
+    byteSize: int("byte_size").default(0).notNull(),
+    createdByEmail: varchar("created_by_email", { length: 320 }).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("lms_resource_workspace_lesson_idx").on(table.workspaceId, table.lessonId),
+    index("lms_resource_workspace_course_idx").on(table.workspaceId, table.courseId),
+  ],
+);
+export type LmsResource = typeof lmsResources.$inferSelect;
+
+export const lmsMemberships = mysqlTable(
+  "lms_memberships",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    courseId: int("course_id").notNull(),
+    memberType: mysqlEnum("member_type", ["student", "teacher"]).notNull(),
+    memberId: varchar("member_id", { length: 96 }).notNull(),
+    memberEmail: varchar("member_email", { length: 320 }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("lms_membership_unique_idx").on(table.workspaceId, table.courseId, table.memberType, table.memberId),
+    index("lms_membership_member_idx").on(table.workspaceId, table.memberType, table.memberId),
+  ],
+);
+export type LmsMembership = typeof lmsMemberships.$inferSelect;
+
+export const lmsLessonProgress = mysqlTable(
+  "lms_lesson_progress",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    workspaceId: int("workspace_id").notNull(),
+    lessonId: int("lesson_id").notNull(),
+    studentId: varchar("student_id", { length: 96 }).notNull(),
+    status: mysqlEnum("status", ["not_started", "in_progress", "completed"]).default("not_started").notNull(),
+    completedAt: timestamp("completed_at"),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("lms_lesson_progress_unique_idx").on(table.workspaceId, table.lessonId, table.studentId),
+    index("lms_progress_workspace_student_idx").on(table.workspaceId, table.studentId),
+  ],
+);
+export type LmsLessonProgress = typeof lmsLessonProgress.$inferSelect;
