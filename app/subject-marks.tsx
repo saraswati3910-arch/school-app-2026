@@ -169,7 +169,7 @@ export default function SubjectMarksScreen() {
               {term === "Yearly" && classNumber >= 6 ? <View style={styles.componentPanel}>
                 <View style={styles.componentPanelHeading}>
                   <View style={styles.componentPanelCopy}>
-                    <Text style={styles.componentPanelTitle}>आन्तरिक मूल्याङ्कन · सजिलो प्रविष्टि</Text>
+                    <Text style={styles.componentPanelTitle}>अंक प्रविष्टि · आन्तरिक + अन्तिम परीक्षा</Text>
                     <Text style={styles.componentPanelHint}>एउटा भाग छान्नुहोस्, विद्यार्थीको अंक भर्नुहोस् र छुट्टै सुरक्षित गर्नुहोस्।</Text>
                   </View>
                   <View style={styles.totalBadge}><Text style={styles.totalBadgeNumber}>{classNumber <= 8 ? "50" : "25"}</Text><Text style={styles.totalBadgeLabel}>कुल अंक</Text></View>
