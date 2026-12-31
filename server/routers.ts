@@ -1867,7 +1867,7 @@ export const appRouter = router({
           const access = await requireWorkspaceAccess(ctx);
           const course = await lmsDb.getCourse(access.workspace.id, input.courseId);
           if (!course) throw new TRPCError({ code: "NOT_FOUND", message: "LMS course not found." });
-          if (!canManageLmsContent(access, course.teacherEmail)) {
+          if (!canManageLmsContent(access.member.role, access.member.email, course.teacherEmail)) {
             throw new TRPCError({ code: "FORBIDDEN", message: "Only the course teacher or administrator can add lessons." });
           }
           const units = await lmsDb.listUnits(access.workspace.id, input.courseId);
@@ -1880,7 +1880,7 @@ export const appRouter = router({
           const access = await requireWorkspaceAccess(ctx);
           const course = await lmsDb.getCourse(access.workspace.id, input.courseId);
           if (!course) throw new TRPCError({ code: "NOT_FOUND", message: "LMS course not found." });
-          if (!canManageLmsContent(access, course.teacherEmail)) throw new TRPCError({ code: "FORBIDDEN", message: "Only the course teacher or administrator can publish lessons." });
+          if (!canManageLmsContent(access.member.role, access.member.email, course.teacherEmail)) throw new TRPCError({ code: "FORBIDDEN", message: "Only the course teacher or administrator can publish lessons." });
           return lmsDb.setLessonPublished(access.workspace.id, input.courseId, input.lessonId, input.published);
         }),
     }),
@@ -1915,7 +1915,7 @@ export const appRouter = router({
           const access = await requireWorkspaceAccess(ctx);
           const course = await lmsDb.getCourse(access.workspace.id, input.courseId);
           if (!course) throw new TRPCError({ code: "NOT_FOUND", message: "LMS course not found." });
-          if (!canManageLmsContent(access, course.teacherEmail)) {
+          if (!canManageLmsContent(access.member.role, access.member.email, course.teacherEmail)) {
             throw new TRPCError({ code: "FORBIDDEN", message: "Only the course teacher or administrator can add resources." });
           }
           const lessons = await lmsDb.listLessons(access.workspace.id, input.courseId);
