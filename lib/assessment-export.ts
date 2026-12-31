@@ -5,7 +5,14 @@ import * as XLSX from "xlsx";
 import type { AssessmentFramework, ContinuousAssessmentRecord, ExamTerm, Student } from "@/lib/school-data";
 import { calculateSubjectAchievementGrades, getFinalAssessedOutcomes, gradeAchievementPercentage } from "./assessment-grade-data";
 import { getAssessmentRatingLabel, normalizeAssessmentSubject } from "./school-data";
+import { SCHOOL_LOGO_JPEG_BASE64 } from "./school-logo-base64";
 export { getFinalAssessedOutcomes };
+const schoolLogoDataUri = `data:image/jpeg;base64,${SCHOOL_LOGO_JPEG_BASE64}`;
+function gradeSheetSchoolHeader(schoolName: string, schoolAddress: string) {
+  const address = schoolAddress.trim() || "कनकाई–२, जामुनबारी, झापा";
+  return `<header class="school"><img class="school-logo" src="${schoolLogoDataUri}" alt="विद्यालयको लोगो"><div class="school-text"><h1>${esc(schoolName)}</h1><p>${esc(address)}</p><p>विद्यालयको निरन्तर विद्यार्थी मूल्याङ्कन अभिलेख</p></div></header>`;
+}
+
 
 function esc(value: unknown) { return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c)); }
 export function assessmentGrade(rating: number, framework: AssessmentFramework = "grades-1-3") {
@@ -134,7 +141,7 @@ export function buildStudentSubjectGradeSheetHtml(input: {
   const termLabel = input.term === "First Term" ? "पहिलो त्रैमासिक" : input.term === "Second Term" ? "दोस्रो त्रैमासिक" : input.term === "Yearly" ? "वार्षिक" : "समग्र (सबै अवधि)";
   return `<!doctype html><html lang="ne"><head><meta charset="utf-8"><title>${esc(input.student.fullName)} - विषयगत उपलब्धि ग्रेडसिट</title><style>
     @page{size:A4 portrait;margin:13mm}*{box-sizing:border-box}body{font-family:Arial,"Noto Sans Devanagari",sans-serif;color:#172b45;margin:0;padding:18px;font-size:11px}
-    .school{text-align:center;border-bottom:3px double #244d78;padding-bottom:10px}.school h1{font-size:21px;color:#153c68;margin:0 0 4px}.school p{margin:2px 0;color:#53677f}
+    .school{display:flex;align-items:center;justify-content:center;gap:18px;text-align:left;border-bottom:3px double #244d78;padding:0 0 10px}.school-logo{width:86px;height:86px;object-fit:contain;flex:0 0 86px}.school-text{text-align:center}.school h1{font-size:21px;color:#153c68;margin:0 0 4px}.school p{margin:2px 0;color:#53677f}
     h2{font-size:16px;text-align:center;color:#173f69;margin:13px 0 8px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:7px;border:1px solid #b9c8da;background:#f7faff;padding:10px;margin:12px 0}
     .meta div{padding:2px 4px}.summary-title,.detail-title{font-size:13px;font-weight:800;color:#173f69;margin:12px 0 5px}
     table{width:100%;border-collapse:collapse;font-size:10px;margin-top:7px}th,td{border:1px solid #aebed0;padding:6px 5px;text-align:left;vertical-align:middle}th{background:#e5eef8;color:#173c62;font-weight:800}.center{text-align:center}.grade{font-size:14px;font-weight:800}.final-level{font-size:12px;font-weight:800;color:#153c68}
@@ -143,7 +150,7 @@ export function buildStudentSubjectGradeSheetHtml(input: {
     .details{break-before:page;page-break-before:always}.details table{font-size:9px}.details th,.details td{padding:5px}.details small{color:#52657d;font-size:8px}
     @media print{body{padding:0}.details{break-before:page}thead{display:table-header-group}tr{break-inside:avoid}}
   </style></head><body>
-    <header class="school"><h1>${esc(input.schoolName)}</h1><p>${esc(input.schoolAddress)}</p><p>विद्यालयको निरन्तर विद्यार्थी मूल्याङ्कन अभिलेख</p></header>
+    ${gradeSheetSchoolHeader(input.schoolName, input.schoolAddress)}
     <h2>विद्यार्थीको विषयगत समग्र उपलब्धि ग्रेडसिट</h2>
     <div class="meta"><div><b>विद्यार्थीको नाम:</b> ${esc(input.student.fullName)}</div><div><b>कक्षा:</b> ${input.student.classNumber}</div>
       <div><b>अभिभावकको नाम:</b> ${esc(input.student.guardianName || "—")}</div><div><b>मूल्याङ्कन आधार:</b> ${frameworkLabel} · CDC</div>
@@ -200,7 +207,7 @@ export async function printBulkStudentSubjectGradeSheets(
     const html = buildStudentSubjectGradeSheetHtml({ schoolName, schoolAddress, ...report });
     return html.slice(html.indexOf("<body>") + 6, html.indexOf("</body>"));
   }).join('<div style="break-after:page"></div>');
-  const html = `<!doctype html><html lang="ne"><head><meta charset="utf-8"><title>Bulk subject grade sheets</title><style>@page{size:A4 portrait;margin:13mm}*{box-sizing:border-box}body{font-family:Arial,"Noto Sans Devanagari",sans-serif;color:#172b45;margin:0;padding:18px;font-size:11px}.school{text-align:center;border-bottom:3px double #244d78;padding-bottom:10px}.school h1{font-size:21px;color:#153c68;margin:0 0 4px}.school p{margin:2px 0;color:#53677f}h2{font-size:16px;text-align:center;color:#173f69;margin:13px 0 8px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:7px;border:1px solid #b9c8da;background:#f7faff;padding:10px;margin:12px 0}.meta div{padding:2px 4px}.summary-title,.detail-title{font-size:13px;font-weight:800;color:#173f69;margin:12px 0 5px}table{width:100%;border-collapse:collapse;font-size:10px;margin-top:7px}th,td{border:1px solid #aebed0;padding:6px 5px;text-align:left;vertical-align:middle}th{background:#e5eef8;color:#173c62;font-weight:800}.center{text-align:center}.grade{font-size:14px;font-weight:800}.final-level{font-size:12px;font-weight:800;color:#153c68}.note{margin-top:10px;border:1px solid #b9c8da;background:#f7faff;padding:9px;font-size:10px;line-height:1.55}.legend{margin-top:7px;padding:8px;border:1px solid #d6e0ec;font-size:10px;line-height:1.5}.sign{display:flex;justify-content:space-between;gap:18px;margin-top:40px}.sign span{border-top:1px solid #52657d;padding-top:5px;width:30%;text-align:center;font-size:10px}.details{break-before:page;page-break-before:always}.details table{font-size:9px}.details th,.details td{padding:5px}.details small{color:#52657d;font-size:8px}@media print{body{padding:0}.details{break-before:page}thead{display:table-header-group}tr{break-inside:avoid}}</style></head><body>${sections}</body></html>`;
+  const html = `<!doctype html><html lang="ne"><head><meta charset="utf-8"><title>Bulk subject grade sheets</title><style>@page{size:A4 portrait;margin:13mm}*{box-sizing:border-box}body{font-family:Arial,"Noto Sans Devanagari",sans-serif;color:#172b45;margin:0;padding:18px;font-size:11px}.school{display:flex;align-items:center;justify-content:center;gap:18px;text-align:left;border-bottom:3px double #244d78;padding:0 0 10px}.school-logo{width:86px;height:86px;object-fit:contain;flex:0 0 86px}.school-text{text-align:center}.school h1{font-size:21px;color:#153c68;margin:0 0 4px}.school p{margin:2px 0;color:#53677f}h2{font-size:16px;text-align:center;color:#173f69;margin:13px 0 8px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:7px;border:1px solid #b9c8da;background:#f7faff;padding:10px;margin:12px 0}.meta div{padding:2px 4px}.summary-title,.detail-title{font-size:13px;font-weight:800;color:#173f69;margin:12px 0 5px}table{width:100%;border-collapse:collapse;font-size:10px;margin-top:7px}th,td{border:1px solid #aebed0;padding:6px 5px;text-align:left;vertical-align:middle}th{background:#e5eef8;color:#173c62;font-weight:800}.center{text-align:center}.grade{font-size:14px;font-weight:800}.final-level{font-size:12px;font-weight:800;color:#153c68}.note{margin-top:10px;border:1px solid #b9c8da;background:#f7faff;padding:9px;font-size:10px;line-height:1.55}.legend{margin-top:7px;padding:8px;border:1px solid #d6e0ec;font-size:10px;line-height:1.5}.sign{display:flex;justify-content:space-between;gap:18px;margin-top:40px}.sign span{border-top:1px solid #52657d;padding-top:5px;width:30%;text-align:center;font-size:10px}.details{break-before:page;page-break-before:always}.details table{font-size:9px}.details th,.details td{padding:5px}.details small{color:#52657d;font-size:8px}@media print{body{padding:0}.details{break-before:page}thead{display:table-header-group}tr{break-inside:avoid}}</style></head><body>${sections}</body></html>`;
   if (Platform.OS === "web") {
     const popup = window.open("", "_blank");
     if (!popup) throw new Error("Please allow pop-ups to print selected subject grade sheets.");
