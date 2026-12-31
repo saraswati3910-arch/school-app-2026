@@ -45,7 +45,7 @@ The school administrator has declined to add a payment card for Cloudflare. Ther
 - lms_course_memberships (student/teacher enrolment and assignment)
 - lms_units
 - lms_lessons
-- lms_resources
+- lms_resources (including external video/link metadata and review status)
 - lms_assignments
 - lms_submissions
 - lms_quizzes
@@ -79,9 +79,14 @@ Use workspace_id on every row, foreign-key/index strategy, unique constraints fo
 4. Add Student course reader, downloads and lesson progress.
 5. Add assignment submission/review and quiz engine.
 6. Add Guardian progress view and reports.
-7. Keep the no-card small-file storage pilot initially; evaluate any future object storage only after explicit approval. Enable video only after a suitable storage provider and end-to-end tests are in place.
-8. Add durable offline queue and conflict-safe sync.
-9. Add cross-platform UX polish, automated tests, migration/restore test and release checklist.
+7. Curate external YouTube/educational-site video links by class/subject/topic; add link validation, review/publish controls and safe embed-or-open behavior. No video hosting/storage required for this feature.
+8. Keep the no-card small-file storage pilot initially; evaluate any future object storage only after explicit approval.
+9. Add durable offline queue and conflict-safe sync.
+10. Add cross-platform UX polish, automated tests, migration/restore test and release checklist.
 
-## Current status
-Planning and repository audit only. No LMS schema, API, screens, external object storage configuration, or offline queue has been implemented by this document. The user has declined adding a payment card; development must begin with a no-card, size-limited pilot and must not incur storage charges. This PR remains a planning artifact, not a release.
+## Current status (2026-12-31)
+- LMS relational schema foundation exists on this draft branch: courses, units, lessons, resources, memberships and lesson progress. Class level uses stable string codes for Nursery, KG and Grades 1–10.
+- Schema is not yet backed by a verified generated migration/snapshot, typed DB operations, tRPC procedures or UI. Do not deploy or run a production migration yet.
+- External video curation is the intended default: discover and review YouTube/reputable education-site links, store metadata and embed/open the original source; no video upload or re-hosting by default.
+- No external object-storage provider is configured. The user declined adding a payment card; keep the no-card pilot and do not incur charges.
+- Assignments, quizzes, guardian progress, offline queue, automated tests and platform builds remain outstanding. This PR remains a draft and is not a release.
