@@ -26,6 +26,7 @@ const PAYMENT_METHODS = [
 const CLASS_OPTIONS = CLASS_NUMBERS.map((value) => ({ label: getClassLabel(value), value: String(value) }));
 const DEFAULT_FEE_HEADS = ["Admission Fee", "Monthly Tuition", "Exam Fee", "Computer Fee", "Library Fee", "Transportation Fee"];
 const timestamp = () => new Date().toISOString();
+const localDateInput = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`; };
 const makeId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const periodDefault = (frequency: Frequency) => frequency === "monthly" ? "12" : frequency === "termly" ? "3" : "1";
 
@@ -60,7 +61,7 @@ export default function AccountingScreen() {
   const [receiptFormat, setReceiptFormat] = useState<"a4-two-copy" | "thermal">("a4-two-copy");
   const [saving, setSaving] = useState(false);
   const [financialPeriod, setFinancialPeriod] = useState<FinancialPeriod>("day");
-  const [financialDate, setFinancialDate] = useState(new Date().toISOString().slice(0, 10));
+  const [financialDate, setFinancialDate] = useState(localDateInput());
 
   const feeHeads = state.feeHeads ?? [];
   const activeFeeHeads = feeHeads.filter((head) => head.isActive);
