@@ -58,11 +58,12 @@ export default function AccountingScreen() {
   const [reversalReason, setReversalReason] = useState("");
   const [receiptFormat, setReceiptFormat] = useState<"a4-two-copy" | "thermal">("a4-two-copy");
   const [saving, setSaving] = useState(false);
+  const [showDueReport, setShowDueReport] = useState(false);
 
   const feeHeads = state.feeHeads ?? [];
   const activeFeeHeads = feeHeads.filter((head) => head.isActive);
   const classStructure = (state.classFeeStructures ?? []).find((item) => item.classNumber === classNumber && item.academicYear === academicYear && item.isActive);
-  const studentsInClass = state.students.filter((student) => student.classNumber === classNumber && student.isActive !== false);
+  const studentsInClass = useMemo(() => state.students.filter((student) => student.classNumber === classNumber && student.isActive !== false), [classNumber, state.students]);
   const selectedStudent = state.students.find((student) => student.id === selectedStudentId && student.isActive !== false);
   const visibleStudents = useMemo(() => {
     const query = studentSearch.trim().toLocaleLowerCase();
@@ -75,7 +76,7 @@ export default function AccountingScreen() {
   const summary = selectedStudent ? summarizeFeeAccount(classItems, adjustments, payments, selectedStudent.id, academicYear) : null;
   const studentAdjustments = selectedStudent ? adjustments.filter((item) => item.studentId === selectedStudent.id && item.academicYear === academicYear) : [];
   const studentPayments = selectedStudent ? payments.filter((item) => item.studentId === selectedStudent.id && item.academicYear === academicYear).sort((a, b) => b.paidAt.localeCompare(a.paidAt)) : [];
-  const canUseAccounting = access.canManageAccounting && !access.sharedGuest;
+  const dueStudents = useMemo(() => showDueReport ? studentsInClass.flatMap((student) => {\n    const rowSummary = summarizeFeeAccount(classItems, adjustments, payments, student.id, academicYear);\n    return rowSummary.balance > 0 ? [{ student, balance: rowSummary.balance }] : [];\n  }) : [], [showDueReport, studentsInClass, classItems, adjustments, payments, academicYear]);\n  const canUseAccounting = access.canManageAccounting && !access.sharedGuest;
 
   useEffect(() => {
     setFeeDrafts(Object.fromEntries(activeFeeHeads.map((head) => {
@@ -364,12 +365,14 @@ export default function AccountingScreen() {
         </View> : null}
 
         <View style={schoolStyles.card}>
-          <Text style={styles.sectionTitle}>7. Class-wise due report</Text>
-          <Text style={styles.hint}>Active students with an outstanding balance in {academicYear}.</Text>
-          {studentsInClass.map((student) => {
-            const rowSummary = summarizeFeeAccount(classItems, adjustments, payments, student.id, academicYear);
-            return rowSummary.balance > 0 ? <Pressable key={student.id} onPress={() => { setSelectedStudentId(student.id); setStudentSearch(student.fullName); }} style={styles.dueRow}><Text style={styles.bodyText}>{student.fullName}</Text><Text style={styles.balanceValue}>Rs. {rowSummary.balance.toLocaleString("en-IN")}</Text></Pressable> : null;
-          })}
+          <View style={styles.summaryRow}>
+            <View style={styles.grow}>
+              <Text style={styles.sectionTitle}>7. Class-wise due report</Text>
+              <Text style={styles.hint}>Outstanding balances for active students in {academicYear}. गणना आवश्यक पर्दा मात्र हुन्छ।</Text>
+            </View>
+            <AppButton compact icon={showDueReport ? "expand-less" : "expand-more"} label={showDueReport ? "Hide" : "Show"} onPress={() => setShowDueReport((value) => !value)} variant="outline" />
+          </View>
+          {showDueReport ? dueStudents.length ? dueStudents.map(({ student, balance }) => <Pressable key={student.id} onPress={() => { setSelectedStudentId(student.id); setStudentSearch(student.fullName); }} style={styles.dueRow}><Text style={styles.bodyText}>{student.fullName}</Text><Text style={styles.balanceValue}>Rs. {balance.toLocaleString("en-IN")}</Text></Pressable>) : <Text style={styles.hint}>यो कक्षामा बाँकी शुल्क देखिएन।</Text> : null}
         </View>
 
         <View style={schoolStyles.card}>
