@@ -1,1 +1,1 @@
-Publish the validated Android OTA for the current main branch. Runtime must remain 1.2.2.
+Publish Android OTA for assessment comparison and teacher permission UI: b12e8c65139570657e4651ff45d7b76583f9c358
