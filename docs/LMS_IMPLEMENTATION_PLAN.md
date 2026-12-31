@@ -22,7 +22,7 @@ This work is additive. Do not merge or deploy the LMS until the existing school 
 - Existing school roles and guardian linkage remain the source of identity. LMS permissions must be checked server-side for every read/write, not only hidden in the UI.
 
 ### Learning structure
-Academic year → Course (class + subject) → Unit/Chapter → Lesson → Resource/Activity.
+Academic year → Course (class + subject; Nursery through Grade 10, including KG levels) → Unit/Chapter → Lesson → Resource/Activity.
 Resources: PDF, notes, images, links and video. Keep metadata, owner, class/course scope, MIME type, byte size, checksum, visibility and timestamps. Validate file signatures and enforce per-file and per-workspace quotas.
 
 ### Learning activities
@@ -38,7 +38,7 @@ Resources: PDF, notes, images, links and video. Keep metadata, owner, class/cour
 - Offline quiz mode must be explicitly configured by the teacher; timed online quizzes cannot silently become offline exams.
 
 ### Storage decision / setup gate
-Large videos must not be placed in the TiDB JSON/state blob or existing 2.5 MB attachment path. Preferred production target is private Cloudflare R2 with short-lived signed upload/download URLs, MIME/size validation, per-workspace object prefixes and deletion/retention rules. Before enabling it, configure and verify server-side secrets: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, and public application origin. Do not expose R2 secrets to the app. If R2 credentials are not available, implement only a clearly size-limited pilot for PDF/images using the existing storage service; keep video upload disabled rather than pretending it works.
+The school administrator has declined to add a payment card for Cloudflare. Therefore R2 is NOT a prerequisite for starting LMS development and must not be enabled or incur charges without separate explicit approval. Initial no-card pilot: use the existing school-file storage path only for small PDFs/images within its verified 2.5 MB limit; keep video upload disabled. Do not put large files in the TiDB JSON/state blob. Make storage a replaceable server-side adapter so an object-storage provider can be added later only after the school explicitly approves its billing terms. Do not ask the user to paste API secrets into chat. If a genuinely no-card free object-storage provider is considered later, verify current eligibility, limits, data location, privacy and terms before recommending it.
 
 ### Proposed database entities
 - lms_courses
@@ -79,9 +79,9 @@ Use workspace_id on every row, foreign-key/index strategy, unique constraints fo
 4. Add Student course reader, downloads and lesson progress.
 5. Add assignment submission/review and quiz engine.
 6. Add Guardian progress view and reports.
-7. Add R2 provisioning and signed file transfer; enable video only after end-to-end tests.
+7. Keep the no-card small-file storage pilot initially; evaluate any future object storage only after explicit approval. Enable video only after a suitable storage provider and end-to-end tests are in place.
 8. Add durable offline queue and conflict-safe sync.
 9. Add cross-platform UX polish, automated tests, migration/restore test and release checklist.
 
 ## Current status
-Planning and repository audit only. No LMS schema, API, screens, R2 configuration, or offline queue has been implemented by this document. This PR is a planning artifact, not a release.
+Planning and repository audit only. No LMS schema, API, screens, external object storage configuration, or offline queue has been implemented by this document. The user has declined adding a payment card; development must begin with a no-card, size-limited pilot and must not incur storage charges. This PR remains a planning artifact, not a release.
