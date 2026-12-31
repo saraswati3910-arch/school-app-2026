@@ -245,7 +245,6 @@ export async function printClassAssessmentArchive(input: {
   students: Student[];
   records: ContinuousAssessmentRecord[];
 }) {
-  const studentsById = new Map(input.students.map((student) => [student.id, student]));
   const latest = (items: ContinuousAssessmentRecord[]) => [...items].sort((a, b) =>
     (b.assessedDate || "").localeCompare(a.assessedDate || "") ||
     (b.updatedAt || "").localeCompare(a.updatedAt || "")
