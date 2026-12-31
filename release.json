@@ -1,0 +1,7 @@
+{
+  "version": "1.2.10",
+  "androidVersionCode": 7,
+  "channel": "production",
+  "notes": "Unified application release version for Android, Web, and Windows.",
+  "androidOtaRuntimeVersion": "1.2.2"
+}
