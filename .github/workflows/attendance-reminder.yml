@@ -1,0 +1,37 @@
+name: Daily attendance reminder
+
+on:
+  schedule:
+    # 11:00 AM Nepal Time (UTC+5:45), Sunday through Friday.
+    - cron: "15 5 * * 0-5"
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: daily-school-attendance-reminder
+  cancel-in-progress: false
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Request GitHub identity token
+        id: oidc
+        shell: bash
+        run: |
+          RESPONSE=$(curl -fsS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=school-app-2026-attendance-reminder")
+          TOKEN=$(python -c 'import json,sys; print(json.load(sys.stdin)["value"])' <<< "$RESPONSE")
+          echo "::add-mask::$TOKEN"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+
+      - name: Send reminders to teachers with pending attendance
+        env:
+          GITHUB_ID_TOKEN: ${{ steps.oidc.outputs.token }}
+        run: |
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Authorization: Bearer $GITHUB_ID_TOKEN" \
+            --header "Accept: application/json" \
+            https://school-app-2026.onrender.com/api/cron/attendance-reminder
