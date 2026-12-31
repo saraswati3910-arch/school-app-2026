@@ -26,7 +26,7 @@ function dateParts(value: string) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return null;
   const bs = new NepaliDate(date);
-  return { date, day: bs.format("YYYY-MM-DD"), month: bs.format("MMMM"), year: bs.format("YYYY") };
+  return { date, day: bs.format("YYYY-MM-DD"), monthIndex: bs.getMonth(), year: bs.format("YYYY") };
 }
 export function buildFinancialReport(state: SchoolState, academicYear: string, period: FinancialPeriod, selectedDate = new Date()) : FinancialReport {
   const payments = state.feePayments ?? [];
@@ -35,21 +35,21 @@ export function buildFinancialReport(state: SchoolState, academicYear: string, p
   const heads = state.feeHeads ?? [];
   const selectedBs = new NepaliDate(selectedDate);
   const selectedDay = selectedBs.format("YYYY-MM-DD");
-  const selectedMonth = selectedBs.format("MMMM");
+  const selectedMonthIndex = selectedBs.getMonth();
   const selectedYear = selectedBs.format("YYYY");
   const inPeriod = payments.filter((p) => {
     if (p.academicYear !== academicYear || p.reversedAt) return false;
     const parts = dateParts(p.paidAt);
     if (!parts) return false;
     if (period === "day") return parts.day === selectedDay;
-    if (period === "month") return parts.month === selectedMonth && parts.year === selectedYear;
+    if (period === "month") return parts.monthIndex === selectedMonthIndex && parts.year === selectedYear;
     return parts.year === selectedYear;
   });
   const activeStudents = state.students.filter((s) => s.isActive !== false);
   const classes = CLASS_NUMBERS.map((classNumber) => {
     const students = activeStudents.filter((s) => s.classNumber === classNumber);
     const structure = structures.find((x) => x.classNumber === classNumber && x.academicYear === academicYear && x.isActive);
-    const items = (structure?.items ?? []).filter((item) => heads.some((h) => h.id === item.feeHeadId && h.isActive));
+    const items = (structure?.items ?? []).filter((item) => heads.some((h) => h.id === item.feeHeadId));
     let due = 0, paid = 0;
     for (const student of students) {
       const summary = summarizeFeeAccount(items, adjustments, payments, student.id, academicYear);
@@ -65,7 +65,7 @@ export function buildFinancialReport(state: SchoolState, academicYear: string, p
     const rows = payments.filter((p) => {
       if (p.academicYear !== academicYear || p.reversedAt) return false;
       const parts = dateParts(p.paidAt);
-      return !!parts && parts.year === selectedYear && parts.month === m.label;
+      return !!parts && parts.year === selectedYear && parts.monthIndex === NEPALI_MONTHS.findIndex((month) => month.value === m.value);
     });
     return { month: m.label, collected: rows.reduce((s, p) => s + p.amount, 0), count: rows.length };
   });
