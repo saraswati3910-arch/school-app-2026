@@ -353,6 +353,16 @@ app.whenReady().then(() => {
 
   createWindow();
 
+  // Check for a published Windows update automatically after the school app opens.
+  // Downloads happen in the background; the toolbar then offers Restart to Update.
+  if (app.isPackaged) {
+    setTimeout(() => {
+      autoUpdater.checkForUpdates().catch((error) => {
+        console.error("Automatic Windows update check failed:", error);
+      });
+    }, 8000);
+  }
+
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
