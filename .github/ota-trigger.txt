@@ -1,1 +1,1 @@
-Publish Android OTA for inline previous-rating comparison: 82c69918d69c8cafb3e6b08a6b76e8f285763186
+Publish Android OTA for regular rating marker inside matching rating choice: c64aeb3d48145fe055d0c30ac800d8e05c653907
