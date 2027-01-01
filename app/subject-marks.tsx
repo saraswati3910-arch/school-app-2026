@@ -135,7 +135,9 @@ export default function SubjectMarksScreen() {
     savingRef.current = true;
     try {
       if (combinedEntry) {
+        const pending: Array<{ field: ExamMarksComponent; marks: Record<string, number | null> }> = [];
         let savedCount = 0;
+        // Validate every entered cell before the first save, preventing avoidable partial saves.
         for (const option of componentOptions) {
           const marksByStudent: Record<string, number | null> = {};
           const field = option.value as ExamMarksComponent;
@@ -150,10 +152,15 @@ export default function SubjectMarksScreen() {
             }
             marksByStudent[student.id] = mark;
           });
-          if (Object.keys(marksByStudent).length) {
-            await saveSubjectMarks(classNumber, term, subject.id, marksByStudent, field);
-            savedCount += Object.keys(marksByStudent).length;
-          }
+          if (Object.keys(marksByStudent).length) pending.push({ field, marks: marksByStudent });
+        }
+        if (!pending.length) {
+          Alert.alert("अंक राखिएको छैन", "कम्तीमा एक जना विद्यार्थीको अंक भरेर मात्र सुरक्षित गर्नुहोस्।");
+          return;
+        }
+        for (const item of pending) {
+          await saveSubjectMarks(classNumber, term, subject.id, item.marks, item.field);
+          savedCount += Object.keys(item.marks).length;
         }
         if (!savedCount) {
           Alert.alert("अंक राखिएको छैन", "कम्तीमा एक जना विद्यार्थीको अंक भरेर मात्र सुरक्षित गर्नुहोस्।");
