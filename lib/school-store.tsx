@@ -9,6 +9,7 @@ import {
   type AttendanceRecord,
   type AttendanceStatus,
   type ContinuousAssessmentRecord,
+  type ExtraCurricularActivity,
   type ExamRecord,
   type ExamSubject,
   type ExamTerm,
@@ -107,6 +108,7 @@ type SchoolDataContextValue = {
   saveSubjectMarks: (classNumber: SchoolClass, term: ExamTerm, subjectId: string, marksByStudent: Record<string, number | null>, component?: "internal" | "participation" | "project" | "practical" | "projectPractical" | "internalExam" | "external" | "final") => Promise<void>;
   saveContinuousAssessment: (input: ContinuousAssessmentInput) => Promise<ContinuousAssessmentRecord>;
   saveContinuousAssessmentsBulk: (inputs: ContinuousAssessmentInput[]) => Promise<ContinuousAssessmentRecord[]>;
+  saveExtraCurricularSelections: (classNumber: SchoolClass, activity: ExtraCurricularActivity, academicYear: string, studentIds: string[]) => void;
   assignMarksPermission: (input: Omit<MarksPermission, "id" | "createdAt" | "updatedAt">) => void;
   assignMarksPermissionsBulk: (inputs: Array<Omit<MarksPermission, "id" | "createdAt" | "updatedAt">>) => number;
   removeMarksPermission: (id: string) => void;
@@ -1378,6 +1380,31 @@ export function SchoolDataProvider({ children }: PropsWithChildren) {
         setState(synced);
         await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(synced));
         return result.records as ContinuousAssessmentRecord[];
+      },
+      saveExtraCurricularSelections: (classNumber, activity, academicYear, studentIds) => {
+        if (!canManageSchool) throw new Error("अतिरिक्त क्रियाकलापको विद्यार्थी छनोट व्यवस्थापकले मात्र गर्न सक्छ।");
+        const validStudentIds = new Set(stateRef.current.students.filter((student) => student.isActive !== false && student.classNumber === classNumber).map((student) => student.id));
+        const selectedIds = new Set(studentIds.filter((id) => validStudentIds.has(id)));
+        const timestamp = now();
+        commit((previous) => {
+          const existing = new Map((previous.extraCurricularSelections ?? []).map((item) => [
+            `${item.studentId}:${item.classNumber}:${item.activity}:${item.academicYear}`, item,
+          ]));
+          for (const studentId of validStudentIds) {
+            const key = `${studentId}:${classNumber}:${activity}:${academicYear.trim()}`;
+            const old = existing.get(key);
+            existing.set(key, {
+              id: old?.id ?? makeId("extra-curricular"),
+              studentId,
+              classNumber,
+              activity,
+              academicYear: academicYear.trim(),
+              selected: selectedIds.has(studentId),
+              updatedAt: timestamp,
+            });
+          }
+          return { ...previous, extraCurricularSelections: [...existing.values()] };
+        });
       },
       assignMarksPermission: (input) => {
         if (!isAdministrator) throw new Error("Only the administrator can assign marks-entry access.");
