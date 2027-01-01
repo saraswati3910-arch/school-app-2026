@@ -63,6 +63,9 @@ export default function SubjectMarksScreen() {
   const isInternalEntry = ["internal", "participation", "project", "practical", "projectPractical", "internalExam"].includes(component);
   const students = useMemo(() => state.students.filter((student) => student.isActive !== false && student.classNumber === classNumber).sort((left, right) => left.fullName.localeCompare(right.fullName)), [classNumber, state.students]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const savingRef = useRef(false);
+  const combinedKey = (studentId: string, field: ExamMarksComponent) => `${studentId}::${field}`;
+  const combinedEntry = term === "Yearly" && classNumber >= 6;
 
   useEffect(() => {
     if (subjects[0] && !subjects.some((item) => item.id === subjectId)) setSubjectId(subjects[0].id);
@@ -85,29 +88,43 @@ export default function SubjectMarksScreen() {
   }, [classNumber, component, term, yearlyComponents]);
 
   useEffect(() => {
+    if (savingRef.current) return;
     if (!subject) {
       setDrafts({});
       return;
     }
-    setDrafts(Object.fromEntries(students.map((student) => {
-      const saved = (() => {
-        const record = getExamRecord(state.examRecords, student.id, term);
+    const fields: ExamMarksComponent[] = classNumber >= 9
+      ? ["participation", "project", "internalExam", "final"]
+      : splitInternal
+        ? ["participation", "practical", "project", "internalExam", "external"]
+        : ["participation", "projectPractical", "internalExam", "external"];
+    const next: Record<string, string> = {};
+    students.forEach((student) => {
+      const record = getExamRecord(state.examRecords, student.id, term);
+      const read = (field: ExamMarksComponent) => {
         if (!record) return undefined;
-        if (component === "internal") return record.internalMarks?.[subject.id];
-        if (component === "participation") return record.participationMarks?.[subject.id];
-        if (component === "project") return record.projectMarks?.[subject.id];
-        if (component === "practical") return record.practicalMarks?.[subject.id];
-        if (component === "projectPractical") return record.projectPracticalMarks?.[subject.id];
-        if (component === "internalExam") return record.internalExamMarks?.[subject.id];
-        if (component === "final") return record.marks[subject.id] ?? record.finalMarks?.[subject.id];
+        if (field === "internal") return record.internalMarks?.[subject.id];
+        if (field === "participation") return record.participationMarks?.[subject.id];
+        if (field === "project") return record.projectMarks?.[subject.id];
+        if (field === "practical") return record.practicalMarks?.[subject.id];
+        if (field === "projectPractical") return record.projectPracticalMarks?.[subject.id];
+        if (field === "internalExam") return record.internalExamMarks?.[subject.id];
+        if (field === "final") return record.marks[subject.id] ?? record.finalMarks?.[subject.id];
         return record.marks[subject.id] ?? record.externalMarks?.[subject.id];
-      })();
-      return [student.id, saved === undefined ? "" : String(saved)];
-    })));
-  }, [state.examRecords, students, subject, term, component]);
+      };
+      next[student.id] = read(component) === undefined ? "" : String(read(component));
+      fields.forEach((field) => {
+        const saved = read(field);
+        next[combinedKey(student.id, field)] = saved === undefined ? "" : String(saved);
+      });
+    });
+    setDrafts(next);
+  }, [state.examRecords, students, subject, term, component, classNumber, splitInternal]);
 
   const canEdit = Boolean(subject && access.canEditMarks(classNumber, term, subject.id));
-  const enteredCount = students.filter((student) => drafts[student.id]?.trim() !== "").length;
+  const enteredCount = students.filter((student) => combinedEntry
+    ? componentOptions.some((option) => (drafts[combinedKey(student.id, option.value)] ?? "").trim() !== "")
+    : (drafts[student.id] ?? "").trim() !== "").length;
   const componentMax = getExamComponentMax(classNumber, component, subject?.name ?? "");
   const save = async () => {
     if (!canEdit) {
@@ -115,27 +132,64 @@ export default function SubjectMarksScreen() {
       return;
     }
     if (!subject) return;
-    const marksByStudent: Record<string, number | null> = {};
-    for (const student of students) {
-      const value = drafts[student.id]?.trim() ?? "";
-      // Blank cells are untouched during partial saves; existing marks remain safe.
-      if (!value) continue;
-      const mark = Number(value);
-      if (!Number.isFinite(mark) || mark < 0 || mark > componentMax) {
-        Alert.alert("Check marks", `${student.fullName}: enter a mark between 0 and ${componentMax} for ${component}.`);
+    savingRef.current = true;
+    try {
+      if (combinedEntry) {
+        const pending: Array<{ field: ExamMarksComponent; marks: Record<string, number | null> }> = [];
+        let savedCount = 0;
+        // Validate every entered cell before the first save, preventing avoidable partial saves.
+        for (const option of componentOptions) {
+          const marksByStudent: Record<string, number | null> = {};
+          const field = option.value as ExamMarksComponent;
+          const maximum = getExamComponentMax(classNumber, field, subject.name);
+          students.forEach((student) => {
+            const value = (drafts[combinedKey(student.id, field)] ?? "").trim();
+            // Empty inputs are deliberately omitted so existing saved marks are never deleted.
+            if (!value) return;
+            const mark = Number(value);
+            if (!Number.isFinite(mark) || mark < 0 || mark > maximum) {
+              throw new Error(`${student.fullName}: ${option.label} मा 0 देखि ${maximum} सम्मको अंक राख्नुहोस्।`);
+            }
+            marksByStudent[student.id] = mark;
+          });
+          if (Object.keys(marksByStudent).length) pending.push({ field, marks: marksByStudent });
+        }
+        if (!pending.length) {
+          Alert.alert("अंक राखिएको छैन", "कम्तीमा एक जना विद्यार्थीको अंक भरेर मात्र सुरक्षित गर्नुहोस्।");
+          return;
+        }
+        for (const item of pending) {
+          await saveSubjectMarks(classNumber, term, subject.id, item.marks, item.field);
+          savedCount += Object.keys(item.marks).length;
+        }
+        if (!savedCount) {
+          Alert.alert("अंक राखिएको छैन", "कम्तीमा एक जना विद्यार्थीको अंक भरेर मात्र सुरक्षित गर्नुहोस्।");
+          return;
+        }
+        Alert.alert("अंक सुरक्षित भयो", `${subject.name} का आन्तरिक र बाह्य अंक सुरक्षित गरियो।`);
         return;
       }
-      marksByStudent[student.id] = mark;
-    }
-    if (!Object.keys(marksByStudent).length) {
-      Alert.alert("No marks entered", "Enter at least one student's mark before saving.");
-      return;
-    }
-    try {
+      const marksByStudent: Record<string, number | null> = {};
+      for (const student of students) {
+        const value = drafts[student.id]?.trim() ?? "";
+        if (!value) continue;
+        const mark = Number(value);
+        if (!Number.isFinite(mark) || mark < 0 || mark > componentMax) {
+          Alert.alert("Check marks", `${student.fullName}: enter a mark between 0 and ${componentMax} for ${component}.`);
+          return;
+        }
+        marksByStudent[student.id] = mark;
+      }
+      if (!Object.keys(marksByStudent).length) {
+        Alert.alert("No marks entered", "Enter at least one student's mark before saving.");
+        return;
+      }
       await saveSubjectMarks(classNumber, term, subject.id, marksByStudent, component);
       Alert.alert("Subject marks saved", `${subject.name} marks were updated for Class ${classNumber}, ${term}.`);
     } catch (error) {
       Alert.alert("Marks could not be saved", error instanceof Error ? error.message : "Please try again.");
+    } finally {
+      savingRef.current = false;
     }
   };
 
@@ -166,46 +220,56 @@ export default function SubjectMarksScreen() {
                       ? "Final GPA combines internal evaluation (50) + final exam (50). Complete every internal component."
                       : "Final GPA combines internal evaluation (25) + final exam (75). Complete every internal component."}</Text>
               </View>
-              {term === "Yearly" && classNumber >= 6 ? <View style={styles.componentPanel}>
+              {term === "Yearly" && classNumber >= 6 ? <View style={styles.combinedIntro}>
                 <View style={styles.componentPanelHeading}>
                   <View style={styles.componentPanelCopy}>
-                    <Text style={styles.componentPanelTitle}>अंक प्रविष्टि · आन्तरिक + अन्तिम परीक्षा</Text>
-                    <Text style={styles.componentPanelHint}>एउटा भाग छान्नुहोस्, विद्यार्थीको अंक भर्नुहोस् र छुट्टै सुरक्षित गर्नुहोस्।</Text>
+                    <Text style={styles.componentPanelTitle}>एकै ठाउँमा सबै अंक प्रविष्टि</Text>
+                    <Text style={styles.componentPanelHint}>प्रत्येक विद्यार्थीको कार्डमै आन्तरिक र बाह्य दुवै अंक भर्नुहोस्। खाली बाकसले पहिलेको अंक मेटाउँदैन।</Text>
                   </View>
-                  <View style={styles.totalBadge}><Text style={styles.totalBadgeNumber}>{classNumber <= 8 ? "50" : "25"}</Text><Text style={styles.totalBadgeLabel}>कुल अंक</Text></View>
+                  <View style={styles.totalBadge}><Text style={styles.totalBadgeNumber}>{classNumber <= 8 ? "100" : "100"}</Text><Text style={styles.totalBadgeLabel}>कुल अंक</Text></View>
                 </View>
-                <View style={styles.componentGrid}>
-                  {componentOptions.map((option, index) => {
-                    const selected = component === option.value;
-                    const field = option.value === "participation" ? "participationMarks" : option.value === "project" ? "projectMarks" : option.value === "practical" ? "practicalMarks" : option.value === "projectPractical" ? "projectPracticalMarks" : option.value === "internalExam" ? "internalExamMarks" : option.value === "final" ? "finalMarks" : "externalMarks";
-                    const savedCount = students.filter((student) => {
-                      const record = getExamRecord(state.examRecords, student.id, term);
-                      return Number.isFinite(record?.[field]?.[subject?.id ?? ""]);
-                    }).length;
-                    return <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setComponent(option.value)} style={({ pressed }) => [styles.componentTile, selected && styles.componentTileSelected, pressed && styles.pressed]}>
-                      <View style={styles.componentTileTop}>
-                        <Text style={[styles.componentStep, selected && styles.componentSelectedText]}>{String(index + 1).padStart(2, "0")}</Text>
-                        <Text style={[styles.componentSaved, selected && styles.componentSelectedText]}>{savedCount ? savedCount + "/" + students.length + " ✓" : "सुरु भएको छैन"}</Text>
-                      </View>
-                      <Text style={[styles.componentTileTitle, selected && styles.componentSelectedText]}>{option.label.replace(/\s*\(\d+\)$/, "")}</Text>
-                      <Text style={[styles.componentTileMarks, selected && styles.componentSelectedText]}>पूर्णाङ्क {getExamComponentMax(classNumber, option.value, subject?.name ?? "")}</Text>
-                      <Text style={[styles.componentTileAction, selected && styles.componentSelectedText]}>{selected ? "अहिले यही भाग खुला छ" : "अंक भर्न छान्नुहोस्"}</Text>
-                    </Pressable>;
-                  })}
-                </View>
+                <View style={styles.combinedLegend}><Text style={styles.internalLegend}>आन्तरिक {classNumber <= 8 ? "50" : "25"}</Text><Text style={styles.externalLegend}>बाह्य {classNumber <= 8 ? "50" : "75"}</Text></View>
               </View> : <PillSelector items={componentOptions} label={term === "Yearly" ? "Final examination component" : "Marks type"} onChange={(value) => setComponent(value as ExamMarksComponent)} value={component} />}
               {subjects.length ? <PillSelector items={subjects.map((item) => ({ label: item.name.split("(")[0].trim(), value: item.id }))} label="Subject" onChange={setSubjectId} value={subject?.id ?? ""} /> : null}
-              {subject && directSubject ? <View style={[schoolStyles.card, styles.subjectBanner]}><View><Text style={styles.subjectBannerTitle}>{subject.name}</Text><Text style={styles.subjectBannerText}>{isInternalEntry ? "Internal component" : term === "Yearly" ? "Final exam" : "Direct exam"} · Maximum {componentMax} marks · Subject total {term === "Yearly" ? 100 : directSubject.fullMarks}</Text></View><View style={styles.entryBadge}><Text style={styles.entryBadgeText}>{enteredCount}/{students.length}</Text><Text style={styles.entryBadgeCaption}>entered</Text></View></View> : <EmptyState icon="menu-book" title="Set up subjects first" message="Go back to Exams and use Add or edit subjects for this class." />}
-              {subject ? <View style={styles.columnLabels}><Text style={styles.studentColumn}>Student name</Text><Text style={styles.markColumn}>Marks</Text></View> : null}
+              {subject && directSubject ? <View style={[schoolStyles.card, styles.subjectBanner]}><View><Text style={styles.subjectBannerTitle}>{subject.name}</Text><Text style={styles.subjectBannerText}>{combinedEntry ? `आन्तरिक ${classNumber <= 8 ? 50 : 25} + बाह्य ${classNumber <= 8 ? 50 : 75} · सबै अंक एउटै कार्डमा` : `${isInternalEntry ? "Internal component" : term === "Yearly" ? "Final exam" : "Direct exam"} · Maximum ${componentMax} marks · Subject total ${term === "Yearly" ? 100 : directSubject.fullMarks}`}</Text></View><View style={styles.entryBadge}><Text style={styles.entryBadgeText}>{enteredCount}/{students.length}</Text><Text style={styles.entryBadgeCaption}>entered</Text></View></View> : <EmptyState icon="menu-book" title="Set up subjects first" message="Go back to Exams and use Add or edit subjects for this class." />}
+              {subject && !combinedEntry ? <View style={styles.columnLabels}><Text style={styles.studentColumn}>Student name</Text><Text style={styles.markColumn}>Marks</Text></View> : null}
               {!canEdit ? <View style={styles.readOnlyNotice}><Text style={styles.readOnlyText}>Read-only access: the administrator must assign this Gmail to this class, subject, and examination term.</Text></View> : null}
             </View>
           }
-          renderItem={({ item, index }) => subject ? <View style={[schoolStyles.card, styles.studentRow]}><View style={styles.studentCopy}><Text style={styles.rollNumber}>{String(index + 1).padStart(2, "0")}</Text><View style={styles.studentNameBlock}><Text style={schoolStyles.itemTitle}>{item.fullName}</Text><Text style={schoolStyles.itemSubtitle}>Class {item.classNumber}</Text></View></View><TextInput accessibilityLabel={`${item.fullName} ${subject.name} marks`} editable={canEdit} keyboardType="decimal-pad" onChangeText={(value) => setDrafts((previous) => ({ ...previous, [item.id]: value }))} placeholder={`0–${componentMax}`} placeholderTextColor="#8290A5" returnKeyType="next" style={[styles.markInput, !canEdit && styles.markInputDisabled]} value={drafts[item.id] ?? ""} /></View> : null}
+          renderItem={({ item, index }) => {
+            if (!subject) return null;
+            if (!combinedEntry) return <View style={[schoolStyles.card, styles.studentRow]}><View style={styles.studentCopy}><Text style={styles.rollNumber}>{String(index + 1).padStart(2, "0")}</Text><View style={styles.studentNameBlock}><Text style={schoolStyles.itemTitle}>{item.fullName}</Text><Text style={schoolStyles.itemSubtitle}>Class {item.classNumber}</Text></View></View><TextInput accessibilityLabel={`${item.fullName} ${subject.name} marks`} editable={canEdit} keyboardType="decimal-pad" onChangeText={(value) => setDrafts((previous) => ({ ...previous, [item.id]: value }))} placeholder={`0–${componentMax}`} placeholderTextColor="#8290A5" returnKeyType="next" style={[styles.markInput, !canEdit && styles.markInputDisabled]} value={drafts[item.id] ?? ""} /></View>;
+            const internalFields = componentOptions.filter((option) => option.value !== "external" && option.value !== "final");
+            const externalField = componentOptions.find((option) => option.value === "external" || option.value === "final");
+            const internalValues = internalFields.map((option) => (drafts[combinedKey(item.id, option.value)] ?? "").trim());
+            const internalComplete = internalValues.every((value) => value !== "");
+            const internalTotal = internalComplete ? internalValues.reduce((sum, value) => sum + Number(value), 0) : null;
+            const externalValue = externalField ? (drafts[combinedKey(item.id, externalField.value)] ?? "") : "";
+            return <View style={[schoolStyles.card, styles.combinedStudentCard]}>
+              <View style={styles.combinedStudentHeading}>
+                <View style={styles.studentCopy}><Text style={styles.rollNumber}>{String(index + 1).padStart(2, "0")}</Text><View style={styles.studentNameBlock}><Text style={styles.combinedStudentName}>{item.fullName}</Text><Text style={schoolStyles.itemSubtitle}>कक्षा {item.classNumber}</Text></View></View>
+                <View style={styles.studentTotalBadge}><Text style={styles.studentTotalValue}>{internalTotal === null ? "—" : internalTotal}</Text><Text style={styles.studentTotalLabel}>आन्तरिक / {classNumber <= 8 ? 50 : 25}</Text></View>
+              </View>
+              <View style={styles.inputSection}>
+                <View style={styles.inputSectionTitleRow}><Text style={styles.internalSectionTitle}>आन्तरिक मूल्याङ्कन</Text><Text style={styles.inputSectionTotal}>पूर्णाङ्क {classNumber <= 8 ? 50 : 25}</Text></View>
+                <View style={styles.marksGrid}>
+                  {internalFields.map((option) => <View key={option.value} style={styles.markField}>
+                    <Text style={styles.markFieldLabel}>{option.label.replace(/\s*\(\d+\)$/, "")}</Text>
+                    <View style={styles.markInputRow}><TextInput accessibilityLabel={`${item.fullName} ${option.label}`} editable={canEdit} keyboardType="decimal-pad" selectTextOnFocus onChangeText={(value) => setDrafts((previous) => ({ ...previous, [combinedKey(item.id, option.value)]: value }))} placeholder="0" placeholderTextColor="#8A9AAF" style={[styles.largeMarkInput, styles.internalMarkInput, !canEdit && styles.markInputDisabled]} value={drafts[combinedKey(item.id, option.value)] ?? ""} /><Text style={styles.markMax}>/ {getExamComponentMax(classNumber, option.value, subject.name)}</Text></View>
+                  </View>)}
+                </View>
+              </View>
+              {externalField ? <View style={[styles.inputSection, styles.externalInputSection]}>
+                <View style={styles.inputSectionTitleRow}><Text style={styles.externalSectionTitle}>बाह्य / अन्तिम परीक्षा</Text><Text style={styles.inputSectionTotal}>पूर्णाङ्क {getExamComponentMax(classNumber, externalField.value, subject.name)}</Text></View>
+                <View style={styles.externalInputRow}><TextInput accessibilityLabel={`${item.fullName} external exam marks`} editable={canEdit} keyboardType="decimal-pad" selectTextOnFocus onChangeText={(value) => setDrafts((previous) => ({ ...previous, [combinedKey(item.id, externalField.value)]: value }))} placeholder="अंक लेख्नुहोस्" placeholderTextColor="#8A9AAF" style={[styles.largeMarkInput, styles.externalMarkInput, !canEdit && styles.markInputDisabled]} value={externalValue} /><Text style={styles.markMax}>/ {getExamComponentMax(classNumber, externalField.value, subject.name)}</Text></View>
+              </View> : null}
+            </View>;
+          }}
           ListFooterComponent={subject && students.length ? <View style={styles.footer}><Text style={styles.footerHint}>{term === "Yearly"
             ? isInternalEntry
               ? "Internal scores are used only for the separate final GPA report. They are never added to First Term or Second Term results."
               : "Final exam marks are saved separately. Print with Internal Marks combines them with completed internal scores without displaying the marks."
-            : "First Term and Second Term results use these direct marks only; internal evaluation is not included."}</Text>{canEdit ? <AppButton icon="save" label={`Save ${subject.name.split("(")[0].trim()} ${isInternalEntry ? "internal" : "final"} marks`} onPress={() => { void save(); }} /> : null}</View> : null}
+            : "First Term and Second Term results use these direct marks only; internal evaluation is not included."}</Text>{canEdit ? <AppButton icon="save" label={combinedEntry ? "सबै आन्तरिक + बाह्य अंक सुरक्षित गर्नुहोस्" : `Save ${subject.name.split("(")[0].trim()} ${isInternalEntry ? "internal" : "final"} marks`} onPress={() => { void save(); }} /> : null}</View> : null}
           showsVerticalScrollIndicator={false}
         />
       </View>
@@ -221,6 +285,31 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.72 },
   internalNotice: { alignItems: "flex-start", backgroundColor: "#EEF5FF", borderColor: "#C9D9F7", borderRadius: 10, borderWidth: 1, flexDirection: "row", gap: 8, padding: 10 },
   componentPanel: { backgroundColor: "#F6F9FE", borderColor: "#DCE7F5", borderRadius: 15, borderWidth: 1, gap: 12, padding: 12 },
+  combinedIntro: { backgroundColor: "#F6F9FE", borderColor: "#DCE7F5", borderRadius: 15, borderWidth: 1, gap: 12, padding: 14 },
+  combinedLegend: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
+  internalLegend: { backgroundColor: "#E7F0FF", borderRadius: 9, color: "#174A85", fontSize: 13, fontWeight: "900", overflow: "hidden", paddingHorizontal: 12, paddingVertical: 8 },
+  externalLegend: { backgroundColor: "#E5F7EE", borderRadius: 9, color: "#17613A", fontSize: 13, fontWeight: "900", overflow: "hidden", paddingHorizontal: 12, paddingVertical: 8 },
+  combinedStudentCard: { borderColor: "#D9E3F0", borderRadius: 17, borderWidth: 1, gap: 14, padding: 14 },
+  combinedStudentHeading: { alignItems: "center", flexDirection: "row", gap: 10, justifyContent: "space-between" },
+  combinedStudentName: { color: "#102A43", flexShrink: 1, fontSize: 17, fontWeight: "900", lineHeight: 23 },
+  studentTotalBadge: { alignItems: "center", backgroundColor: "#EDF4FF", borderColor: "#D4E3F8", borderRadius: 12, borderWidth: 1, minWidth: 82, paddingHorizontal: 9, paddingVertical: 7 },
+  studentTotalValue: { color: "#174A85", fontSize: 21, fontWeight: "900" },
+  studentTotalLabel: { color: "#42658C", fontSize: 9, fontWeight: "800" },
+  inputSection: { backgroundColor: "#F4F8FF", borderColor: "#DCE8F8", borderRadius: 13, borderWidth: 1, gap: 10, padding: 11 },
+  externalInputSection: { backgroundColor: "#F0FAF4", borderColor: "#CFEBDD" },
+  inputSectionTitleRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", gap: 8 },
+  internalSectionTitle: { color: "#174A85", fontSize: 14, fontWeight: "900" },
+  externalSectionTitle: { color: "#17613A", fontSize: 14, fontWeight: "900" },
+  inputSectionTotal: { color: "#62738C", fontSize: 11, fontWeight: "800" },
+  marksGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  markField: { flexBasis: "47%", flexGrow: 1, gap: 6, minWidth: 118 },
+  markFieldLabel: { color: "#40566F", fontSize: 12, fontWeight: "800", lineHeight: 16, minHeight: 32 },
+  markInputRow: { alignItems: "center", flexDirection: "row", gap: 6 },
+  externalInputRow: { alignItems: "center", flexDirection: "row", gap: 10 },
+  largeMarkInput: { borderRadius: 12, borderWidth: 1.5, fontSize: 23, fontWeight: "900", height: 62, paddingHorizontal: 12, textAlign: "center" },
+  internalMarkInput: { backgroundColor: "#FFFFFF", borderColor: "#AFC7E8", color: "#123E70", flex: 1, minWidth: 0 },
+  externalMarkInput: { backgroundColor: "#FFFFFF", borderColor: "#A8D8BA", color: "#14532D", flex: 1, maxWidth: 180 },
+  markMax: { color: "#60748D", fontSize: 12, fontWeight: "800", minWidth: 32 },
   componentPanelHeading: { alignItems: "center", flexDirection: "row", gap: 10 },
   componentPanelCopy: { flex: 1, gap: 4 },
   componentPanelTitle: { color: "#173B63", fontSize: 15, fontWeight: "900" },
