@@ -111,6 +111,7 @@ export default function RootLayout() {
               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
               <Stack.Screen name="accounting" options={{ title: "Accounting" }} />
               <Stack.Screen name="routine" />
+              <Stack.Screen name="extra-curricular" options={{ title: "Extra-curricular Activities" }} />
               <Stack.Screen name="proxy-summary" />
               <Stack.Screen name="guest-login" />
               <Stack.Screen name="absent-students" />

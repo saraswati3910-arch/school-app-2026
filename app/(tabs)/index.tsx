@@ -210,6 +210,7 @@ export default function HomeScreen() {
             <View style={[schoolStyles.card, styles.quickCard, isDesktop && styles.quickCardDesktop]}>
               <Text style={[styles.quickTitle, isDesktop && styles.quickTitleDesktop]}>Quick actions</Text>
               <AppUpdateQuickAction />
+              {access.isAdministrator ? <QuickAction desktop={isDesktop} icon="emoji-events" title="Extra-curricular activities" subtitle="Select students class-wise for each activity" onPress={() => router.push("/extra-curricular" as never)} /> : null}
               {access.isAdministrator || access.teacherId ? <QuickAction desktop={isDesktop} icon="event-available" title="Teacher leave" subtitle={access.isAdministrator ? "Review staff leave requests" : "Request leave and check approval status"} onPress={() => router.push("/leave-requests" as never)} /> : null}
               {access.role !== "guardian" ? <QuickAction desktop={isDesktop} icon="person-add" title="Student register" subtitle="Add or update family details" onPress={() => router.push("/students")} /> : null}
               {access.role !== "guardian" ? <QuickAction desktop={isDesktop} icon="schedule" title="Edit class routine" subtitle="Add or update the term and day schedule" onPress={() => router.push("/routine" as never)} /> : <QuickAction desktop={isDesktop} icon="schedule" title="Class routine" subtitle="View your child's class timetable" onPress={() => router.push("/routine" as never)} />}

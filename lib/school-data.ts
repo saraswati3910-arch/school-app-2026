@@ -208,6 +208,18 @@ export type ExamRecord = {
   updatedAt: string;
 };
 
+export const EXTRA_CURRICULAR_ACTIVITIES = ["हाजिरी", "वादविवाद", "वक्तृत्वकला", "योग तथा ध्यान", "सङ्गीत", "वाद्यवाधन", "नृत्य", "चित्रकला", "लेखन"] as const;
+export type ExtraCurricularActivity = (typeof EXTRA_CURRICULAR_ACTIVITIES)[number];
+export type ExtraCurricularSelection = {
+  id: string;
+  studentId: string;
+  classNumber: SchoolClass;
+  activity: ExtraCurricularActivity;
+  academicYear: string;
+  selected: boolean;
+  updatedAt: string;
+};
+
 export type PromotionRecord = {
   id: string;
   fromYear: string;
@@ -264,6 +276,7 @@ export type SchoolState = {
   examSubjects: ExamSubject[];
   examRecords: ExamRecord[];
   continuousAssessments?: ContinuousAssessmentRecord[];
+  extraCurricularSelections?: ExtraCurricularSelection[];
   academicYear?: string;
   promotionHistory?: PromotionRecord[];
   activityEntries?: ActivityEntry[];
@@ -286,6 +299,7 @@ export const EMPTY_SCHOOL_STATE: SchoolState = {
   examSubjects: [],
   examRecords: [],
   continuousAssessments: [],
+  extraCurricularSelections: [],
   assessmentPermissions: [],
   feeHeads: [],
   classFeeStructures: [],
@@ -358,6 +372,7 @@ export function parseSchoolState(value: unknown): SchoolState {
     examSubjects: Array.isArray(candidate.examSubjects) ? candidate.examSubjects : [],
     examRecords: Array.isArray(candidate.examRecords) ? candidate.examRecords : [],
     continuousAssessments: Array.isArray(candidate.continuousAssessments) ? candidate.continuousAssessments : [],
+    extraCurricularSelections: Array.isArray(candidate.extraCurricularSelections) ? candidate.extraCurricularSelections : [],
     academicYear: typeof candidate.academicYear === "string" ? candidate.academicYear : undefined,
     promotionHistory: Array.isArray(candidate.promotionHistory) ? candidate.promotionHistory : undefined,
     activityEntries: Array.isArray(candidate.activityEntries) ? candidate.activityEntries : undefined,
@@ -759,6 +774,11 @@ export function mergeSchoolStates(localState: SchoolState, cloudState: SchoolSta
     cloud.continuousAssessments ?? [],
     (record) => `${record.studentId}:${record.area}:${record.indicator}:${record.phase}:${record.assessedDate}:${record.term ?? "Yearly"}`,
   );
+  const extraCurricularSelections = mergeLatestRecords(
+    local.extraCurricularSelections ?? [],
+    cloud.extraCurricularSelections ?? [],
+    (record) => `${record.studentId}:${record.classNumber}:${record.activity}:${record.academicYear}`,
+  );
   const promotionHistory = mergeLatestRecords(
     local.promotionHistory ?? [],
     cloud.promotionHistory ?? [],
@@ -818,6 +838,7 @@ export function mergeSchoolStates(localState: SchoolState, cloudState: SchoolSta
     examSubjects,
     examRecords,
     continuousAssessments,
+    extraCurricularSelections,
     marksPermissions,
     assessmentPermissions,
     schoolIdentity: cloud.schoolIdentity ?? local.schoolIdentity,
@@ -854,6 +875,7 @@ export function getSchoolStateFingerprint(state: SchoolState) {
     examSubjects: sortBy(parsed.examSubjects),
     examRecords: sortBy(parsed.examRecords),
     continuousAssessments: sortBy(parsed.continuousAssessments ?? []),
+    extraCurricularSelections: sortBy(parsed.extraCurricularSelections ?? []),
     marksPermissions: sortBy(parsed.marksPermissions ?? []),
     assessmentPermissions: sortBy(parsed.assessmentPermissions ?? []),
     schoolIdentity: parsed.schoolIdentity,
