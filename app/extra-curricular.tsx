@@ -22,6 +22,13 @@ export default function ExtraCurricularScreen() {
     .sort((a, b) => a.fullName.localeCompare(b.fullName)), [classNumber, state.students]);
   const visibleStudents = useMemo(() => students.filter((student) => student.fullName.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())), [students, search]);
   const saved = state.extraCurricularSelections ?? [];
+  const assignedElsewhere = useMemo(() => {
+    const assignments = new Map<string, ExtraCurricularActivity>();
+    saved
+      .filter((item) => item.classNumber === classNumber && item.academicYear === academicYear.trim() && item.selected && item.activity !== activity)
+      .forEach((item) => { if (!assignments.has(item.studentId)) assignments.set(item.studentId, item.activity); });
+    return assignments;
+  }, [saved, classNumber, academicYear, activity]);
 
   useEffect(() => {
     const next = new Set(saved.filter((item) => item.classNumber === classNumber && item.activity === activity && item.academicYear === academicYear.trim() && item.selected).map((item) => item.studentId));
@@ -35,7 +42,8 @@ export default function ExtraCurricularScreen() {
     else next.add(studentId);
     return next;
   });
-  const selectAll = () => setSelectedIds((previous) => previous.size === students.length ? new Set() : new Set(students.map((student) => student.id)));
+  const selectableStudentIds = students.filter((student) => !assignedElsewhere.has(student.id)).map((student) => student.id);
+  const selectAll = () => setSelectedIds((previous) => selectableStudentIds.every((id) => previous.has(id)) ? new Set() : new Set(selectableStudentIds));
   const save = () => {
     if (!canEdit) {
       Alert.alert("अनुमति छैन", "यो विवरण व्यवस्थापकले मात्र सम्पादन गर्न सक्छ।");
@@ -100,9 +108,9 @@ export default function ExtraCurricularScreen() {
                 <MaterialIcons name="search" size={19} color="#64748B" />
                 <TextInput value={search} onChangeText={setSearch} placeholder="विद्यार्थीको नाम खोज्नुहोस्" placeholderTextColor="#8290A5" style={styles.searchInput} />
               </View>
-              <Pressable onPress={selectAll} disabled={!canEdit || students.length === 0} style={styles.selectAllButton}>
-                <MaterialIcons name={selectedIds.size === students.length && students.length > 0 ? "deselect" : "select-all"} size={18} color="#175CD3" />
-                <Text style={styles.selectAllText}>{selectedIds.size === students.length && students.length > 0 ? "सबै हटाउनुहोस्" : "सबै छान्नुहोस्"}</Text>
+              <Pressable onPress={selectAll} disabled={!canEdit || selectableStudentIds.length === 0} style={styles.selectAllButton}>
+                <MaterialIcons name={selectableStudentIds.length > 0 && selectableStudentIds.every((id) => selectedIds.has(id)) ? "deselect" : "select-all"} size={18} color="#175CD3" />
+                <Text style={styles.selectAllText}>{selectableStudentIds.length > 0 && selectableStudentIds.every((id) => selectedIds.has(id)) ? "सबै हटाउनुहोस्" : "सबै छान्नुहोस्"}</Text>
               </Pressable>
             </View>
             <View style={styles.listHeading}><Text style={styles.listHeadingText}>विद्यार्थी सूची</Text><Text style={styles.listHeadingHint}>नाममा थिचेर छनोट गर्नुहोस्</Text></View>
@@ -111,13 +119,15 @@ export default function ExtraCurricularScreen() {
         }
         renderItem={({ item, index }) => {
           const selected = selectedIds.has(item.id);
-          return <Pressable disabled={!canEdit} onPress={() => toggleStudent(item.id)} style={[styles.studentRow, selected && styles.studentRowSelected]}>
+          const previousActivity = assignedElsewhere.get(item.id);
+          const unavailable = Boolean(previousActivity);
+          return <Pressable disabled={!canEdit || unavailable} onPress={() => toggleStudent(item.id)} style={[styles.studentRow, selected && styles.studentRowSelected, unavailable && styles.studentRowUnavailable]}>
             <View style={[styles.checkbox, selected && styles.checkboxSelected]}>{selected ? <MaterialIcons name="check" size={19} color="#FFFFFF" /> : null}</View>
             <View style={styles.studentInfo}>
               <Text style={styles.studentName}>{item.fullName}</Text>
               <Text style={styles.studentMeta}>{String(index + 1).padStart(2, "0")} · {getClassLabel(item.classNumber)}</Text>
             </View>
-            <Text style={[styles.status, selected && styles.statusSelected]}>{selected ? "छनोट भयो" : "छनोट गर्नुहोस्"}</Text>
+            <Text style={[styles.status, selected && styles.statusSelected, unavailable && styles.statusUnavailable]}>{selected ? "छनोट भयो" : previousActivity ? `पहिले नै: ${previousActivity}` : "छनोट गर्नुहोस्"}</Text>
           </Pressable>;
         }}
         ListEmptyComponent={<View style={styles.empty}><MaterialIcons name="groups" size={34} color="#94A3B8" /><Text style={styles.emptyTitle}>विद्यार्थी भेटिएनन्</Text><Text style={styles.emptySub}>यस कक्षामा सक्रिय विद्यार्थी छैनन् वा खोजी मिलेन।</Text></View>}
@@ -160,6 +170,7 @@ const styles = StyleSheet.create({
   permissionNote: { color: "#B45309", fontSize: 12, fontWeight: "700", backgroundColor: "#FFF7E6", padding: 10, borderRadius: 9 },
   studentRow: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 8, padding: 13, borderRadius: 13, borderWidth: 1, borderColor: "#E0E7F0", backgroundColor: "#FFFFFF" },
   studentRowSelected: { borderColor: "#70A7E8", backgroundColor: "#F0F7FF" },
+  studentRowUnavailable: { borderColor: "#E5D5A5", backgroundColor: "#FFFBEB", opacity: 0.9 },
   checkbox: { width: 28, height: 28, borderWidth: 2, borderColor: "#AAB8C8", borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: "#FFFFFF" },
   checkboxSelected: { borderColor: "#175CD3", backgroundColor: "#175CD3" },
   studentInfo: { flex: 1, gap: 3 },
@@ -167,6 +178,7 @@ const styles = StyleSheet.create({
   studentMeta: { color: "#718096", fontSize: 11 },
   status: { color: "#64748B", fontSize: 10, fontWeight: "700" },
   statusSelected: { color: "#175CD3" },
+  statusUnavailable: { color: "#A16207", maxWidth: 112, textAlign: "right" },
   empty: { alignItems: "center", gap: 7, padding: 28 },
   emptyTitle: { color: "#334155", fontWeight: "800", fontSize: 15 },
   emptySub: { color: "#64748B", textAlign: "center", fontSize: 12 },
