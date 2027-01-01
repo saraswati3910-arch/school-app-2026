@@ -42,7 +42,7 @@ const easProjectId = "8800b05a-00d7-4bfb-828e-5bd7773dc0a1";
 const config = {
   name: env.appName,
   slug: env.appSlug,
-  version: "1.2.10",
+  version: "1.2.11",
   // Keep the already-distributed Android 1.2.2 APK eligible for JavaScript-only OTA updates.
   // Change this only after a new native APK is installed on teacher devices.
   runtimeVersion: "1.2.2",
