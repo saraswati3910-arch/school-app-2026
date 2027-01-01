@@ -9,6 +9,7 @@ on:
       - "package.json"
       - "app.config.ts"
       - "scripts/check-release-versions.mjs"
+      - "release.json"
       - ".github/workflows/build-windows.yml"
   pull_request:
     paths:
