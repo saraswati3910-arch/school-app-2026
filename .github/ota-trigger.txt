@@ -1,1 +1,1 @@
-Publish Android OTA for regular rating marker inside matching rating choice: c64aeb3d48145fe055d0c30ac800d8e05c653907
+Publish Android OTA for class-wise extra-curricular activity register: 5289ec50dcaf8fd5ec958d92053dfb9be2eb5e85
