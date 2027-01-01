@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
-import { SectionTitle, schoolStyles } from "@/components/school-ui";
+import { SectionTitle } from "@/components/school-ui";
 import { CLASS_NUMBERS, EXTRA_CURRICULAR_ACTIVITIES, getClassLabel, type ExtraCurricularActivity, type SchoolClass } from "@/lib/school-data";
 import { useSchoolData } from "@/lib/school-store";
 
